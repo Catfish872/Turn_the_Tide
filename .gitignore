@@ -1,0 +1,8 @@
+.godot/
+__pycache__/
+art/*.blend*
+/build/
+*.jks
+*.p12
+*.keystore
+*.part
