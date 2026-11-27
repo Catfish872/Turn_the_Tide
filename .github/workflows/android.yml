@@ -15,11 +15,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
-    env:
-      XDG_CONFIG_HOME: ${{ runner.temp }}/kaichao-config
-      XDG_DATA_HOME: ${{ runner.temp }}/kaichao-data
-      XDG_CACHE_HOME: ${{ runner.temp }}/kaichao-cache
     steps:
+      - name: Set isolated Godot paths
+        run: |
+          printf 'XDG_CONFIG_HOME=%s/kaichao-config\nXDG_DATA_HOME=%s/kaichao-data\nXDG_CACHE_HOME=%s/kaichao-cache\n' "$RUNNER_TEMP" "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
