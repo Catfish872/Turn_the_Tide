@@ -1,13 +1,18 @@
 name: 开潮 Android
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/android-v*']
     tags: ['android-v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the signed Android release from main
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: kaichao-${{ github.ref }}
+  group: kaichao-android
   cancel-in-progress: false
 jobs:
   tested-package:
@@ -29,13 +34,23 @@ jobs:
       - run: bash tools/build/install_godot.sh
       - run: bash tools/test_game.sh
       - name: Resolve release identity
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: >-
+          ${{ startsWith(github.ref, 'refs/tags/android-v') ||
+              (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish) ||
+              (startsWith(github.ref, 'refs/heads/release/android-v') && vars.ANDROID_RELEASE_ENABLED == 'true') }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          SOURCE_REF: ${{ github.ref }}
         id: preflight
         run: |
-          python3 tools/build/validate_version.py "$RELEASE_TAG"
+          VERSION=$(python3 tools/build/validate_version.py)
+          RELEASE_TAG="android-v$VERSION"
+          case "$SOURCE_REF" in
+            refs/tags/"$RELEASE_TAG"|refs/heads/release/"$RELEASE_TAG"|refs/heads/main) ;;
+            *) echo "Ref does not match $RELEASE_TAG" >&2; exit 1 ;;
+          esac
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          export RELEASE_TAG
           python3 .github/scripts/release_preflight.py
       - if: steps.preflight.outputs.publish == 'true'
         run: bash tools/build/setup_android.sh
@@ -43,7 +58,7 @@ jobs:
         if: steps.preflight.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ steps.preflight.outputs.tag }}
           ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
           KEY_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -60,7 +75,7 @@ jobs:
         if: steps.preflight.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ steps.preflight.outputs.tag }}
         run: |
           out="$RUNNER_TEMP/release"
           python3 .github/scripts/upload_content_objects.py "$out/content"
