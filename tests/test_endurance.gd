@@ -9,7 +9,7 @@ func run()->void:
  var profile:Dictionary=s.harbor.state.duplicate(true)
  profile.xp=P.Catalog.xp_floor(50)
  profile.clears.citadel=1
- profile.gold=729
+ profile.gold=s.harbor.stock_price("veteran_spear")+s.harbor.stock_price("veteran_coat")+19
  profile.iron=9
  if not s.harbor.commit(profile):
   push_error("Could not initialize endgame test")

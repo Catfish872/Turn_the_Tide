@@ -21,12 +21,12 @@ func start()->void:
  s.harbor=P.new("")
  var save=s.harbor.state.duplicate(true)
  save.xp=P.Catalog.xp_floor(50)
- save.gold=900
+ save.gold=s.harbor.stock_price("veteran_spear")+s.harbor.stock_price("veteran_coat")+190
  for route in ["warehouse","watergate","hunt","marsh","altar","rail","forge","bridge","beacon","aerie","priory","cathedral","citadel","rift"]:
   save.clears[route]=1
  assert(s.harbor.commit(save))
- s.harbor.buy("veteran_spear")
- s.harbor.buy("veteran_coat")
+ assert(s.harbor.buy("veteran_spear").begins_with("已"))
+ assert(s.harbor.buy("veteran_coat").begins_with("已"))
  s.harbor_region=4
  s.enter_harbor()
  physics_frame.connect(sample)

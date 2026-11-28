@@ -13,7 +13,10 @@ func starter_profile(spec:Array)->void:
  base.xp=P.Catalog.xp_floor(int(spec[1]))
  var parent_route:String=P.ROUTES[spec[0]].get("requires","")
  if not parent_route.is_empty():base.clears[parent_route]=1
- base.gold=729 if int(spec[1])>=50 else (110 if int(spec[1])==1 else 390)
+ # Combat comparison buys the same gear at every rank; campaign affordability is tested separately.
+ base.gold=110 if int(spec[1])==1 else 0
+ if int(spec[1])>1:
+  for item in spec[3]:base.gold+=s.harbor.stock_price(item)
  check(s.harbor.commit(base),"profile for "+str(spec[0]))
  for item in spec[3]:
   check(int(P.ITEMS[item].rarity)<=1,"comparison uses only white or blue shop gear: "+item)
