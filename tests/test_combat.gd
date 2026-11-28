@@ -197,13 +197,19 @@ func run()->void:
  action("ult")
  advance(18)
  check(m.hp==200,"ultimate anticipation does not hit")
- advance(18)
- check(m.hp==96 and s.hero.energy==0,"ultimate hurts in wide front range, no self-recharge")
- m=fixture(Vector2(260,512))
+ advance(39)
+ check(m.hp<200 and s.hero.energy==0 and s.fields.size()==1,"ultimate's early pulse deals damage without self-recharge")
+ var at: Vector2=s.hero.p
+ for i in 16:
+  s.step(Vector2.LEFT)
+ check(s.hero.p.x<at.x-20 and s.fields.size()==1,"movement resumes before full ritual ends")
+ advance(120)
+ check(m.hp==95 and s.fields.is_empty(),"four sustain strikes and one final blow resolve once per target")
+ m=fixture(Vector2(190,512))
  s.hero.face=1
- s.hero.start("pike_ult")
- advance(55)
- check(m.hp==200,"ultimate does not hit behind the spear")
+ s.hero.start("ritual_cast")
+ advance(183)
+ check(m.hp==200,"ultimate cannot hit behind the visible domain")
  m=fixture(Vector2(450,512))
  action("swap2")
  advance(15)
@@ -217,6 +223,69 @@ func run()->void:
    poses[motion.pose_index(move,age,row[0],row[1],row[2])]=true
   check(poses.size()>=4,"distinct in-engine poses: "+move)
   check(motion.clip_frame(motion.MOVES[move][0],0)!=null and motion.clip_frame(motion.MOVES[move][1],5)!=null,"generated assets load: "+move)
+ # Distance-driven pose sampling and directional skill controls.
+ m=fixture(Vector2(702,512))
+ var x: float=s.hero.p.x
+ s.step(Vector2.RIGHT)
+ check(s.hero.p.x-x<2.0 and s.hero.p.x>x and s.hero.locomotion.x<100,"movement smoothly accelerates")
+ for i in 10:
+  s.step(Vector2.RIGHT)
+ check(s.hero.locomotion.x>350 and s.hero.gait_travel>29,"gait advances with actual travel")
+ var fixed_face: int=s.hero.face
+ for i in 8:
+  s.step(Vector2(.45 if i%2==0 else -.45,0))
+ check(s.hero.face==fixed_face,"small alternating direction cannot flicker facing")
+ advance(16)
+ var still_gait: float=s.hero.gait_travel
+ advance(10)
+ check(is_equal_approx(still_gait,s.hero.gait_travel),"animation stops advancing at rest")
+ m=fixture(Vector2(366,512))
+ s.held_attack_key=true
+ advance(77)
+ check(s.trace.any(func(x):return x.move=="pike1") and s.trace.any(func(x):return x.move=="pike3"),"holding attack repeats the full combo")
+ s.held_attack_key=false
+ var prior_moves: int=s.trace.filter(func(x):return x.event=="move").size()
+ advance(35)
+ check(s.trace.filter(func(x):return x.event=="move").size()==prior_moves,"release stops queuing new attacks")
+ m=fixture(Vector2(377,512))
+ s.touch(7,s.Pad.attack,true)
+ advance(53)
+ s.touch(7,s.Pad.attack,false)
+ check(s.trace.any(func(x):return x.move=="pike3") and not "attack" in s.touch_pad.values(),"mobile attack button repeats while held and releases correctly")
+ m=fixture(Vector2(712,480))
+ action("rush")
+ for i in 22:
+  s.step(Vector2.DOWN)
+ check(s.hero.p.x>459.0 and s.hero.p.y>548.0 and s.hero.rush_cd>0,"rush travels forward and steers across depth during cast")
+ m=fixture(Vector2(475,522))
+ action("eddy")
+ advance(13)
+ check(s.fields.size()==1 and s.hero.move=="eddy_cast","small field has distinct committed cast and remains in play")
+ check(not s.consume(s.hero,"rush",Vector2.ZERO),"queued attack cannot skip the startup and recovery")
+ action("rush")
+ advance(14)
+ check(s.hero.move=="tide_dash" and s.fields.size()==1,"buffered follow-up starts before the field fades")
+ advance(80)
+ check(s.trace.filter(func(x):return x.event=="eddy" and x.target==m.id).size()==3,"field applies one hit per pulse")
+ m=fixture(Vector2(740,425))
+ s.hero.face=1
+ s.hero.energy=100
+ action("ult")
+ advance(155)
+ check(m.hp==200,"ritual respects ellipse depth, not the bounding rectangle")
+ m=fixture(Vector2(750,512))
+ action("jump")
+ advance(7)
+ action("dodge")
+ check(s.hero.air_dodge_used and s.hero.move=="dodge","player can air dash once per jump")
+ s.hero.dodge_cd=0
+ s.hero.start("")
+ check(not s.consume(s.hero,"dodge",Vector2.RIGHT),"air dash may not repeat before landing")
+ var template=preload("res://world/solo_motion.gd")
+ for walk in ["raider_walk","guard_walk","warden_walk"]:
+  check(template.clip_frame(walk,0)!=null and template.clip_frame(walk,7)!=null,"each enemy has a separate walk atlas: "+walk)
+ for icon in range(10):
+  check(template.clip_frame("skills",icon)!=null,"skill icon "+str(icon))
  # End-to-end automated clear using normal attack/input/state transitions.
  s.start_run()
  var max_room:=1

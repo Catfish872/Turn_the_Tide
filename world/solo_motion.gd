@@ -3,6 +3,8 @@ extends RefCounted
 const PACKS := {
  "thrust": [17, 4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4],
  "thrust_fx": [6, 3], "sweep_fx": [6, 3], "heavy_fx": [6, 3],
+ "raider_walk":[8,4], "guard_walk":[8,4], "warden_walk":[8,4],
+ "rush_fx":[3,3], "eddy":[3,3], "ritual":[6,3], "skills":[12,4],
 }
 # [pose template, effect template, reverse arc in the vertical plane]
 const MOVES := {
@@ -17,6 +19,9 @@ const MOVES := {
  "pikeair":["air","sweep_fx",false],
  "pike_dive":["air","heavy_fx",true],
  "pike_ult":["sweep","heavy_fx",false],
+ "tide_dash":["thrust","rush_fx",false],
+ "eddy_cast":["sweep","eddy",false],
+ "ritual_cast":["sweep","ritual",false],
 }
 const FX_END := 12
 static var frames := {}

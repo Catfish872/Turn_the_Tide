@@ -13,9 +13,12 @@ const Action = {
  "thrust3":[11,8,32,333,59,-28,115,44,-480],
  "pike1":[7,6,22,186,35,0,80,23,0], "pike2":[8,6,25,203,47,0,90,27,0],
  "pike3":[10,7,29,240,55,0,96,37,220], "pikeair":[6,6,22,214,42,-42,105,28,210],
- "spear_lift":[9,7,27,211,46,0,113,25,395],
- "pikeheavy":[12,9,34,321,78,-38,126,44,0], "pike_dive":[11,8,32,264,63,-155,62,44,-400],
+ "spear_lift":[9,8,31,226,49,0,113,25,395],
+ "pikeheavy":[12,12,43,352,82,-38,126,44,0], "pike_dive":[11,10,38,280,66,-155,62,44,-400],
  "pike_ult":[20,12,54,510,101,-105,155,104,-520],
+ "tide_dash":[10,13,35,252,51,-18,91,35,68],
+ "eddy_cast":[10,0,25,175,55,0,0,0,0],
+ "ritual_cast":[20,0,52,352,92,0,0,0,0],
  "bell1":[8,5,21,119,41,0,86,14,0], "bell2":[8,5,24,137,46,0,91,16,0],
  "bell3":[12,7,31,161,53,0,102,25,230], "bellair":[6,6,21,138,42,-56,110,18,190],
  "mend":[7,4,22,154,53,0,96,16,0], "bell_ring":[9,8,25,177,65,-55,123,24,175],
@@ -26,6 +29,15 @@ const Action = {
 var id: int
 var type: String
 var p: Vector2
+var prev_p := Vector2.ZERO
+var prev_z := 0.0
+var locomotion := Vector2.ZERO
+var gait_travel := 0.0
+var prev_gait := 0.0
+var face_intent := 1
+var face_frames := 0
+var dodge_dir := Vector2.RIGHT
+var air_dodge_used := false
 var z := 0.0
 var vz := 0.0
 var face := 1
@@ -42,6 +54,8 @@ var dodge_cd := 0
 var skill_cd := 0
 var second_cd := 0
 var lift_cd := 0
+var rush_cd := 0
+var eddy_cd := 0
 var stagger := 0
 var decay := 0
 var hit_ids: Dictionary = {}
@@ -61,9 +75,20 @@ func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
  id=serial
  type=kind
  p=pt
+ prev_p=pt
  hp=health
  max_hp=health
  face=1 if kind=="hero" else -1
+func snapshot() -> void:
+ prev_p=p
+ prev_z=z
+ prev_gait=gait_travel
+func visual_p(alpha: float) -> Vector2:
+ return prev_p.lerp(p,alpha)
+func visual_z(alpha: float) -> float:
+ return lerpf(prev_z,z,alpha)
+func gait(alpha: float,stride: float) -> float:
+ return fposmod(lerpf(prev_gait,gait_travel,alpha),stride)/stride
 func start(name: String) -> void:
  move=name
  age=0

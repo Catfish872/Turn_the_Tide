@@ -1,4 +1,5 @@
 extends Node2D
+const TideField=preload("res://world/tide_field.gd")
 const Fighter=preload("res://world/fighter.gd")
 const Painter=preload("res://world/painter.gd")
 const SIZE=Vector2(1280,720)
@@ -6,17 +7,22 @@ var preview_build:=OS.has_feature("solo_preview")
 const MIN_Y=416.0
 const MAX_Y=596.0
 const LIFT_CD=74
-const SECOND_CD=112
+const SECOND_CD=108
+const RUSH_CD=145
+const EDDY_CD=232
 const DODGE_CD=51
 const Updates=preload("res://scripts/update_checker.gd")
 const FontR=preload("res://assets/ui.otf")
-const Pad={"attack":Vector2(1124,600),"lift":Vector2(1018,535),"skill":Vector2(1110,487),"jump":Vector2(1223,510),"dodge":Vector2(1220,625),"ult":Vector2(1205,377),"launch":Vector2(1005,438)}
-const PadR={"attack":51.0,"lift":39.0,"skill":40.0,"jump":41.0,"dodge":41.0,"ult":45.0,"launch":37.0}
+const Pad={"attack":Vector2(1142,611),"lift":Vector2(1048,615),"skill":Vector2(1138,519),"jump":Vector2(1230,530),"dodge":Vector2(1230,625),"ult":Vector2(1230,427),"launch":Vector2(1048,529),"rush":Vector2(1048,442),"eddy":Vector2(1139,430)}
+const PadR={"attack":46.0,"lift":35.0,"skill":37.0,"jump":36.0,"dodge":35.0,"ult":41.0,"launch":35.0,"rush":35.0,"eddy":37.0}
 const ROLE_NAMES=["砚汐","赤翎","铃砂"]
 const ROLE_COLORS=[Color("#90ece2"),Color("#ff9574"),Color("#f0d386")]
 const CHAINS=[["cut1","cut2","cut3"],["pike1","pike2","pike3"],["bell1","bell2","bell3"]]
 const AIR=["air","pikeair","bellair"]
 var hero: Fighter
+var fields: Array[TideField]=[]
+var held_attack_key:=false
+var render_fraction:=1.0
 var active_slot:=1
 var banner:=0
 var banner_slot:=0
@@ -95,6 +101,8 @@ func start_run() -> void:
  buffer.clear()
  fx.clear()
  trace.clear()
+ fields.clear()
+ held_attack_key=false
  active_slot=1
  banner=0
  hero=Fighter.new(0,"hero",Vector2(285,512),140)
@@ -130,6 +138,7 @@ func _notification(what: int)->void:
   stick_now=Vector2.ZERO
   input_vec=Vector2.ZERO
   touch_pad.clear()
+  held_attack_key=false
   buffer.clear()
 func _physics_process(delta: float) -> void:
  input_vec=keyboard()
@@ -139,12 +148,17 @@ func _physics_process(delta: float) -> void:
   autoplay()
  step(input_vec)
  time_alive+=delta if phase=="fight" else 0.0
+func _process(_delta: float) -> void:
+ render_fraction=Engine.get_physics_interpolation_fraction() if is_physics_processing() else 1.0
  queue_redraw()
 
 func step(motion: Vector2) -> void:
  tick+=1
  if phase!="fight":
   return
+ hero.snapshot()
+ for enemy in mobs:
+  enemy.snapshot()
  if hitstop>0:
   hitstop-=1
   return
@@ -171,6 +185,7 @@ func step(motion: Vector2) -> void:
    drive_enemy(enemy)
  if hero.live():
   apply_attack(hero)
+ advance_fields()
  for enemy in mobs:
   if enemy.hp>0 and hero.hp>0 and enemy.live() and enemy.intersects(hero) and not enemy.hit_ids.has(hero.id):
    if hero.inv==0:
@@ -215,6 +230,8 @@ func advance(f: Fighter) -> void:
  f.skill_cd=maxi(0,f.skill_cd-1)
  f.second_cd=maxi(0,f.second_cd-1)
  f.lift_cd=maxi(0,f.lift_cd-1)
+ f.rush_cd=maxi(0,f.rush_cd-1)
+ f.eddy_cd=maxi(0,f.eddy_cd-1)
  f.wait=maxi(0,f.wait-1)
  f.lock=maxi(0,f.lock-1)
  f.decay=maxi(0,f.decay-1)
@@ -236,39 +253,81 @@ func advance(f: Fighter) -> void:
   if f.z==0.0:
    f.vz=0.0
    f.air_used=false
+   f.air_dodge_used=false
    f.ground=0
  f.p+=f.speed/60.0
  f.speed=f.speed.move_toward(Vector2.ZERO,22)
  clamp_to_stage(f)
 
+func move_input(f: Fighter, motion: Vector2, speed: Vector2, ramp: float, plant: bool) -> void:
+ var desired:=motion*speed
+ var response:=ramp if desired.length_squared()>4.0 else 68.0
+ f.locomotion=f.locomotion.move_toward(desired,response)
+ var prior:=f.p
+ f.p+=f.locomotion/60.0
+ clamp_to_stage(f)
+ if plant and f.z<.5:
+  var moved:=f.p.distance_to(prior)
+  if moved>.32:
+   f.walking=true
+   f.gait_travel+=moved
+
+func update_face(f: Fighter,x: float) -> void:
+ if absf(x)<.31:
+  f.face_frames=0
+  return
+ var wanted:=1 if x>0 else -1
+ if f.face_intent!=wanted:
+  f.face_intent=wanted
+  f.face_frames=0
+ f.face_frames+=1
+ if f.face_frames>=3:
+  f.face=wanted
+
 func choose_player(motion: Vector2) -> void:
  var f:=hero
- var i:=0
- while i<buffer.size():
+ var input:=motion.limit_length()
+ var used:=false
+ for i in buffer.size():
   var a: String=buffer[i].key
-  if consume(f,a,motion):
+  if consume(f,a,input):
    buffer.remove_at(i)
+   used=true
    break
-  i+=1
+ if not used and phase=="fight" and (held_attack_key or "attack" in touch_pad.values()):
+  consume(f,"attack",input)
  if f.lock>0:
+  f.locomotion=Vector2.ZERO
   return
  if f.move=="":
-  if absf(motion.x)>.23:
-   f.face=1 if motion.x>0 else -1
-  var pace:=1.0 if f.z==0 else .66
-  f.p+=Vector2(motion.x*4.25,motion.y*3.35)*pace
-  f.walking=f.z==0 and motion.length()>.15
+  var ground:=f.z<.5
+  update_face(f,input.x)
+  move_input(f,input,Vector2(366,269) if ground else Vector2(309,228),44.0 if ground else 32.0,ground)
  elif f.move=="dodge":
-  if f.age<12:
-   var slide:=f.speed.normalized()
-   if slide.length()<.01:
-    slide=Vector2(f.face,0)
-   f.p+=slide*10
- elif f.move in ["thrust1","thrust2","thrust3","pikeheavy"] and f.age>=5 and f.age<15:
+  f.locomotion=f.locomotion.move_toward(Vector2.ZERO,98.0)
+  if f.age<14:
+   var dodge_speed:=lerpf(13.0,3.0,smoothstep(0.0,14.0,float(f.age)))
+   f.p+=f.dodge_dir*dodge_speed
+ elif f.move=="tide_dash":
+  if f.age>=7 and f.age<=22:
+   var steer_y:=input.y*235.0
+   var drive:=lerpf(10.5,19.0,sin(PI*(f.age-6)/17.0))
+   f.p.x+=f.face*drive
+   move_input(f,Vector2(0,signf(steer_y)),Vector2(0,absf(steer_y)),35.0,false)
+  else:
+   move_input(f,input,Vector2(80,130),32.0,false)
+ elif f.move=="pikeheavy":
+  move_input(f,input,Vector2(165,190),31.0,false)
+  if f.age>=8 and f.age<=19:
+   f.p.x+=f.face*sin(PI*(f.age-7)/13.0)*5.5
+ elif f.move in ["thrust1","thrust2","thrust3"] and f.age>=5 and f.age<15:
   var pulse:=sin(PI*(f.age-4)/11.0)
-  f.p.x+=f.face*pulse*float({"thrust1":10,"thrust2":13,"thrust3":16,"pikeheavy":8}[f.move])
-  if f.move=="thrust2":
-   f.p.y+=motion.y*4.4
+  f.p.x+=f.face*pulse*float({"thrust1":10,"thrust2":13,"thrust3":16}[f.move])
+  move_input(f,Vector2(0,input.y),Vector2(0,160),32.0,false)
+ elif f.move in ["pikeair","pike_dive"]:
+  move_input(f,input,Vector2(180,144),28.0,false)
+ else:
+  f.locomotion=f.locomotion.move_toward(Vector2.ZERO,86.0)
  clamp_to_stage(f)
 
 func consume(f: Fighter, a: String, motion: Vector2) -> bool:
@@ -278,10 +337,20 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   return false
  var on_ground:=f.z<=0 and f.vz<=0
  var free:=f.move==""
- var recover:=f.move in Fighter.Action and f.age>=int(Fighter.Action[f.move][0])+int(Fighter.Action[f.move][1])-1
- if a=="dodge" and on_ground and (free or recover) and f.dodge_cd==0:
+ var recover:=false
+ if f.move in Fighter.Action:
+  var row: Array=Fighter.Action[f.move]
+  var threshold:=int(row[0])+int(row[1])-1
+  if f.move not in ["pike1","pike2","pike3","pikeair"]:
+   threshold=maxi(threshold,int(row[2])-7)
+  recover=f.age>=threshold
+ if a=="dodge" and (on_ground or not f.air_dodge_used) and (free or recover) and f.dodge_cd==0:
   var dir:=motion.normalized() if motion.length()>.18 else Vector2(f.face,0)
-  f.speed=dir*252
+  f.dodge_dir=dir
+  f.speed=Vector2.ZERO
+  if not on_ground:
+   f.air_dodge_used=true
+   f.vz=clampf(f.vz,-118,118)
   f.start("dodge")
   f.dodge_reward=false
   f.dodge_cd=DODGE_CD
@@ -339,10 +408,19 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   begin_player(special,motion)
   f.second_cd=SECOND_CD
   return true
- if a=="ult" and f.energy>=100 and (free or recover):
+ if a=="rush" and on_ground and f.rush_cd==0 and (free or recover):
+  begin_player("tide_dash",motion)
+  f.rush_cd=RUSH_CD
+  return true
+ if a=="eddy" and on_ground and f.eddy_cd==0 and (free or recover):
+  begin_player("eddy_cast",motion)
+  f.eddy_cd=EDDY_CD
+  return true
+ if a=="ult" and on_ground and f.energy>=100 and (free or recover):
   f.energy=0
-  begin_player("pike_ult",motion)
-  banner=33
+  begin_player("ritual_cast",motion)
+  f.inv=maxi(f.inv,30)
+  banner=59
   banner_slot=f.slot
   banner_kind="ult"
   rumble=6.5
@@ -351,10 +429,74 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
  return false
 
 func update_casts()->void:
- if hero.move=="pike_ult" and not hero.landed_effect and hero.live():
-  hero.landed_effect=true
-  rumble=maxf(rumble,8.5)
-  flash=.21
+ if hero.move in ["thrust3","pikeheavy","pike_dive","spear_lift","tide_dash"]:
+  var row: Array=Fighter.Action[hero.move]
+  if hero.age==int(row[0])+int(row[1])-2:
+   var key: String={"spear_lift":"sweep_fx","tide_dash":"rush_fx"}.get(hero.move,"heavy_fx")
+   fx.append({"kind":"tail","p":hero.p-Vector2(0,hero.z+50),"life":18,"face":hero.face,"width":float(row[3]),"texture":key})
+ if hero.landed_effect:
+  return
+ if hero.move not in ["eddy_cast","ritual_cast"] or hero.age<int(Fighter.Action[hero.move][0]):
+  return
+ hero.landed_effect=true
+ var ritual:=hero.move=="ritual_cast"
+ var center:=hero.p+Vector2(hero.face*(248.0 if ritual else 130.0),0)
+ center.x=clampf(center.x,125.0,1155.0)
+ fields.append(TideField.new("ritual" if ritual else "eddy",center,hero.id))
+ if ritual:
+  rumble=maxf(rumble,6.0)
+  flash=.22
+ play("bell")
+
+func advance_fields() -> void:
+ for i in range(fields.size()-1,-1,-1):
+  var field:=fields[i]
+  field.age+=1
+  if field.finished():
+   fields.remove_at(i)
+   continue
+  var hit_any:=false
+  for enemy in mobs:
+   if enemy.hp<=0 or not field.includes(enemy.p,enemy.z):
+    continue
+   if enemy.type!="warden" and enemy.z<12.0 and enemy.p.distance_to(field.center)>12.0:
+    enemy.p=enemy.p.move_toward(field.center,2.8 if field.kind=="eddy" else 3.5)
+    enemy.locomotion*=.80
+   if field.has_pulse():
+    hit_any=true
+    hit_field(field,enemy)
+  if field.has_pulse():
+   if field.kind=="ritual":
+    play("surge" if field.final_pulse() else "pike")
+    rumble=maxf(rumble,13.0 if field.final_pulse() else 5.0)
+    flash=maxf(flash,.50 if field.final_pulse() else .17)
+    if hit_any and field.final_pulse():
+     hitstop=maxi(hitstop,6)
+   elif hit_any and field.final_pulse():
+    hitstop=maxi(hitstop,2)
+    play("bell")
+   field.pulse+=1
+
+func hit_field(field: TideField, enemy: Fighter) -> void:
+ var damage:=int(field.config.damage[field.pulse])
+ if enemy.type=="warden" and not enemy.weak:
+  damage=roundi(damage*.86)
+ enemy.hp=maxi(0,enemy.hp-damage)
+ enemy.flash=6
+ if enemy.type!="warden":
+  enemy.start("")
+  enemy.lock=maxi(enemy.lock,12 if field.final_pulse() else 7)
+  if field.final_pulse() and field.kind=="ritual":
+   enemy.z=maxf(enemy.z,1.0)
+   enemy.vz=maxf(enemy.vz,325.0)
+ combo+=1
+ combo_age=105
+ if field.kind=="eddy":
+  hero.energy=mini(100,hero.energy+3)
+ fx.append({"kind":"hit","p":enemy.p-Vector2(0,enemy.z+39),"life":25,"n":damage,"face":hero.face,"enemy":false})
+ trace.append({"tick":tick,"event":field.kind,"move":field.kind,"attacker":field.source,"target":enemy.id,"pulse":field.pulse})
+ if trace.size()>220:
+  trace.pop_front()
 
 func apply_attack(f: Fighter)->void:
  for enemy in mobs:
@@ -374,32 +516,35 @@ func begin_player(move: String,motion: Vector2) -> void:
   if target!=null:
    hero.face=1 if target.p.x>hero.p.x else -1
  hero.start(move)
- play("air" if move in ["lift","spear_lift"] else "swing")
+ play(str({"spear_lift":"air","pikeheavy":"surge","pike_dive":"pike","tide_dash":"pike","eddy_cast":"bell","ritual_cast":"surge"}.get(move,"swing")))
  record("move",hero,null)
 
 func drive_enemy(e: Fighter) -> void:
  if e.move!="" or e.lock>0 or e.z>0.1 or e.ground<10:
+  e.locomotion=e.locomotion.move_toward(Vector2.ZERO,22.0)
   return
  var d:=hero.p-e.p
  if e.weak and e.wait>0:
+  e.locomotion=Vector2.ZERO
   return
  e.weak=false
- e.face=1 if d.x>=0 else -1
+ if absf(d.x)>24.0:
+  update_face(e,signf(d.x))
  if e.wait<=0 and absf(d.y)<(47.0 if e.type=="warden" else 30.0) and absf(d.x)<(160.0 if e.type=="warden" else 77.0):
+  e.locomotion=Vector2.ZERO
   if e.type=="warden":
    e.start("sweep" if e.hp<180 or (tick/31)%3==0 else "boss")
    play("boss")
   else:
    e.start("guard" if e.type=="guard" else "enemy")
   return
- var advance_x:=signf(d.x) if absf(d.x)>(117.0 if e.type=="warden" else 61.0) else 0.0
- var advance_y:=signf(d.y) if absf(d.y)>9.0 else 0.0
- var pace:=1.16 if e.type=="warden" else (1.42 if e.type=="raider" else .91)
- e.walking=absf(advance_x)+absf(advance_y)>0
- e.p+=Vector2(advance_x*pace,advance_y*pace*.78)
+ var approach_x:=signf(d.x)*smoothstep(64.0 if e.type!="warden" else 121.0,134.0 if e.type!="warden" else 206.0,absf(d.x))
+ var approach_y:=signf(d.y)*smoothstep(9.0,56.0,absf(d.y))
+ var pace:=84.0 if e.type=="warden" else (136.0 if e.type=="raider" else 99.0)
+ move_input(e,Vector2(approach_x,approach_y).limit_length(),Vector2(pace,pace*.78),12.0,true)
  for other in mobs:
   if other!=e and other.hp>0 and e.p.distance_squared_to(other.p)<784:
-   e.p+=e.p.direction_to(other.p)*-.75
+   e.p+=e.p.direction_to(other.p)*-.47
  clamp_to_stage(e)
 
 func hit(source: Fighter,target: Fighter) -> void:
@@ -442,6 +587,7 @@ func hit(source: Fighter,target: Fighter) -> void:
  if not armored and not blocked:
   target.start("")
   target.lock=19 if source.move in ["lift","cut3","dive","spear_lift","pike3"] else 13
+  target.locomotion=Vector2.ZERO
   target.speed=Vector2(source.face*(118 if target.type!="warden" else 44),0)
  if target==hero:
   hero.inv=24
@@ -466,14 +612,16 @@ func record(event: String,src: Fighter,target: Fighter)->void:
  if trace.size()>220:
   trace.pop_front()
 func queue_action(action: String)->void:
- buffer.append({"key":action,"left":12})
+ buffer.append({"key":action,"left":18})
  if buffer.size()>4:
   buffer.pop_front()
 
 func next_room() -> void:
  room+=1
  transition=0
+ fields.clear()
  hero.p=Vector2(250,524)
+ hero.locomotion=Vector2.ZERO
  hero.z=0
  hero.vz=0
  hero.speed=Vector2.ZERO
@@ -482,6 +630,9 @@ func next_room() -> void:
  hero.skill_cd=0
  hero.second_cd=0
  hero.lift_cd=0
+ hero.rush_cd=0
+ hero.eddy_cd=0
+ hero.snapshot()
  hero.start("")
  buffer.clear()
  spawn_wave()
@@ -534,8 +685,10 @@ func _input(e: InputEvent)->void:
  # duplicate must never dispatch a second button press (download -> cancel).
  if e.device==InputEvent.DEVICE_ID_EMULATION and (e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag):
   return
+ if e is InputEventKey and e.keycode==KEY_J and not e.echo:
+  held_attack_key=e.pressed
  if e is InputEventKey and e.pressed and not e.echo:
-  var keys: Dictionary={KEY_J:"attack",KEY_K:"lift",KEY_L:"skill",KEY_I:"launch",KEY_SPACE:"jump",KEY_SHIFT:"dodge",KEY_U:"ult"}
+  var keys: Dictionary={KEY_J:"attack",KEY_K:"lift",KEY_L:"skill",KEY_I:"launch",KEY_O:"rush",KEY_P:"eddy",KEY_SPACE:"jump",KEY_SHIFT:"dodge",KEY_U:"ult"}
   if e.keycode==KEY_ESCAPE and update_ui:
    update_ui=false
   elif e.keycode==KEY_U and phase=="title":
@@ -562,9 +715,9 @@ func _input(e: InputEvent)->void:
  elif e is InputEventMouseMotion and stick_id==-1:
   steer(e.position)
 func steer(at: Vector2)->void:
- stick_now=((at-stick_at)/60.0).limit_length()
- if stick_now.length()<.12:
-  stick_now=Vector2.ZERO
+ var raw:=((at-stick_at)/60.0).limit_length()
+ var amplitude:=raw.length()
+ stick_now=raw.normalized()*smoothstep(.13,.95,amplitude)
 func touch(index: int,at: Vector2,down: bool)->void:
  if not down:
   touch_pad.erase(index)
@@ -630,6 +783,8 @@ func autoplay()->void:
    action="lift"
   elif tick%27==0 and hero.second_cd==0:
    action="skill"
+  elif tick%63==0 and hero.eddy_cd==0:
+   action="eddy"
   queue_action("jump" if target.move=="sweep" else action)
 func sound(seconds: float,hz0: float,hz1: float,noisy: float)->AudioStreamWAV:
  var b:=PackedByteArray()
