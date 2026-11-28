@@ -64,6 +64,13 @@ class ContentBuildTests(unittest.TestCase):
                     self.assertIsNone(c.build_delta(root/'objects',root/'release',current,old))
                     self.assertEqual((archive.parent/'stable-content-delta.txt').read_text(),'')
             self.assertIsNone(c.build_delta(root/'objects',root/'release',current,None))
+    def test_no_delta_if_installed_client_rejects_platform(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); old=c.build(self.fixture(root),root/'old')
+            current=c.build(self.fixture(root,'2.9.4'),root/'objects',old)
+            current['platform_id']='b'*64
+            self.assertIsNone(c.build_delta(root/'objects',root/'release',current,old))
+            self.assertEqual((root/'release'/'stable-content-delta.txt').read_text(),'')
     def test_delta_rejects_same_version_and_digest_mismatch(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); old=c.build(self.fixture(root),root/'old')

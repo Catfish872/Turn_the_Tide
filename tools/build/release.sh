@@ -22,6 +22,9 @@ if [[ -n "${GH_TOKEN:-}" ]]; then
   if [[ -f "$previous_dir/previous.json" ]]; then previous=(--previous "$previous_dir/previous.json"); fi
 fi
 python3 tools/build/content_release.py build "$dest/universal.apk" "$dest/content" --delta-output "$dest" "${previous[@]}"
+if [[ -n "${CONTENT_DELTA_BASE_TAG:-}" ]]; then
+  test -s "$dest/stable-content-delta.txt" || { echo "Required game update has no compatible delta from $CONTENT_DELTA_BASE_TAG" >&2; exit 1; }
+fi
 cp "$dest/content/content-manifest.json" "$dest/content-manifest.json"
 java tools/build/SignContent.java sign "$dest/content-manifest.json" "$dest/content/content-manifest.sig"
 openssl dgst -sha256 -verify data/content_public_key.pem -signature "$dest/content/content-manifest.sig" "$dest/content-manifest.json"

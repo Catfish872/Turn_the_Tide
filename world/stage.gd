@@ -268,6 +268,7 @@ func using_knight()->bool:
  return selected_class==1 if trial_session else active_class==1
 
 func _ready() -> void:
+ get_tree().set_quit_on_go_back(false)
  soundtrack=GameAudio.new()
  soundtrack.name="Soundtrack"
  add_child(soundtrack)

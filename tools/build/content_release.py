@@ -79,6 +79,9 @@ def build_delta(objects, output, current, previous):
     upload_list.write_text('')
     if previous is None:
         return None
+    # An older client checks this before touching the download bundle.
+    if previous['platform_id'] != current['platform_id']:
+        return None
     source=previous['version_code']
     if type(source) is not int or not 0 < source < current['version_code'] <= 2100000000:
         raise ValueError('Delta source must be an older Android version')
