@@ -9,9 +9,22 @@ const RED=Color("#f37760")
 const TEAL=Color("#62b4a8")
 const W=1280
 static var sprites: Dictionary={}
+static var crew: Dictionary={}
+const KEYS=["hero0","hero1","hero2","raider","guard","warden"]
+const TINTS=[MINT,Color("#ff9e77"),Color("#f6d685")]
+const TILES=["浪","枪","铃"]
+static func portrait(key: String)->Texture2D:
+ return crew.get(key,null)
 static func loaded() -> void:
  if not sprites.is_empty():
   return
+ for key in KEYS:
+  var asset: String="res://assets/crew/%s.png"%key
+  if ResourceLoader.exists(asset):
+   crew[key]=load(asset)
+  var active_asset: String="res://assets/crew/%s_strike.png"%key
+  if ResourceLoader.exists(active_asset):
+   crew[key+"_strike"]=load(active_asset)
  for spec in [["hero",["idle",4,"run",6,"cut",7,"lift",7,"air",6,"dive",6,"hurt",1,"dodge",2]],["raider",["idle",2,"run",4,"cut",4,"hurt",1]],["warden",["idle",2,"run",4,"cut",4,"hurt",1]]]:
   for j in range(0,spec[1].size(),2):
    var key: String=spec[0]+"_"+spec[1][j]
@@ -29,6 +42,8 @@ static func paint(s) -> void:
  for e in s.mobs:
   if e.hp>0 and e.move in ["enemy","guard","boss","sweep"] and e.age<int(Fighter.Action[e.move][0]):
    telegraph(s,e)
+ for w in s.waves:
+  wave_effect(s,w)
  var cast: Array=[s.hero]
  cast.append_array(s.mobs)
  cast.sort_custom(func(a,b):return a.p.y<b.p.y)
@@ -46,6 +61,8 @@ static func paint(s) -> void:
  s.draw_set_transform(Vector2.ZERO)
  if s.phase=="fight":
   hud(s)
+  if s.banner>0:
+   cutin(s)
  else:
   overlay(s)
  if s.update_ui:
@@ -148,18 +165,20 @@ static func shadow(s,f)->void:
  var h: float=f.z
  oval(s,f.p+Vector2(0,2),big*(32+h*.10),big*(9+h*.02),Color(.002,.012,.017,maxf(.17,.52-h*.002)))
  if f.type=="hero":
-  s.draw_arc(f.p,18,0,TAU,36,Color(TEAL,.45),1.4,true)
+  s.draw_arc(f.p,18,0,TAU,36,Color(TINTS[f.slot],.54),1.4,true)
+  if s.party_guard>0:
+   s.draw_arc(f.p,29,0,TAU,40,Color(GOLD,.85),3,true)
 static func person(s,f)->void:
  var hero: bool=f.type=="hero"
  var kind: String="hero" if hero else ("warden" if f.type=="warden" else "raider")
  var anim: String="idle"
  var at: float=fmod(s.tick/(25.0 if hero else 37.0),1)
- if f.move in ["cut1","cut2","cut3","dashcut","enemy","guard","boss","sweep"]:
+ if f.move in Fighter.Action and f.move not in ["lift","air","dive","pikeair","bellair"]:
   anim="cut"
   var row: Array=Fighter.Action[f.move]
   at=pow(clampf(float(f.age)/row[2],0.0,.999),1.55) if not hero else clampf(float(f.age)/row[2],0.0,.999)
- elif f.move in ["lift","air","dive","dodge"]:
-  anim=f.move
+ elif f.move in ["lift","air","dive","dodge","pikeair","bellair"]:
+  anim="air" if f.move in ["pikeair","bellair"] else f.move
   at=clampf(float(f.age)/f.total(),0.0,.999)
  elif f.lock>0:
   anim="hurt"
@@ -169,25 +188,24 @@ static func person(s,f)->void:
  elif (hero and s.input_vec.length()>.15) or (not hero and f.walking):
   anim="run"
   at=fmod(s.tick/26.0,1)
- var strip: Array=sprites[kind+"_"+anim]
- var tex: Texture2D=strip[mini(strip.size()-1,int(at*strip.size()))]
- var scale: float=(1.43 if f.type=="warden" else (1.09 if hero else .99))+(f.p.y-510)*.00094
- var p: Vector2=f.p-Vector2(0,f.z+90*scale)
- var flip: int=f.face
- var col:=CREAM if f.flash<=0 else Color("#ffe0a4")*1.32
- if f.type=="guard":
-  col=Color("#bbdbed") if f.flash<=0 else col
+ var tex: Texture2D=portrait("hero%d"%f.slot if hero else f.type)
+ var light:=Color.WHITE if f.flash<=0 else Color(1.45,1.22,1.02)
  if hero and f.inv>0 and s.tick%6>=3:
-  col.a=.67
- s.draw_set_transform(p,0,Vector2(scale*flip,scale))
- s.draw_texture_rect(tex,Rect2(-171,-171,342,342),false,col)
- s.draw_set_transform(Vector2.ZERO)
- if f.type=="guard":
-  var sh: Vector2=f.p-Vector2(-12*f.face,65+f.z)
-  poly(s,[sh+Vector2(-15,-21),sh+Vector2(13,-19),sh+Vector2(16,1),sh+Vector2(0,22),sh+Vector2(-13,10)],Color("#385e72"))
-  s.draw_arc(sh,16,-2.65,.55,12,Color("#acd8d0"),2,true)
+  light.a=.58
+ if tex!=null:
+  draw_crew_sprite(s,f,tex,anim,at,light)
+ else:
+  var strip: Array=sprites[kind+"_"+anim]
+  var frame: Texture2D=strip[mini(strip.size()-1,int(at*strip.size()))]
+  var scale: float=(1.43 if f.type=="warden" else (1.09 if hero else .99))+(f.p.y-510)*.00094
+  var p: Vector2=f.p-Vector2(0,f.z+90*scale)
+  if hero and f.slot!=0:
+   light=TINTS[f.slot].lerp(Color.WHITE,.35)
+  s.draw_set_transform(p,0,Vector2(scale*f.face,scale))
+  s.draw_texture_rect(frame,Rect2(-171,-171,342,342),false,light)
+  s.draw_set_transform(Vector2.ZERO)
  if not hero and f.type!="warden":
-  var y: float=f.p.y-f.z-200*scale
+  var y: float=f.p.y-f.z-177
   s.draw_rect(Rect2(f.p.x-26,y,52,3),Color("#1a242b"))
   s.draw_rect(Rect2(f.p.x-26,y,52*float(f.hp)/f.max_hp,3),RED)
  if f.weak:
@@ -199,6 +217,102 @@ static func person(s,f)->void:
    var a: Array=Fighter.Action[f.move]
    var x: float=f.p.x if f.face>0 else f.p.x-a[3]
    s.draw_rect(Rect2(x,feet.y-float(a[6]),a[3],a[6]-a[5]),Color(1,.30,.27,.7) if f.live() else Color(1,.65,.24,.42),false,2)
+static func draw_crew_sprite(s,f,tex: Texture2D,anim: String,at: float,col: Color)->void:
+ var hero: bool=f.type=="hero"
+ var h:=226.0 if f.type=="warden" else (185.0 if hero else 163.0)
+ h*=1.0+(f.p.y-510)*.00095
+ var use_strike: bool=anim in ["cut","lift","air","dive"] and (f.live() or at>=.34 and at<=.79)
+ if use_strike:
+  var k: String="hero%d_strike"%f.slot if hero else f.type+"_strike"
+  var alternate: Texture2D=portrait(k)
+  if alternate!=null:
+   tex=alternate
+   h*=.79
+ var w:=h*float(tex.get_width())/tex.get_height()
+ var feet: Vector2=f.p-Vector2(0,f.z)
+ var lean:=0.0
+ var scale:=Vector2(float(f.face),1)
+ if anim=="run":
+  lean=.075
+  var bob:=absf(sin(s.tick*.26+float(f.id)))*5.5
+  feet.y-=bob
+  scale.y=1.0+sin(s.tick*.52+float(f.id))*.028
+ elif anim=="hurt":
+  lean=-.18
+  scale.y=.91
+ elif anim=="dodge":
+  lean=.34
+  scale.y=.76
+ elif anim in ["cut","lift","air","dive"]:
+  var active: bool=f.live()
+  lean=lerpf(-.13,.17,smoothstep(.1,.70,at))
+  if anim=="lift":
+   lean=-lean
+  if anim=="dive":
+   lean=.23
+  if active:
+   scale.x*=1.055
+   feet.x+=f.face*5.5
+ else:
+  scale.y=1.0+sin(s.tick*.079+f.id)*.018
+ s.draw_set_transform(feet,lean*f.face,scale)
+ # At rest the alpha crop is anchored to the feet. A soft impact silhouette stays legible at phone scale.
+ if f.live() and hero:
+  s.draw_texture_rect(tex,Rect2(-w*.5-11,-h+3,w,h),false,Color(TINTS[f.slot],.20))
+ s.draw_texture_rect(tex,Rect2(-w*.5,-h,w,h),false,col)
+ s.draw_set_transform(Vector2.ZERO)
+
+static func wave_effect(s,w)->void:
+ var f=w.actor
+ if not w.live:
+  if w.left<=12:
+   s.draw_arc(f.p,20+w.left*2,0,TAU,36,Color(TINTS[f.slot],.46),2,true)
+  return
+ var age: float=1.0-w.life/float(24 if w.type=="finish" else 33)
+ var c: Color=TINTS[f.slot]
+ var a: Array=Fighter.Action[f.move]
+ var reach: float=a[3]
+ var fade:=maxf(0.0,1.0-age)
+ if age<.45:
+  var tex: Texture2D=portrait("hero%d"%f.slot)
+  if tex!=null and f.slot!=s.active_slot:
+   draw_crew_sprite(s,f,tex,"cut",.34+age,Color(c,fade*.78))
+ if f.slot==0:
+  sweep_ribbon(s,f.p-Vector2(0,f.z+23),f.face,reach,53.0,c,fade)
+  for i in 14:
+   var t:=i/14.0
+   var p: Vector2=f.p+Vector2(f.face*reach*t,sin(t*17+age*7)*27) - Vector2(0,18+age*62)
+   s.draw_circle(p,3+sin(t*PI)*5,Color(c,fade*.40))
+ elif f.slot==2:
+  rings(s,f.p-Vector2(0,f.z),reach*.61,c,fade)
+ else:
+  sweep_ribbon(s,f.p-Vector2(0,f.z+61),f.face,reach,39.0,c,fade)
+
+static func sweep_ribbon(s,p: Vector2,face: int,reach: float,span: float,c: Color,opacity: float)->void:
+ var rim:=PackedVector2Array()
+ var bright:=PackedVector2Array()
+ for i in 25:
+  var t:=i/24.0
+  var envelope:=sin(t*PI)
+  var o:=Vector2(face*t*reach,-envelope*span+sin(t*PI*2.0)*span*.21)
+  rim.append(p+o)
+  bright.append(p+o)
+ for i in range(24,-1,-1):
+  var t:=i/24.0
+  var envelope:=sin(t*PI)
+  rim.append(p+Vector2(face*t*reach,-envelope*span+sin(t*PI*2.0)*span*.21+envelope*span*.66))
+ s.draw_colored_polygon(rim,Color(c,opacity*.63))
+ s.draw_polyline(bright,Color(c,opacity*.92),6,true)
+ s.draw_polyline(bright,Color(Color.WHITE,opacity*.74),2,true)
+
+static func rings(s,p: Vector2,width: float,c: Color,opacity: float)->void:
+ for i in 4:
+  var line:=PackedVector2Array()
+  var r: float=width*(.54+i*.15)
+  for n in 49:
+   var a:=TAU*n/48.0
+   line.append(p+Vector2(cos(a)*r,sin(a)*r*.33))
+  s.draw_polyline(line,Color(c,opacity*(.72-i*.11)),4.1-i*.75,true)
 static func telegraph(s,f)->void:
  var a: Array=Fighter.Action[f.move]
  var width: float=a[3]+15
@@ -220,25 +334,29 @@ static func strike(s,f)->void:
  var a: Array=Fighter.Action[f.move]
  var p: Vector2=f.p-Vector2(0,f.z+62)
  var pct: float=(f.age-a[0])/float(a[1])
- var col:=MINT if f.type=="hero" else GOLD
- var range_x: float=a[3]*.93
- var points:=PackedVector2Array()
- for i in 17:
-  var rad:=lerpf(-1.33,.83,i/16.0)
-  if f.move=="lift":
-   rad=lerpf(.51,-1.37,i/16.0)
-  points.append(p+Vector2(f.face*cos(rad)*range_x,sin(rad)*(64 if f.move=="lift" else 44)))
- for i in range(16,-1,-1):
-  var rad:=lerpf(-1.33,.83,i/16.0)
-  if f.move=="lift":
-   rad=lerpf(.51,-1.37,i/16.0)
-  points.append(p+Vector2(f.face*cos(rad)*(range_x-17-sin(i*PI/16)*10),sin(rad)*(48 if f.move=="lift" else 29)))
- s.draw_colored_polygon(points,Color(col,.62*(1-pct)))
- for i in 13:
-  s.draw_line(points[i],points[i+1],Color(col,.90*(1-pct)),3-i*.14,true)
+ var col: Color=TINTS[f.slot] if f.type=="hero" else GOLD
+ var reach: float=a[3]
+ if f.move in ["bell_ring","bell_ult"]:
+  rings(s,f.p-Vector2(0,f.z),reach*.70,col,.92)
+ elif f.move=="lift" or f.move=="thrust2":
+  sweep_ribbon(s,p+Vector2(0,36),f.face,reach,92.0,col,.95-pct*.4)
+ elif f.move in ["pike_ult","thrust3","pikeheavy","dive"]:
+  sweep_ribbon(s,p,f.face,reach,74.0,col,.99-pct*.4)
+  sweep_ribbon(s,p+Vector2(0,25),f.face,reach*.96,50.0,Color.WHITE,.37)
+ else:
+  sweep_ribbon(s,p,f.face,reach,44.0,col,.94-pct*.43)
+ if s.debug_boxes:
+  var body_depth: float=a[4]
+  s.draw_rect(Rect2(f.p.x if f.face>0 else f.p.x-reach,f.p.y-body_depth,reach,body_depth*2),Color(col,.75),false,2)
 static func particles(s)->void:
  for item in s.fx:
   var p: Vector2=item.p
+  if item.kind=="halo":
+   rings(s,p,float(item.width),TINTS[item.slot],minf(1,item.life/15.0))
+   continue
+  if item.kind=="heal":
+   label(s,p+Vector2(-28,-float(26-item.life)*1.25),"+"+str(item.n),27,Color("#c4ffd8"))
+   continue
   if item.kind=="dust":
    for i in 6:
     oval(s,p+Vector2((17-item.life)*(i-3)*1.22,-sin(i+1.0)*8),3+i%3,2,Color(.65,.75,.71,.36*item.life/17.0))
@@ -256,10 +374,10 @@ static func particles(s)->void:
 static func hud(s)->void:
  box(s,Rect2(35,30,378,107),Color("#10212aed"),Color("#536b68"),9)
  label(s,Vector2(58,58),"开潮   /   KAI CHAO",15,MINT)
- label(s,Vector2(58,90),"巡潮人 · 砚汐",25)
- label(s,Vector2(291,86),"%d / %d"%[s.hero.hp,s.hero.max_hp],17,GOLD,98,HORIZONTAL_ALIGNMENT_RIGHT)
+ label(s,Vector2(58,90),s.ROLE_NAMES[s.active_slot],25,TINTS[s.active_slot])
+ label(s,Vector2(216,88),"全队生命   %d / %d"%[s.hero.hp,s.hero.max_hp],16,GOLD,172,HORIZONTAL_ALIGNMENT_RIGHT)
  s.draw_rect(Rect2(58,106,329,7),Color("#364a4a"))
- s.draw_rect(Rect2(58,106,329.0*s.hero.hp/s.hero.max_hp,7),MINT)
+ s.draw_rect(Rect2(58,106,329.0*s.hero.hp/s.hero.max_hp,7),MINT if s.party_guard==0 else GOLD)
  if s.route!="":
   label(s,Vector2(59,159),"潮刻 · "+s.route,16,MINT)
  box(s,Rect2(936,30,309,89),Color("#10212aed"),Color("#536b68"),9)
@@ -276,7 +394,7 @@ static func hud(s)->void:
   label(s,Vector2(1000,210),"连击  /  CHAIN",14,CREAM,195,HORIZONTAL_ALIGNMENT_RIGHT)
  if s.room==1 and s.tick<840:
   box(s,Rect2(420,119,440,40),Color("#10212ad8"),Color("#526969"),4)
-  label(s,Vector2(420,146),"挑斩命中后，起跳接空斩。",18,CREAM,440,HORIZONTAL_ALIGNMENT_CENTER)
+  label(s,Vector2(420,146),"砚汐放浪后切赤翎，铃砂回复全队。",18,CREAM,440,HORIZONTAL_ALIGNMENT_CENTER)
  if s.room==3 and s.tick%530<180:
   label(s,Vector2(406,129),"跃过横扫，等铜冠露出破绽。",17,GOLD,468,HORIZONTAL_ALIGNMENT_CENTER)
  var stick: Vector2=Vector2(120,596) if s.stick_id==-999 else s.stick_at
@@ -285,27 +403,89 @@ static func hud(s)->void:
  s.draw_arc(stick,46,0,TAU,40,Color("#425b5d"),1,true)
  s.draw_circle(stick+s.stick_now*40,19,Color("#73a9a3"))
  label(s,stick+Vector2(-58,86),"移动",14,FADED,116,HORIZONTAL_ALIGNMENT_CENTER)
- var names: Dictionary={"attack":"普攻","lift":"挑斩","skill":"踏浪","jump":"跳跃","dodge":"闪避"}
- var keys: Dictionary={"attack":"J","lift":"K","skill":"L","jump":"SPACE","dodge":"SHIFT"}
- var cds: Dictionary={"attack":0.0,"lift":s.hero.skill_cd/74.0,"skill":s.hero.second_cd/112.0,"jump":0.0,"dodge":s.hero.dodge_cd/51.0}
+ var slots=[["挑斩","踏浪","潮生"],["连刺","坠枪","赤破"],["回铃","荡铃","归岸"]][s.active_slot]
+ var names: Dictionary={"attack":"普攻","lift":slots[0],"skill":slots[1],"jump":"跳跃","dodge":"闪避","ult":slots[2]}
+ var key_values: Dictionary={"attack":"J","lift":"K","skill":"L","jump":"SPACE","dodge":"SHIFT","ult":"U"}
+ var cds: Dictionary={"attack":0.0,"lift":s.hero.skill_cd/92.0,"skill":s.hero.second_cd/138.0,"jump":0.0,"dodge":s.hero.dodge_cd/51.0,"ult":1.0-s.hero.energy/100.0}
  for key in s.Pad:
   var center: Vector2=s.Pad[key]
-  var r:=45.0 if key=="attack" else 33.5
+  var r: float=s.PadR[key]
   var pressed: bool=key in s.touch_pad.values()
-  var tint:=MINT if key in ["attack","jump"] else GOLD
-  s.draw_circle(center,r,Color("#276665") if pressed else Color("#10202be4"))
-  s.draw_arc(center,r,0,TAU,42,Color(tint,.80 if cds[key]<=0 else .28),1.6,true)
+  var tint: Color=TINTS[s.active_slot]
+  s.draw_circle(center,r,Color("#276665") if pressed else Color("#0e2231ec"))
+  s.draw_arc(center,r,0,TAU,42,Color(tint,.80 if cds[key]<=0 else .31),2.4,true)
   if cds[key]>0:
-   s.draw_arc(center,r-.8,-PI/2,-PI/2+TAU*cds[key],36,Color(tint,.78),3,true)
-  var name: String="落斩" if key=="skill" and s.hero.z>1 else names[key]
-  label(s,center+Vector2(-r,5),name,21 if r>40 else 16,CREAM,r*2,HORIZONTAL_ALIGNMENT_CENTER)
-  label(s,center+Vector2(-r,22),keys[key],10,FADED,r*2,HORIZONTAL_ALIGNMENT_CENTER)
+   s.draw_arc(center,r-1.8,-PI/2,-PI/2+TAU*clampf(cds[key],0,1),40,Color(tint,.64),3,true)
+  if key=="ult" and s.hero.energy>=100:
+   s.draw_arc(center,r+5+sin(s.tick*.12)*3,0,TAU,42,Color(GOLD,.71),2.4,true)
+  icon(s,key,center+Vector2(0,-9),tint)
+  var name: String=names[key]
+  if key=="lift" and s.active_slot==1 and s.hero.manual_left>0:
+   name="%d / 3"%[s.hero.manual_stage+1]
+  if key=="skill" and s.active_slot==0 and s.hero.z>1:
+   name="落斩"
+  if key=="ult" and s.hero.energy<100:
+   name=str(s.hero.energy)+"%"
+  label(s,center+Vector2(-r,22),name,16 if r<46 else 19,CREAM,r*2,HORIZONTAL_ALIGNMENT_CENTER)
+  if r>=43:
+   label(s,center+Vector2(-r,39),key_values[key],10,FADED,r*2,HORIZONTAL_ALIGNMENT_CENTER)
+ squad_hud(s)
  label(s,Vector2(212,687),"音效 "+("关" if s.muted else "开")+"  ·  M",14,FADED)
  label(s,Vector2(341,687),"WASD  ·  F2 判定",13,FADED)
- label(s,Vector2(514,686),"战斗样片   /   %s" % s.update.local_version.get("version_name", "0.1.1"),13,FADED)
+ label(s,Vector2(514,686),"战斗样片   /   %s" % s.update.local_version.get("version_name", "0.1.2"),13,FADED)
  if s.flash>0:
   s.draw_line(Vector2(0,2),Vector2(1280,2),Color(GOLD,s.flash+0.2),5,true)
 
+static func icon(s,key: String,p: Vector2,c: Color)->void:
+ var points: Array
+ match key:
+  "attack": points=[Vector2(-11,12),Vector2(11,-13),Vector2(14,-12),Vector2(10,-2),Vector2(-6,12)]
+  "lift": points=[Vector2(-12,9),Vector2(0,-14),Vector2(12,9),Vector2(0,2)]
+  "skill": points=[Vector2(-13,-5),Vector2(1,-11),Vector2(14,0),Vector2(1,11),Vector2(-13,5),Vector2(2,0)]
+  "jump": points=[Vector2(-12,2),Vector2(0,-12),Vector2(12,2),Vector2(5,2),Vector2(5,13),Vector2(-5,13),Vector2(-5,2)]
+  "dodge": points=[Vector2(-13,-8),Vector2(12,-8),Vector2(5,-2),Vector2(-2,-2),Vector2(6,4),Vector2(-5,12),Vector2(0,3),Vector2(-12,3)]
+  _: points=[Vector2(0,-16),Vector2(5,-5),Vector2(15,0),Vector2(5,5),Vector2(0,16),Vector2(-5,5),Vector2(-15,0),Vector2(-5,-5)]
+ var arr:=PackedVector2Array()
+ for point in points:
+  arr.append(p+point)
+ s.draw_colored_polygon(arr,c)
+
+static func squad_hud(s)->void:
+ for slot in 3:
+  var center: Vector2=s.SquadPads[slot]
+  var c: Color=TINTS[slot]
+  var active: bool=slot==s.active_slot
+  box(s,Rect2(center.x-30,center.y-34,60,71),Color("#101f2be9"),Color(c,.9 if active else .52),8)
+  var tex:=portrait("hero%d"%slot)
+  if tex!=null:
+   var w:=float(tex.get_width())
+   var h:=float(tex.get_height())
+   s.draw_texture_rect_region(tex,Rect2(center.x-25,center.y-30,50,45),Rect2(w*.21,0,w*.58,minf(h*.39,w*.64)),Color.WHITE if active else Color(.77,.80,.84))
+  else:
+   label(s,center+Vector2(-27,1),TILES[slot],22,c,54,HORIZONTAL_ALIGNMENT_CENTER)
+  label(s,center+Vector2(-30,30),s.ROLE_NAMES[slot],14,c,60,HORIZONTAL_ALIGNMENT_CENTER)
+  var charge: float=s.team[slot].handoff/100.0
+  s.draw_rect(Rect2(center.x-25,center.y+38,50,4),Color("#42526a"))
+  s.draw_rect(Rect2(center.x-25,center.y+38,50*charge,4),c)
+  if not active and s.swap_cd>0:
+   s.draw_arc(center,31,-PI/2,-PI/2+TAU*s.swap_cd/34.0,36,Color(c,.62),2.7,true)
+  elif not active and s.hero.handoff>=100:
+   s.draw_arc(center,34,0,TAU,36,Color(GOLD,.62+sin(s.tick*.1)*.22),3,true)
+static func cutin(s)->void:
+ var c: Color=TINTS[s.banner_slot]
+ var mix: float=minf(s.banner/9.0,1.0)
+ var ult: bool=s.banner_kind=="ult"
+ var r:=Rect2(355,148,476,132 if ult else 74)
+ box(s,r,Color(.012,.041,.057,mix*.88),Color(c,mix*.83),8)
+ var tex:=portrait("hero%d"%s.banner_slot)
+ if tex!=null:
+  var w:=float(tex.get_width())
+  var h:=float(tex.get_height())
+  var sz:=r.size.y-12
+  s.draw_texture_rect_region(tex,Rect2(r.position.x+6,r.position.y+6,sz,sz),Rect2(w*.11,0,w*.78,minf(h*.52,w*.78)),Color(1,1,1,mix))
+ var title: String=["潮生三浪","赤翎破阵","灯铃归岸"][s.banner_slot] if ult else "强化登场 · "+s.ROLE_NAMES[s.banner_slot]
+ label(s,r.position+Vector2(125,(r.size.y+22)*.5),title,34 if ult else 26,Color(c,mix))
+ s.draw_line(Vector2(r.position.x+125,r.end.y-13),Vector2(r.end.x-24,r.end.y-13),Color(c,mix*.7),2)
 static func overlay(s)->void:
  s.draw_rect(Rect2(0,0,1280,720),Color(.015,.037,.052,.69))
  if s.phase=="reward":
@@ -323,9 +503,9 @@ static func overlay(s)->void:
  label(s,Vector2(290,234),"潮汐之后   /   ACTION TRIAL",16,MINT,700,HORIZONTAL_ALIGNMENT_CENTER)
  var title: String={"title":"开潮","lost":"潮还没退","won":"码头见光","gate":"锁潮门"}[s.phase]
  label(s,Vector2(290,337),title,74,CREAM,700,HORIZONTAL_ALIGNMENT_CENTER)
- var body: String={"title":"码头的灯灭了。砚汐提刀上岸。","lost":"别急着追刀。先看清对手动的是哪只手。","won":"铜冠已倒，码头的第一盏灯重新亮了。","gate":"闸卫在门后。等铜冠先挥刀。"}[s.phase]
+ var body: String={"title":"码头的灯灭了。三人携手踏浪。","lost":"别急着追刀。先看清对手动的是哪只手。","won":"铜冠已倒，码头的第一盏灯重新亮了。","gate":"闸卫在门后。等铜冠先挥刀。"}[s.phase]
  label(s,Vector2(290,400),body,23,FADED,700,HORIZONTAL_ALIGNMENT_CENTER)
- var sub: String={"title":"纵深走位  ·  浮空追击  ·  横屏单机","lost":"可以尝试从敌人侧面切入。","won":"用时 %d 秒   ·   潮刻 %s"%[roundi(s.time_alive),s.route],"gate":"进门前恢复 36 点生命。"}[s.phase]
+ var sub: String={"title":"三人切换  ·  地空连招  ·  横屏单机","lost":"可以尝试从敌人侧面切入。","won":"用时 %d 秒   ·   潮刻 %s"%[roundi(s.time_alive),s.route],"gate":"进门前恢复 36 点生命。"}[s.phase]
  label(s,Vector2(290,441),sub,17,GOLD,700,HORIZONTAL_ALIGNMENT_CENTER)
  box(s,Rect2(467,482,346,68),Color("#2a655d"),MINT,7)
  label(s,Vector2(467,525),{"title":"进入外堤","lost":"再次上岸","won":"再打一轮","gate":"推开闸门"}[s.phase],24,CREAM,346,HORIZONTAL_ALIGNMENT_CENTER)
@@ -340,7 +520,7 @@ static func updates_panel(s)->void:
  s.draw_rect(Rect2(0,0,1280,720),Color(.014,.028,.035,.83))
  box(s,Rect2(358,219,564,338),Color("#10222d"),Color("#72988d"),13)
  label(s,Vector2(404,283),"GitHub 更新",31,MINT)
- label(s,Vector2(404,332),"当前版本   %s"%s.update.local_version.get("version_name","0.1.1"),18,FADED)
+ label(s,Vector2(404,332),"当前版本   %s"%s.update.local_version.get("version_name","0.1.2"),18,FADED)
  var msg: String=s.update_state.get("message","尚未检查更新")
  label(s,Vector2(404,383),msg,17,CREAM,478)
  var status: String=s.update_state.get("status","")

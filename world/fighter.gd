@@ -1,9 +1,22 @@
 extends RefCounted
 const Action = {
- "cut1":[7,4,19,99,31,0,73,19,0], "cut2":[7,5,21,111,36,0,77,24,0],
- "cut3":[11,5,29,130,43,0,84,40,115], "lift":[9,5,27,104,35,0,84,24,395],
- "air":[5,6,19,110,37,-47,105,25,220], "dive":[8,12,27,125,40,-155,84,37,0],
- "dashcut":[10,7,26,145,40,0,86,32,0], "enemy":[27,6,51,89,34,0,60,10,0],
+ "cut1":[7,4,19,123,36,0,73,19,0], "cut2":[7,5,21,137,39,0,77,24,0],
+ "cut3":[11,5,29,159,47,0,84,40,115], "lift":[9,5,27,133,38,0,84,24,395],
+ "air":[5,6,19,136,39,-47,105,25,220], "dive":[8,12,27,125,40,-155,84,37,0],
+ "dashcut":[10,7,26,166,44,0,86,32,0], "enemy":[27,6,51,89,34,0,60,10,0],
+ "wave":[0,1,2,204,49,0,91,15,160],
+ "surge":[0,1,2,280,71,0,106,21,170],
+ "wave_cast":[8,0,20,190,49,0,91,0,0],
+ "surge_cast":[10,0,27,250,71,0,106,0,0],
+ "thrust1":[6,5,22,148,34,0,78,22,0], "thrust2":[8,5,24,179,41,0,99,33,165],
+ "thrust3":[10,6,30,191,50,-28,115,49,-480],
+ "pike1":[6,6,20,155,34,0,80,26,0], "pike2":[8,5,23,159,37,0,90,30,0],
+ "pike3":[10,7,29,184,43,0,96,40,220], "pikeair":[5,6,20,151,37,-57,105,31,210],
+ "pikeheavy":[12,7,31,185,48,-112,126,39,-400], "pike_ult":[19,11,46,250,65,-105,135,104,-520],
+ "bell1":[8,5,21,119,41,0,86,14,0], "bell2":[8,5,24,137,46,0,91,16,0],
+ "bell3":[12,7,31,161,53,0,102,25,230], "bellair":[6,6,21,138,42,-56,110,18,190],
+ "mend":[7,4,22,154,53,0,96,16,0], "bell_ring":[9,8,25,177,65,-55,123,24,175],
+ "bell_ult":[13,9,38,241,82,-69,149,34,120],
  "guard":[35,7,63,121,26,0,63,14,0],
  "boss":[38,10,76,180,41,0,65,20,0], "sweep":[55,13,96,235,69,0,49,27,0],
 }
@@ -32,6 +45,14 @@ var speed := Vector2.ZERO
 var air_used := false
 var weak := false
 var walking := false
+var slot := 0
+var energy := 35
+var handoff := 0
+var manual_stage := 0
+var manual_left := 0
+var dodge_reward := false
+var buffs := 0
+var landed_effect := false
 func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
  id=serial
  type=kind
@@ -42,6 +63,7 @@ func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
 func start(name: String) -> void:
  move=name
  age=0
+ landed_effect=false
  hit_ids.clear()
 func live() -> bool:
  if not move in Action:
@@ -54,4 +76,9 @@ func intersects(target) -> bool:
  var a: Array=Action[move]
  var dx: float=(target.p.x-p.x)*face
  var rise: float=target.z-z
- return dx>=-15 and dx<=a[3] and absf(target.p.y-p.y)<=a[4] and rise<a[6] and rise+60>a[5]
+ var body_x := 0.0 if type!="hero" else (30.0 if target.type=="warden" else 20.0)
+ var depth: float=absf(target.p.y-p.y)
+ var back: float=0.0 if type=="hero" else -15.0
+ if move in ["bell_ult","bell_ring"]:
+  back=-a[3]*.51
+ return dx+body_x>=back and dx-body_x<=a[3] and depth<=a[4] and rise<a[6] and rise+60>a[5]
