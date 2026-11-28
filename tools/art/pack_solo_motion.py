@@ -71,7 +71,7 @@ def flow(a, b):
     return f
 
 
-def inbetween(left, right):
+def inbetweens(left, right, ratios):
     a, b = [np.asarray(o).astype(np.float32)/255 for o in (left,right)]
     a[..., :3] *= a[...,3:]
     b[..., :3] *= b[...,3:]
@@ -84,20 +84,27 @@ def inbetween(left, right):
     back = np.stack([sample(ba[...,k], y+ab[...,0], x+ab[...,1]) for k in range(2)],axis=-1)
     error = np.linalg.norm(ab+back,axis=-1)
     confidence = 1/(1+(error/7.0)**2)
-    displacement = ndimage.gaussian_filter(np.clip(ab,-25,25)*confidence[...,None],(1.35,1.35,0))
-    def half(o,f):
-        return np.stack([sample(o[...,c],y-.5*f[...,0],x-.5*f[...,1]) for c in range(4)],axis=-1)
-    primary, secondary = half(a,displacement), half(b,ba)
-    agreement = (primary[...,3]>.75) & (secondary[...,3]>.75)
-    agreement &= np.linalg.norm(primary[...,:3]-secondary[...,:3],axis=-1)<.23
-    primary[agreement,:3] = .82*primary[agreement,:3]+.18*secondary[agreement,:3]
-    primary[primary[...,3]<.055]=0
-    primary[...,:3]/=np.maximum(primary[...,3:],.001)
-    return Image.fromarray(np.clip(primary*255,0,255).astype(np.uint8))
+    delta_ab = ndimage.gaussian_filter(np.clip(ab,-25,25)*confidence[...,None],(1.35,1.35,0))
+    forward = np.stack([sample(ab[...,k], y+ba[...,0], x+ba[...,1]) for k in range(2)],axis=-1)
+    delta_ba = ndimage.gaussian_filter(np.clip(ba,-25,25)/(1+(np.linalg.norm(ba+forward,axis=-1)/7.0)**2)[...,None],(1.35,1.35,0))
+    def warp(o,f,t):
+        return np.stack([sample(o[...,c],y-t*f[...,0],x-t*f[...,1]) for c in range(4)],axis=-1)
+    for t in ratios:
+        fa,fb=warp(a,delta_ab,t),warp(b,delta_ba,1-t)
+        primary,secondary=(fa,fb) if t<=.5 else (fb,fa)
+        agreement=(primary[...,3]>.75)&(secondary[...,3]>.75)
+        agreement&=np.linalg.norm(primary[...,:3]-secondary[...,:3],axis=-1)<.23
+        primary[agreement,:3]=.82*primary[agreement,:3]+.18*secondary[agreement,:3]
+        primary[primary[...,3]<.055]=0
+        primary[...,:3]/=np.maximum(primary[...,3:],.001)
+        yield Image.fromarray(np.clip(primary*255,0,255).astype(np.uint8))
 
 
+def inbetween(left,right):
+    return next(inbetweens(left,right,[.5]))
 
-def pack_body(path, key, cols, rows, target):
+
+def pack_body(path, key, cols, rows, target, counts=None, output_cell=CELL):
     frames = [clean_alpha(i) for i in grid(path, cols, rows)]
     boxes = [i.getchannel("A").point(lambda px: 255 if px > 105 else 0).getbbox() for i in frames]
     if any(box is None for box in boxes):
@@ -119,14 +126,18 @@ def pack_body(path, key, cols, rows, target):
         cell.paste(crop,(px,py))
         normalized.append(cell)
     frames=[]
+    loop=key=="run"
     for i, frame in enumerate(normalized):
         frames.append(frame)
-        if i+1<len(normalized) or key=="run":
-            frames.append(inbetween(frame,normalized[(i+1)%len(normalized)]))
+        if i+1<len(normalized) or loop:
+            n=counts[i] if counts is not None else 1
+            frames.extend(inbetweens(frame,normalized[(i+1)%len(normalized)],[(j+1)/(n+1) for j in range(n)]))
     columns=4
-    out=Image.new("RGBA",(columns*CELL[0], ((len(frames)+columns-1)//columns)*CELL[1]))
+    out=Image.new("RGBA",(columns*output_cell[0], ((len(frames)+columns-1)//columns)*output_cell[1]))
     for i,frame in enumerate(frames):
-        out.paste(frame,(i%columns*CELL[0],i//columns*CELL[1]))
+        if frame.size!=output_cell:
+            frame=frame.resize(output_cell,RESAMPLE)
+        out.paste(frame,(i%columns*output_cell[0],i//columns*output_cell[1]))
     return out
 
 

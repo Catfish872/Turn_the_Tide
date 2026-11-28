@@ -1,7 +1,7 @@
 extends RefCounted
 ## Ground-space footprints are shared by damage, pull and rendered boundary.
 const RITUAL := {"size":Vector2(312,113),"peak":[32,53,74,95,119],"damage":[11,11,11,11,61],"duration":153}
-const EDDY := {"size":Vector2(182,77),"peak":[14,36,58],"damage":[9,9,16],"duration":83}
+const EDDY := {"size":Vector2(210,88),"peak":[13,34,55,77],"damage":[8,8,9,15],"duration":96}
 
 var kind: String
 var center: Vector2
@@ -9,6 +9,9 @@ var age := 0
 var pulse := 0
 var config: Dictionary
 var source: int
+var detached := false
+var actor_p := Vector2.ZERO
+var actor_face := 1
 
 func _init(mode: String,origin: Vector2,attacker: int) -> void:
  kind=mode

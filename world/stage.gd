@@ -1,4 +1,5 @@
 extends Node2D
+const Motion=preload("res://world/solo_motion.gd")
 const TideField=preload("res://world/tide_field.gd")
 const Fighter=preload("res://world/fighter.gd")
 const Painter=preload("res://world/painter.gd")
@@ -13,8 +14,11 @@ const EDDY_CD=232
 const DODGE_CD=51
 const Updates=preload("res://scripts/update_checker.gd")
 const FontR=preload("res://assets/ui.otf")
-const Pad={"attack":Vector2(1142,611),"lift":Vector2(1048,615),"skill":Vector2(1138,519),"jump":Vector2(1230,530),"dodge":Vector2(1230,625),"ult":Vector2(1230,427),"launch":Vector2(1048,529),"rush":Vector2(1048,442),"eddy":Vector2(1139,430)}
-const PadR={"attack":46.0,"lift":35.0,"skill":37.0,"jump":36.0,"dodge":35.0,"ult":41.0,"launch":35.0,"rush":35.0,"eddy":37.0}
+const ROOM_NAMES=["外堤","货栈","沉钟渠","铸潮台","锁潮门"]
+# Keep the old three-room record; five rooms are a different course.
+const BEST_RUN_PATH="user://saves/best_run_5.json"
+const Pad={"attack":Vector2(1101,620),"lift":Vector2(993,620),"skill":Vector2(1101,510),"jump":Vector2(1209,510),"dodge":Vector2(1209,620),"ult":Vector2(1209,400),"launch":Vector2(993,510),"rush":Vector2(993,400),"eddy":Vector2(1101,400)}
+const PadR={"attack":50.0,"lift":44.0,"skill":46.0,"jump":44.0,"dodge":44.0,"ult":47.0,"launch":44.0,"rush":44.0,"eddy":46.0}
 const ROLE_NAMES=["砚汐","赤翎","铃砂"]
 const ROLE_COLORS=[Color("#90ece2"),Color("#ff9574"),Color("#f0d386")]
 const CHAINS=[["cut1","cut2","cut3"],["pike1","pike2","pike3"],["bell1","bell2","bell3"]]
@@ -22,6 +26,7 @@ const AIR=["air","pikeair","bellair"]
 var hero: Fighter
 var fields: Array[TideField]=[]
 var held_attack_key:=false
+var command_motion:=Vector2.ZERO
 var render_fraction:=1.0
 var active_slot:=1
 var banner:=0
@@ -74,7 +79,7 @@ func _ready() -> void:
  start_run()
  if not demo:
   phase="title"
- var saved: Variant=JSON.parse_string(FileAccess.get_file_as_string("user://saves/best_run.json")) if FileAccess.file_exists("user://saves/best_run.json") else null
+ var saved: Variant=JSON.parse_string(FileAccess.get_file_as_string(BEST_RUN_PATH)) if FileAccess.file_exists(BEST_RUN_PATH) else null
  if saved is Dictionary:
   best_run=clampi(int(saved.get("seconds",0)),0,1000000)
  update=Updates.new()
@@ -121,8 +126,18 @@ func spawn_wave() -> void:
   add_mob("guard",Vector2(810,458),72)
   add_mob("raider",Vector2(900,552),62)
   add_mob("guard",Vector2(1015,488),68)
+ elif room==3:
+  add_mob("guard",Vector2(698,514),125)
+  add_mob("raider",Vector2(785,419),68)
+  add_mob("raider",Vector2(878,592),68)
+  add_mob("guard",Vector2(1020,480),115)
+ elif room==4:
+  add_mob("guard",Vector2(718,450),137)
+  add_mob("guard",Vector2(802,571),137)
+  add_mob("raider",Vector2(959,519),96)
+  add_mob("raider",Vector2(1110,451),90)
  else:
-  add_mob("warden",Vector2(897,508),440)
+  add_mob("warden",Vector2(897,508),520)
   add_mob("raider",Vector2(753,567),55)
   add_mob("guard",Vector2(1000,453),65)
 func add_mob(kind: String, at: Vector2, hp: int) -> Fighter:
@@ -176,6 +191,7 @@ func step(motion: Vector2) -> void:
  while not buffer.is_empty() and buffer.front().left<0:
   buffer.pop_front()
  banner=maxi(0,banner-1)
+ command_motion=motion
  advance(hero)
  choose_player(motion)
  update_casts()
@@ -205,7 +221,7 @@ func step(motion: Vector2) -> void:
    play("good")
    if room==1:
     phase="reward"
-   elif room==2:
+   elif room<ROOM_NAMES.size():
     phase="gate"
    else:
     phase="won"
@@ -218,12 +234,21 @@ func step(motion: Vector2) -> void:
 func advance(f: Fighter) -> void:
  f.ground+=1
  f.walking=false
+ f.basic_chain_pause=maxi(0,f.basic_chain_pause-1)
+ f.basic_guard=maxi(0,f.basic_guard-1)
+ if f.basic_window>0:
+  f.basic_window-=1
+ elif f.basic_flinches>0:
+  f.basic_flinches=0
  f.buffs=maxi(0,f.buffs-1)
- if f.manual_left>0:
-  f.manual_left-=1
-  if f.manual_left==0:
-   f.manual_stage=0
-   f.skill_cd=maxi(f.skill_cd,45)
+ if f.rush_left>0:
+  f.rush_left-=1
+  if f.rush_left==0:
+   f.rush_stage=0
+   f.rush_cd=maxi(f.rush_cd,RUSH_CD)
+ f.boss_resist=maxi(0,f.boss_resist-1)
+ var staggered:=f.boss_stun>0
+ f.boss_stun=maxi(0,f.boss_stun-1)
  f.inv=maxi(0,f.inv-1)
  f.flash=maxi(0,f.flash-1)
  f.dodge_cd=maxi(0,f.dodge_cd-1)
@@ -237,21 +262,32 @@ func advance(f: Fighter) -> void:
  f.decay=maxi(0,f.decay-1)
  if f.decay==0 and f.z==0:
   f.stagger=0
- if f.move!="":
+ if f.move!="" and not staggered:
   f.age+=1
   if f.age>=f.total():
    var old:=f.move
    f.start("")
-   if f.type=="warden" and old in ["boss","sweep"]:
+   if f==hero and old=="pike3":
+    f.basic_chain_pause=5
+   if f.type=="warden" and old in ["boss","sweep","warden_counter"]:
     f.wait=35 if old=="boss" else 53
     f.weak=true
    elif f.type!="hero":
     f.wait=31
+ if f.move=="rapid_thrust":
+  for row in Fighter.RAPID_IMPACTS:
+   if f.age==int(row[0]):
+    f.hit_ids.clear()
+    play("pike")
  if f.z>0.0 or f.vz>0.0:
+  if f.flight_age==0:
+   f.flight_span=maxi(17,roundi(maxf(0.0,f.vz)*120.0/1050.0))
+  f.flight_age+=1
   f.vz-=1050.0/60.0
   f.z=maxf(0.0,f.z+f.vz/60.0)
   if f.z==0.0:
    f.vz=0.0
+   f.flight_age=0
    f.air_used=false
    f.air_dodge_used=false
    f.ground=0
@@ -294,7 +330,7 @@ func choose_player(motion: Vector2) -> void:
    buffer.remove_at(i)
    used=true
    break
- if not used and phase=="fight" and (held_attack_key or "attack" in touch_pad.values()):
+ if not used and phase=="fight" and f.basic_chain_pause==0 and (held_attack_key or "attack" in touch_pad.values()):
   consume(f,"attack",input)
  if f.lock>0:
   f.locomotion=Vector2.ZERO
@@ -309,21 +345,34 @@ func choose_player(motion: Vector2) -> void:
    var dodge_speed:=lerpf(13.0,3.0,smoothstep(0.0,14.0,float(f.age)))
    f.p+=f.dodge_dir*dodge_speed
  elif f.move=="tide_dash":
-  if f.age>=7 and f.age<=22:
-   var steer_y:=input.y*235.0
-   var drive:=lerpf(10.5,19.0,sin(PI*(f.age-6)/17.0))
+  if f.age>=5 and f.age<=23:
+   if absf(input.x)>.67 and int(signf(input.x))!=f.face and not f.turned and f.hit_ids.is_empty():
+    f.face=int(signf(input.x))
+    f.turned=true
+    f.aim_id=-1
+   var steer_y:=target_steer(f,input)*252.0
+   var drive:=lerpf(14.0,23.0,sin(PI*(f.age-4)/20.0))+(1.65*maxi(f.rush_stage-1,0))
    f.p.x+=f.face*drive
-   move_input(f,Vector2(0,signf(steer_y)),Vector2(0,absf(steer_y)),35.0,false)
+   move_input(f,Vector2(0,signf(steer_y)),Vector2(0,absf(steer_y)),36.0,false)
   else:
-   move_input(f,input,Vector2(80,130),32.0,false)
+   move_input(f,input,Vector2(72,130),32.0,false)
  elif f.move=="pikeheavy":
-  move_input(f,input,Vector2(165,190),31.0,false)
+  if f.age<10 and absf(input.x)>.58 and not f.turned and int(signf(input.x))!=f.face:
+   f.face=int(signf(input.x))
+   f.turned=true
+   f.aim_id=-1
+  move_input(f,Vector2(input.x,target_steer(f,input)),Vector2(165,190),31.0,false)
   if f.age>=8 and f.age<=19:
    f.p.x+=f.face*sin(PI*(f.age-7)/13.0)*5.5
- elif f.move in ["thrust1","thrust2","thrust3"] and f.age>=5 and f.age<15:
-  var pulse:=sin(PI*(f.age-4)/11.0)
-  f.p.x+=f.face*pulse*float({"thrust1":10,"thrust2":13,"thrust3":16}[f.move])
-  move_input(f,Vector2(0,input.y),Vector2(0,160),32.0,false)
+ elif f.move=="rapid_thrust":
+  var pulse:=f.rapid_pulse()
+  if pulse>=0:
+   f.p.x+=f.face*(4.0+2.0*pulse)
+  if f.age<23:
+   move_input(f,Vector2(0,target_steer(f,input)),Vector2(0,120),24.0,false)
+ elif f.move=="eddy_cast":
+  update_face(f,input.x)
+  move_input(f,input,Vector2(118,111),24.0,false)
  elif f.move in ["pikeair","pike_dive"]:
   move_input(f,input,Vector2(180,144),28.0,false)
  else:
@@ -340,10 +389,11 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
  var recover:=false
  if f.move in Fighter.Action:
   var row: Array=Fighter.Action[f.move]
-  var threshold:=int(row[0])+int(row[1])-1
-  if f.move not in ["pike1","pike2","pike3","pikeair"]:
-   threshold=maxi(threshold,int(row[2])-7)
+  var threshold:=Motion.link_tick(f.move,row[0],row[1],row[2])
   recover=f.age>=threshold
+ if f.move=="eddy_cast":
+  recover=false
+ var skill_ready:=free or recover or (f.move=="eddy_cast" and f.landed_effect)
  if a=="dodge" and (on_ground or not f.air_dodge_used) and (free or recover) and f.dodge_cd==0:
   var dir:=motion.normalized() if motion.length()>.18 else Vector2(f.face,0)
   f.dodge_dir=dir
@@ -383,34 +433,31 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   elif recover and f.move in [chain[0],chain[1]]:
    begin_player(chain[1] if f.move==chain[0] else chain[2],motion)
    return true
- if a=="launch" and on_ground and (free or recover) and f.lift_cd==0:
+ if a=="launch" and on_ground and skill_ready and f.lift_cd==0:
   begin_player("spear_lift",motion)
   f.lift_cd=LIFT_CD
   return true
- if a=="lift" and on_ground and (free or recover):
-  if f.slot==1 and f.manual_left>0:
-   f.manual_stage+=1
-   begin_player("thrust%d"%f.manual_stage,motion)
-   f.manual_left=66 if f.manual_stage<3 else 0
-   if f.manual_stage==3:
-    f.skill_cd=92
-    f.manual_stage=0
-   return true
-  if f.skill_cd==0:
-   f.manual_stage=1
-   f.manual_left=66
-   begin_player("thrust1",motion)
-   return true
- if a=="skill" and f.second_cd==0 and (free or recover):
+ if a=="lift" and on_ground and skill_ready and f.skill_cd==0:
+  begin_player("rapid_thrust",motion)
+  f.skill_cd=112
+  return true
+ if a=="skill" and f.second_cd==0 and skill_ready:
   var special: String="pikeheavy" if on_ground else "pike_dive"
   if not on_ground:
    f.vz=-400
   begin_player(special,motion)
   f.second_cd=SECOND_CD
   return true
- if a=="rush" and on_ground and f.rush_cd==0 and (free or recover):
+ if a=="rush" and on_ground and skill_ready and f.rush_cd==0:
+  if f.rush_left==0:
+   f.rush_stage=0
+  f.rush_stage+=1
   begin_player("tide_dash",motion)
-  f.rush_cd=RUSH_CD
+  if f.rush_stage<3:
+   f.rush_left=67
+  else:
+   f.rush_left=0
+   f.rush_cd=RUSH_CD
   return true
  if a=="eddy" and on_ground and f.eddy_cd==0 and (free or recover):
   begin_player("eddy_cast",motion)
@@ -429,7 +476,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
  return false
 
 func update_casts()->void:
- if hero.move in ["thrust3","pikeheavy","pike_dive","spear_lift","tide_dash"]:
+ if hero.move in ["pikeheavy","pike_dive","spear_lift","tide_dash"]:
   var row: Array=Fighter.Action[hero.move]
   if hero.age==int(row[0])+int(row[1])-2:
    var key: String={"spear_lift":"sweep_fx","tide_dash":"rush_fx"}.get(hero.move,"heavy_fx")
@@ -442,7 +489,10 @@ func update_casts()->void:
  var ritual:=hero.move=="ritual_cast"
  var center:=hero.p+Vector2(hero.face*(248.0 if ritual else 130.0),0)
  center.x=clampf(center.x,125.0,1155.0)
- fields.append(TideField.new("ritual" if ritual else "eddy",center,hero.id))
+ var field:=TideField.new("ritual" if ritual else "eddy",center,hero.id)
+ field.actor_p=hero.p
+ field.actor_face=hero.face
+ fields.append(field)
  if ritual:
   rumble=maxf(rumble,6.0)
   flash=.22
@@ -451,6 +501,14 @@ func update_casts()->void:
 func advance_fields() -> void:
  for i in range(fields.size()-1,-1,-1):
   var field:=fields[i]
+  if field.kind=="eddy" and not field.detached:
+   if hero.move!="eddy_cast":
+    fields.remove_at(i)
+    continue
+   field.actor_p=hero.p
+   field.actor_face=hero.face
+   field.center=hero.p+Vector2(hero.face*108.0,0)
+   field.center.x=clampf(field.center.x,90.0,1190.0)
   field.age+=1
   if field.finished():
    fields.remove_at(i)
@@ -489,6 +547,8 @@ func hit_field(field: TideField, enemy: Fighter) -> void:
   if field.final_pulse() and field.kind=="ritual":
    enemy.z=maxf(enemy.z,1.0)
    enemy.vz=maxf(enemy.vz,325.0)
+ elif field.final_pulse():
+  boss_control(enemy,6)
  combo+=1
  combo_age=105
  if field.kind=="eddy":
@@ -503,24 +563,67 @@ func apply_attack(f: Fighter)->void:
   if enemy.hp>0 and f.intersects(enemy) and not f.hit_ids.has(enemy.id):
    hit(f,enemy)
 
+func select_target(move: String,motion: Vector2) -> Fighter:
+ var row: Array=Fighter.Action[move]
+ var radius_x:=minf(410.0,float(row[3])+52.0)
+ var radius_y:=clampf(float(row[4])+30.0,55.0,126.0)
+ var best: Fighter=null
+ var score:=INF
+ for m in mobs:
+  if m.hp<=0 or m.z-hero.z>maxf(105.0,float(row[6])):
+   continue
+  var d:=m.p-hero.p
+  if absf(d.x)>radius_x or absf(d.y)>radius_y:
+   continue
+  if absf(motion.x)>.30 and d.x*motion.x< -6.0:
+   continue
+  if absf(motion.y)>.42 and absf(motion.x)<.44 and d.y*motion.y < -11.0:
+   continue
+  var rank:=absf(d.x)+absf(d.y)*2.05+(36.0 if d.x*hero.face<0 else 0.0)
+  if rank<score:
+   score=rank
+   best=m
+ return best
+
+func target_steer(f: Fighter,motion: Vector2) -> float:
+ if absf(motion.y)>.13:
+  return motion.y
+ if f.aim_id<0:
+  return 0.0
+ for enemy in mobs:
+  if enemy.id==f.aim_id and enemy.hp>0 and absf(enemy.p.y-f.p.y)<125.0 and absf(enemy.p.x-f.p.x)<410.0 and (enemy.p.x-f.p.x)*f.face>-30.0:
+   return clampf((enemy.p.y-f.p.y)/57.0,-.59,.59)
+ return 0.0
+
 func begin_player(move: String,motion: Vector2) -> void:
- if absf(motion.x)>.25:
+ if hero.move=="eddy_cast" and move in ["spear_lift","rapid_thrust","pikeheavy","pike_dive","tide_dash"]:
+  for field in fields:
+   if field.kind=="eddy" and not field.detached:
+    field.detached=true
+    field.actor_p=hero.p
+    field.actor_face=hero.face
+    trace.append({"tick":tick,"event":"afterimage","move":move,"attacker":hero.id,"target":-1})
+ var target:=select_target(move,motion)
+ if absf(motion.x)>.30:
   hero.face=1 if motion.x>0 else -1
- elif hero.move=="" and motion.length()<.13:
-  var target: Fighter=null
-  var distance:=float(Fighter.Action[move][3])+20.0 if move in Fighter.Action else 174.0
-  for m in mobs:
-   if m.hp>0 and absf(m.p.y-hero.p.y)<43.0 and absf(m.p.x-hero.p.x)<distance:
-    distance=absf(m.p.x-hero.p.x)
-    target=m
-  if target!=null:
-   hero.face=1 if target.p.x>hero.p.x else -1
+ elif target!=null and absf(target.p.x-hero.p.x)>9.0:
+  hero.face=1 if target.p.x>hero.p.x else -1
+ hero.face_intent=hero.face
  hero.start(move)
+ if target!=null:
+  hero.aim_id=target.id
  play(str({"spear_lift":"air","pikeheavy":"surge","pike_dive":"pike","tide_dash":"pike","eddy_cast":"bell","ritual_cast":"surge"}.get(move,"swing")))
  record("move",hero,null)
 
+func boss_control(enemy: Fighter,frames: int) -> void:
+ if enemy.type=="warden" and enemy.hp>0 and not enemy.live() and enemy.boss_resist==0:
+  enemy.boss_stun=frames
+  enemy.boss_resist=115
+  enemy.locomotion=Vector2.ZERO
+  enemy.speed=Vector2.ZERO
+
 func drive_enemy(e: Fighter) -> void:
- if e.move!="" or e.lock>0 or e.z>0.1 or e.ground<10:
+ if e.boss_stun>0 or e.move!="" or e.lock>0 or e.z>0.1 or e.ground<10:
   e.locomotion=e.locomotion.move_toward(Vector2.ZERO,22.0)
   return
  var d:=hero.p-e.p
@@ -530,6 +633,15 @@ func drive_enemy(e: Fighter) -> void:
  e.weak=false
  if absf(d.x)>24.0:
   update_face(e,signf(d.x))
+ if e.basic_guard>0 and e.wait<=0:
+  var counter: String={"warden":"warden_counter","guard":"guard_counter","raider":"raider_counter"}[e.type]
+  var stats: Array=Fighter.Action[counter]
+  if absf(d.x)<float(stats[3])-9.0 and absf(d.y)<float(stats[4])-5.0:
+   e.face=1 if d.x>=0 else -1
+   e.locomotion=Vector2.ZERO
+   e.start(counter)
+   play("boss" if e.type=="warden" else "pike")
+   return
  if e.wait<=0 and absf(d.y)<(47.0 if e.type=="warden" else 30.0) and absf(d.x)<(160.0 if e.type=="warden" else 77.0):
   e.locomotion=Vector2.ZERO
   if e.type=="warden":
@@ -549,9 +661,10 @@ func drive_enemy(e: Fighter) -> void:
 
 func hit(source: Fighter,target: Fighter) -> void:
  source.hit_ids[target.id]=true
- var row: Array=Fighter.Action[source.move]
+ var row: Array=source.attack_row()
  var damage:=int(row[7])
  var friendly:=source.type=="hero"
+ var basic:=friendly and source.move in ["pike1","pike2","pike3","pikeair"]
  if friendly:
   if source.buffs>0:
    damage=roundi(damage*1.18)
@@ -565,17 +678,36 @@ func hit(source: Fighter,target: Fighter) -> void:
  var armored:=target.type=="warden" and target.move!="" and not target.weak
  var blocked:=false
  if target.type=="guard" and target.move=="" and target.lock==0 and target.z<1 and source.z<1:
-  if (source.p.x-target.p.x)*target.face>0 and source.move not in ["lift","cut3","dashcut","wave","surge","thrust2","thrust3","pike_ult","bell_ult","spear_lift","pikeheavy","pike_dive"]:
+  if (source.p.x-target.p.x)*target.face>0 and source.move not in ["lift","cut3","dashcut","wave","surge","pike_ult","bell_ult","spear_lift","pikeheavy","pike_dive","rapid_thrust"]:
    blocked=true
  if armored:
   damage=roundi(damage*.8)
  if blocked:
   damage=maxi(1,roundi(damage*.45))
   target.wait=0
+ var suppress_basic_reaction:=false
+ if basic:
+  if target.basic_guard>0:
+   suppress_basic_reaction=true
+  else:
+   var limit:=1 if target.type=="guard" else 2
+   if target.basic_flinches>=limit and target.basic_window>0:
+    target.basic_guard=76 if target.type!="warden" else 97
+    target.basic_flinches=0
+    target.basic_window=0
+    target.wait=0
+    suppress_basic_reaction=true
+   else:
+    target.basic_flinches+=1
+    target.basic_window=65
+  if suppress_basic_reaction:
+   damage=maxi(1,roundi(damage*(.50 if target.type=="guard" else (.55 if target.type=="warden" else .72))))
  target.hp=maxi(0,target.hp-damage)
  target.flash=8
+ if friendly and (source.move in ["spear_lift","pikeheavy","pike_dive"] or (source.move=="rapid_thrust" and source.rapid_pulse()==2)):
+  boss_control(target,7)
  var lift:=float(row[8])
- if lift>0 and not armored and target.type!="warden" and target.stagger<3:
+ if lift>0 and not armored and not suppress_basic_reaction and target.type!="warden" and target.stagger<3:
   target.vz=lift
   target.z=maxf(1,target.z)
   if route=="风" and friendly:
@@ -584,9 +716,9 @@ func hit(source: Fighter,target: Fighter) -> void:
   target.decay=100
  if lift<0 and target.z>0 and target.type!="warden":
   target.vz=lift
- if not armored and not blocked:
+ if not armored and not blocked and not suppress_basic_reaction and target.type!="warden":
   target.start("")
-  target.lock=19 if source.move in ["lift","cut3","dive","spear_lift","pike3"] else 13
+  target.lock=(10 if source.move=="pike3" else 7) if basic else (19 if source.move in ["lift","cut3","dive","spear_lift"] else 13)
   target.locomotion=Vector2.ZERO
   target.speed=Vector2(source.face*(118 if target.type!="warden" else 44),0)
  if target==hero:
@@ -599,7 +731,7 @@ func hit(source: Fighter,target: Fighter) -> void:
   combo+=1
   combo_age=105
  fx.append({"kind":"hit","p":target.p-Vector2(0,target.z+39),"life":25,"n":damage,"face":source.face,"enemy":target==hero})
- hitstop=maxi(hitstop,3 if friendly else 5)
+ hitstop=maxi(hitstop,(1 if source.move=="rapid_thrust" and source.rapid_pulse()<2 else 3) if friendly else 5)
  rumble=4.6 if friendly else 8.5
  flash=.12
  play("hit")
@@ -608,7 +740,7 @@ func clamp_to_stage(f: Fighter) -> void:
  f.p.x=clampf(f.p.x,60,1220)
  f.p.y=clampf(f.p.y,MIN_Y,MAX_Y)
 func record(event: String,src: Fighter,target: Fighter)->void:
- trace.append({"tick":tick,"event":event,"attacker":src.id,"target":target.id if target else -1,"move":src.move,"height":snappedf(src.z,.1),"target_height":snappedf(target.z,.1) if target else 0})
+ trace.append({"tick":tick,"event":event,"attacker":src.id,"target":target.id if target else -1,"move":src.move,"height":snappedf(src.z,.1),"target_height":snappedf(target.z,.1) if target else 0,"pulse":src.rapid_pulse() if src.move=="rapid_thrust" else -1})
  if trace.size()>220:
   trace.pop_front()
 func queue_action(action: String)->void:
@@ -624,6 +756,8 @@ func next_room() -> void:
  hero.locomotion=Vector2.ZERO
  hero.z=0
  hero.vz=0
+ hero.flight_age=0
+ hero.basic_chain_pause=0
  hero.speed=Vector2.ZERO
  hero.lock=0
  hero.inv=30
@@ -631,6 +765,8 @@ func next_room() -> void:
  hero.second_cd=0
  hero.lift_cd=0
  hero.rush_cd=0
+ hero.rush_stage=0
+ hero.rush_left=0
  hero.eddy_cd=0
  hero.snapshot()
  hero.start("")
@@ -645,13 +781,13 @@ func card(which: int)->void:
 func save_best()->void:
  if DirAccess.make_dir_recursive_absolute("user://saves")!=OK:
   return
- var f:=FileAccess.open("user://saves/best_run.json.tmp",FileAccess.WRITE)
+ var f:=FileAccess.open(BEST_RUN_PATH+".tmp",FileAccess.WRITE)
  if f==null:
   return
  f.store_string(JSON.stringify({"seconds":best_run}))
  f.flush()
  f.close()
- DirAccess.rename_absolute("user://saves/best_run.json.tmp","user://saves/best_run.json")
+ DirAccess.rename_absolute(BEST_RUN_PATH+".tmp",BEST_RUN_PATH)
 func show_updates()->void:
  if preview_build:
   return
@@ -674,7 +810,7 @@ func confirm()->void:
  if phase in ["title","won","lost"]:
   start_run()
  elif phase=="gate":
-  hero.hp=mini(hero.max_hp,hero.hp+36)
+  hero.hp=mini(hero.max_hp,hero.hp+33)
   next_room()
 func keyboard()->Vector2:
  var x:=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
@@ -779,7 +915,9 @@ func autoplay()->void:
   var action: String="attack"
   if hero.energy==100:
    action="ult"
-  elif hero.manual_left>0 or tick%36==0 and hero.skill_cd==0:
+  elif hero.rush_left>0 or tick%78==0 and hero.rush_cd==0:
+   action="rush"
+  elif tick%36==0 and hero.skill_cd==0:
    action="lift"
   elif tick%27==0 and hero.second_cd==0:
    action="skill"

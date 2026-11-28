@@ -3,24 +3,24 @@ extends RefCounted
 const PACKS := {
  "thrust": [17, 4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4],
  "thrust_fx": [6, 3], "sweep_fx": [6, 3], "heavy_fx": [6, 3],
- "raider_walk":[8,4], "guard_walk":[8,4], "warden_walk":[8,4],
- "rush_fx":[3,3], "eddy":[3,3], "ritual":[6,3], "skills":[12,4],
+ "raider_walk":[16,4], "guard_walk":[16,4], "warden_walk":[16,4],
+ "raider_attack":[16,4], "guard_attack":[16,4], "warden_attack":[16,4],
+ "rapid_thrust":[23,4], "air_jab":[23,4], "plunge":[23,4],
+ "rush_fx":[3,3], "eddy":[23,4], "ritual":[23,4], "eddy_body":[23,4], "skills":[12,4],
 }
 # [pose template, effect template, reverse arc in the vertical plane]
 const MOVES := {
+ "rapid_thrust":["rapid_thrust","thrust_fx",false],
  "pike1":["thrust","thrust_fx",false],
  "pike2":["sweep","sweep_fx",true],
  "pike3":["sweep","heavy_fx",false],
- "thrust1":["thrust","thrust_fx",false],
- "thrust2":["thrust","thrust_fx",false],
- "thrust3":["thrust","heavy_fx",false],
  "spear_lift":["sweep","sweep_fx",false],
  "pikeheavy":["sweep","heavy_fx",false],
- "pikeair":["air","sweep_fx",false],
- "pike_dive":["air","heavy_fx",true],
+ "pikeair":["air_jab","sweep_fx",false],
+ "pike_dive":["plunge","heavy_fx",true],
  "pike_ult":["sweep","heavy_fx",false],
  "tide_dash":["thrust","rush_fx",false],
- "eddy_cast":["sweep","eddy",false],
+ "eddy_cast":["eddy_body","eddy",false],
  "ritual_cast":["sweep","ritual",false],
 }
 const FX_END := 12
@@ -47,19 +47,63 @@ static func load_packs() -> void:
 static func clip_frame(key: String,index: int) -> Texture2D:
  return frames[key][clampi(index,0,frames[key].size()-1)] if frames.has(key) else null
 
-static func pose_index(move: String, age: int, onset: int, duration: int, total: int) -> int:
- # Vary time spent per key pose; the strike frame always matches the hit window.
- if move=="pikeair":
-  return clampi(4+floori(float(age)*7.0/maxi(1,total)),4,10)
- if move=="pike_dive":
-  if age<onset:
-   return clampi(8+floori(3.0*age/maxi(1,onset)),8,10)
-  return clampi(11+floori(6.0*(age-onset)/maxi(1,total-onset)),11,16)
+static func sampled_frame(count: int,age: int,onset: int,duration: int,total: int) -> int:
+ if duration<=0:
+  return clampi(floori(float(age)*count/maxi(1,total)),0,count-1)
+ var startup_frames:=mini(onset,floori(count*.46))
+ var active_frames:=mini(duration,maxi(1,floori(count*.28)))
+ var recovery_ticks:=maxi(1,total-onset-duration)
+ var recovery_frames:=count-startup_frames-active_frames
+ if recovery_frames>recovery_ticks:
+  var next:=mini(onset-startup_frames,recovery_frames-recovery_ticks)
+  startup_frames+=next
+  recovery_frames-=next
+ if recovery_frames>recovery_ticks:
+  var next:=mini(duration-active_frames,recovery_frames-recovery_ticks)
+  active_frames+=next
+  recovery_frames-=next
  if age<onset:
-  return clampi(floori(8.0*age/maxi(1,onset)),0,7)
+  return clampi(floori(float(age)*startup_frames/maxi(1,onset)),0,count-1)
  if age<onset+duration:
-  return 8+clampi(floori(5.0*(age-onset)/maxi(1,duration)),0,4)
- return 13+clampi(floori(4.0*(age-onset-duration)/maxi(1,total-onset-duration)),0,3)
+  return clampi(startup_frames+floori(float(age-onset)*active_frames/maxi(1,duration)),0,count-1)
+ return clampi(startup_frames+active_frames+floori(float(age-onset-duration)*recovery_frames/recovery_ticks),0,count-1)
+
+static func link_tick(move: String,onset: int,duration: int,total: int) -> int:
+ match move:
+  "pike1": return 17
+  "pike2": return 18
+  "pike3": return 23
+  "pikeair": return 23
+ return maxi(onset+duration-1,total-7)
+
+static func pose_index(move: String, age: int, onset: int, duration: int, total: int) -> int:
+
+ if move=="rapid_thrust":
+  var map: Array=[Vector2(0,0),Vector2(6,4),Vector2(13,10),Vector2(20,16),Vector2(33,22)]
+  for i in range(1,map.size()):
+   var right: Vector2=map[i]
+   if age<=right.x:
+    var left: Vector2=map[i-1]
+    return roundi(lerpf(left.y,right.y,(age-left.x)/(right.x-left.x)))
+  return 22
+ var count:=23 if move in ["pikeair","pike_dive","eddy_cast"] else 17
+ var span:=total
+ if move in ["pike1","pike2","pike3","pikeair"]:
+  span=mini(total,link_tick(move,onset,duration,total)+1)
+ elif move!="eddy_cast":
+  span=mini(total,maxi(onset+duration+1,link_tick(move,onset,duration,total)+1))
+ return sampled_frame(count,age,onset,duration,span)
+
+static func field_frame(kind: String, age: int) -> int:
+ # Absolute increasing phase order. Pulse damage never resets a visual.
+ var anchors: Array=([Vector2(0,0),Vector2(13,4),Vector2(34,8),Vector2(55,12),Vector2(77,18),Vector2(95,22)] if kind=="eddy"
+  else [Vector2(0,0),Vector2(32,8),Vector2(53,10),Vector2(74,12),Vector2(95,15),Vector2(119,18),Vector2(152,22)])
+ for i in range(1,anchors.size()):
+  var right: Vector2=anchors[i]
+  if age<=right.x:
+   var left: Vector2=anchors[i-1]
+   return clampi(roundi(lerpf(left.y,right.y,(age-left.x)/(right.x-left.x))),0,22)
+ return 22
 
 static func reach_scale(age: int, onset: int, duration: int) -> float:
  return lerpf(.78,1.0,clampf(float(age-onset+1)/maxi(1,mini(4,duration)),0,1))

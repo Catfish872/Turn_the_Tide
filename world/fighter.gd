@@ -1,6 +1,12 @@
 extends RefCounted
 const Motion=preload("res://world/solo_motion.gd")
+const RAPID_IMPACTS := [
+ [6,3,36,322,65,-14,100,19,0],
+ [13,3,36,363,70,-20,108,25,0],
+ [20,4,36,418,79,-28,115,38,-350]
+]
 const Action = {
+ "rapid_thrust":[6,0,36,418,79,-28,115,38,-350],
  "cut1":[7,4,19,123,36,0,73,19,0], "cut2":[7,5,21,137,39,0,77,24,0],
  "cut3":[11,5,29,159,47,0,84,40,115], "lift":[9,5,27,133,38,0,84,24,395],
  "air":[5,6,19,136,39,-47,105,25,220], "dive":[8,12,27,125,40,-155,84,37,0],
@@ -9,21 +15,22 @@ const Action = {
  "surge":[0,1,2,280,71,0,106,21,170],
  "wave_cast":[8,0,20,190,49,0,91,0,0],
  "surge_cast":[10,0,27,250,71,0,106,0,0],
- "thrust1":[8,6,24,233,43,0,85,22,0], "thrust2":[9,6,25,267,47,0,99,30,165],
- "thrust3":[11,8,32,333,59,-28,115,44,-480],
  "pike1":[7,6,22,186,35,0,80,23,0], "pike2":[8,6,25,203,47,0,90,27,0],
- "pike3":[10,7,29,240,55,0,96,37,220], "pikeair":[6,6,22,214,42,-42,105,28,210],
- "spear_lift":[9,8,31,226,49,0,113,25,395],
+ "pike3":[10,7,29,240,55,0,96,37,220], "pikeair":[7,6,25,214,42,-42,105,28,210],
+ "spear_lift":[9,8,31,452,98,0,158,25,395],
  "pikeheavy":[12,12,43,352,82,-38,126,44,0], "pike_dive":[11,10,38,280,66,-155,62,44,-400],
  "pike_ult":[20,12,54,510,101,-105,155,104,-520],
- "tide_dash":[10,13,35,252,51,-18,91,35,68],
- "eddy_cast":[10,0,25,175,55,0,0,0,0],
+ "tide_dash":[9,14,32,288,57,-18,99,27,48],
+ "eddy_cast":[10,0,108,175,55,0,0,0,0],
  "ritual_cast":[20,0,52,352,92,0,0,0,0],
  "bell1":[8,5,21,119,41,0,86,14,0], "bell2":[8,5,24,137,46,0,91,16,0],
  "bell3":[12,7,31,161,53,0,102,25,230], "bellair":[6,6,21,138,42,-56,110,18,190],
  "mend":[7,4,22,154,53,0,96,16,0], "bell_ring":[9,8,25,177,65,-55,123,24,175],
  "bell_ult":[13,9,38,241,82,-69,149,34,120],
  "guard":[35,7,63,121,26,0,63,14,0],
+ "raider_counter":[19,7,44,155,38,0,67,12,0],
+ "guard_counter":[22,9,52,196,46,0,70,18,0],
+ "warden_counter":[35,11,74,242,53,0,72,24,0],
  "boss":[38,10,76,180,41,0,65,20,0], "sweep":[55,13,96,235,69,0,49,27,0],
 }
 var id: int
@@ -38,6 +45,12 @@ var face_intent := 1
 var face_frames := 0
 var dodge_dir := Vector2.RIGHT
 var air_dodge_used := false
+var flight_age := 0
+var flight_span := 0
+var basic_chain_pause := 0
+var basic_flinches := 0
+var basic_window := 0
+var basic_guard := 0
 var z := 0.0
 var vz := 0.0
 var face := 1
@@ -66,8 +79,12 @@ var walking := false
 var slot := 0
 var energy := 35
 var handoff := 0
-var manual_stage := 0
-var manual_left := 0
+var rush_stage := 0
+var rush_left := 0
+var aim_id := -1
+var turned := false
+var boss_stun := 0
+var boss_resist := 0
 var dodge_reward := false
 var buffs := 0
 var landed_effect := false
@@ -92,20 +109,37 @@ func gait(alpha: float,stride: float) -> float:
 func start(name: String) -> void:
  move=name
  age=0
+ turned=false
+ aim_id=-1
  landed_effect=false
  hit_ids.clear()
+func rapid_pulse() -> int:
+ for i in RAPID_IMPACTS.size():
+  var row: Array=RAPID_IMPACTS[i]
+  if age>=int(row[0]) and age<int(row[0])+int(row[1]):
+   return i
+ return -1
+
+func attack_row() -> Array:
+ if move=="rapid_thrust":
+  var i:=rapid_pulse()
+  return RAPID_IMPACTS[maxi(i,0)]
+ return Action[move]
+
 func live() -> bool:
  if not move in Action:
   return false
+ if move=="rapid_thrust":
+  return rapid_pulse()>=0
  var a: Array=Action[move]
  return age>=a[0] and age<a[0]+a[1]
 func total() -> int:
  return int(Action[move][2]) if move in Action else (21 if move=="dodge" else 0)
 func strike_reach() -> float:
- var a: Array=Action[move]
+ var a: Array=attack_row()
  return float(a[3])*Motion.reach_scale(age,int(a[0]),int(a[1])) if type=="hero" and move in Motion.MOVES else float(a[3])
 func intersects(target) -> bool:
- var a: Array=Action[move]
+ var a: Array=attack_row()
  var dx: float=(target.p.x-p.x)*face
  var rise: float=target.z-z
  var body_x := 0.0 if type!="hero" else (30.0 if target.type=="warden" else 20.0)

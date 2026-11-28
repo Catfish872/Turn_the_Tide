@@ -11,12 +11,11 @@ func row(ticks: int,motion:=Vector2.ZERO,action: String="")->void:
  for n in ticks:
   s.input_vec=motion
   s.step(motion)
-  if n%2==0:
-   s.queue_redraw()
-   await process_frame
-   await RenderingServer.frame_post_draw
-   assert(root.get_texture().get_image().save_jpg(output+"/frame-%04d.jpg"%frame,.88)==OK)
-   frame+=1
+  s.queue_redraw()
+  await process_frame
+  await RenderingServer.frame_post_draw
+  assert(root.get_texture().get_image().save_jpg(output+"/frame-%04d.jpg"%frame,.88)==OK)
+  frame+=1
 func arena(pos: Vector2, others: Array, frozen: bool)->void:
  s.start_run()
  s.mobs.clear()
@@ -36,23 +35,27 @@ func run()->void:
  s.set_physics_process(false)
  s.set_process_input(false)
  s.muted=true
- arena(Vector2(308,530),[Vector2(725,480),Vector2(850,556),Vector2(950,514)],false)
- await row(19,Vector2(1,-.22))
- await row(14,Vector2(.75,1))
- await row(19,Vector2.ZERO)
- await row(28,Vector2(.9,-.33),"rush")
- await row(14,Vector2(0,1))
- await row(38,Vector2(-.30,-.58),"skill")
- arena(Vector2(372,520),[Vector2(531,528),Vector2(652,550),Vector2(810,497)],true)
- await row(23,Vector2.ZERO,"eddy")
+ arena(Vector2(332,523),[Vector2(598,520),Vector2(726,541),Vector2(858,495)],true)
+ await row(10)
+ await row(49,Vector2.ZERO,"lift")
+ arena(Vector2(361,514),[Vector2(422,514),Vector2(810,551)],false)
+ s.mobs[0].hp=840
+ s.mobs[0].max_hp=840
+ s.mobs[0].wait=0
+ s.mobs[0].ground=24
  s.held_attack_key=true
- await row(69,Vector2.ZERO)
+ await row(110)
  s.held_attack_key=false
- await row(18,Vector2(1,0))
+ arena(Vector2(369,523),[Vector2(545,543),Vector2(649,515),Vector2(814,507)],true)
+ s.room=4
+ await row(43,Vector2.ZERO,"eddy")
+ await row(72,Vector2(-1,0),"skill")
  arena(Vector2(373,514),[Vector2(561,497),Vector2(664,544),Vector2(771,520)],true)
+ s.room=5
+ s.mobs[0].type="warden"
  s.hero.energy=100
- await row(53,Vector2.ZERO,"ult")
- await row(62,Vector2(-.7,1))
+ await row(54,Vector2.ZERO,"ult")
+ await row(63,Vector2(-.7,1))
  await row(67,Vector2.ZERO)
  print("TIDE_FRAMES ",frame)
  quit(0)
