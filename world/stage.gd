@@ -34,6 +34,9 @@ var journey_rooms: Array=[]
 var journey_detour:=false
 var journey_seed:=0
 var journey_result: Dictionary={}
+var commission_run_kills:Dictionary={}
+var commission_seen_enemies:Dictionary={}
+var commission_run_feats:Dictionary={}
 var journey_fragments:Array[String]=[]
 var journal_page:=-1
 var journal_selection:=""
@@ -358,6 +361,9 @@ func start_run(route: String="",difficulty: int=0,abyss_nonce:int=0,abyss_room:i
  loot_overlay=false
  retreat_armed=false
  journey_result={}
+ commission_run_kills.clear()
+ commission_seen_enemies.clear()
+ commission_run_feats.clear()
  if route.is_empty():
   journey_attack=1.0
   journey_guard=0
@@ -695,6 +701,7 @@ func step(motion: Vector2) -> void:
    else:
     enemy.hit_ids[hero.id]=true
     reward_dodge()
+ if not journey_route.is_empty():record_commission_defeats()
  if hero.hp<=0:
   stop_scan_audio()
   phase="lost" if journey_route.is_empty() else "journey_lost"
@@ -727,6 +734,13 @@ func begin_room_transition()->void:
   room_plates.set_rooms(room_plates.current_path,Painter.room_plate_path(self,room+1))
  exit_fade=1
 
+func record_commission_defeats()->void:
+ for mob in mobs:
+  if mob.hp>0 or mob.is_boss() or commission_seen_enemies.has(mob.id):continue
+  commission_seen_enemies[mob.id]=true
+  var enemy_kind:String="forest_hound" if mob.type=="raider" and mob.adventure_art==8 else mob.type
+  commission_run_kills[enemy_kind]=int(commission_run_kills.get(enemy_kind,0))+1
+
 func finish_run() -> void:
  if phase=="journey_clear":return
  if journey_abyss_nonce>0 and (phase=="journey_clear" or not journey_abyss_defeated or room!=route_length() or not exit_open):return
@@ -736,7 +750,7 @@ func finish_run() -> void:
   var recovered:=loot_bag.duplicate()
   for id in journey_fragments:
    recovered.append({"key":"","fragment":id})
-  journey_result=harbor.complete(journey_route,journey_seed,recovered,journey_detour,journey_captures,journey_difficulty,journey_abyss_nonce)
+  journey_result=harbor.complete(journey_route,journey_seed,recovered,journey_detour,journey_captures,journey_difficulty,journey_abyss_nonce,commission_run_kills,commission_run_feats)
   phase="journey_retry" if journey_result.is_empty() else "journey_clear"
   if not journey_result.is_empty():
    journey_result["gold"]=journey_coin_total
@@ -1550,6 +1564,7 @@ func damage_poise(f: Fighter,amount: int) -> void:
  hitstop=maxi(hitstop,8)
  rumble=maxf(rumble,9.0)
  play("boss_break")
+ if journey_route=="citadel" and room==route_length() and not is_abyss_room():commission_run_feats["boss_break"]=1
  if hero!=null:
   var refund:=int(live_character_stats()._traits.get("break_mp",0))
   current_mp=mini(max_mp,current_mp+refund)
@@ -1851,6 +1866,8 @@ func clamp_to_stage(f: Fighter) -> void:
  f.p.x=clampf(f.p.x,60,1220)
  f.p.y=clampf(f.p.y,MIN_Y,MAX_Y)
 func record(event: String,src: Fighter,target: Fighter)->void:
+ if phase=="fight" and not journey_route.is_empty() and event in ["forge_vent","beacon_relight","abbey_snuff","captured_runner"]:
+  commission_run_feats[event]=int(commission_run_feats.get(event,0))+1
  trace.append({"tick":tick,"event":event,"attacker":src.id,"target":target.id if target else -1,"move":src.move,"height":snappedf(src.z,.1),"target_height":snappedf(target.z,.1) if target else 0,"pulse":src.rapid_pulse() if src.move=="rapid_thrust" else -1})
  if trace.size()>220:
   trace.pop_front()
@@ -1972,6 +1989,7 @@ func _input(e: InputEvent)->void:
    elif not harbor_compare.is_empty():
     harbor_compare=""
    elif harbor_owned or harbor_tab==3: HarborMenu.Inventory.close(self)
+   elif not str(get_meta("commission_reward","")).is_empty():HarborMenu.close_commission_reward(self)
    elif harbor_commissions: harbor_commissions=false
    elif harbor_tab>=0: harbor_tab=-1
    else: leave_harbor()
@@ -2160,7 +2178,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
   begin_move_stick(index,at)
 func town_sound_state()->Array:
  var inv:Dictionary=get_meta("town_inventory",{})
- return [harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_stock_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{})),inv.get("vault_open",false),hash(inv.get("vault_page",[])),inv.get("vault_side",-1),str(inv.get("notice","")),hash(harbor.vault_contents())]
+ return [get_meta("commission_selected",0),get_meta("commission_reward",""),get_meta("commission_choice",""),harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_stock_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{})),inv.get("vault_open",false),hash(inv.get("vault_page",[])),inv.get("vault_side",-1),str(inv.get("notice","")),hash(harbor.vault_contents())]
 
 func has_detour()->bool:
  return journey_abyss_nonce==0 and not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
@@ -2169,6 +2187,7 @@ func take_detour()->void:
  if not has_detour():
   return
  journey_detour=true
+ commission_run_feats["detour"]=1
  journey_rooms.insert(1,6 if journey_route=="warehouse" else int(journey_rooms[1]))
  begin_room_transition()
 

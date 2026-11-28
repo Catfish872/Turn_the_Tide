@@ -116,7 +116,15 @@ func run()->void:
  for route in P.ROUTES:restore.clears[route]=1
  check(reserve.commit(restore),"well-formed migrated profile without optional regional fields stays compatible")
  check(reserve.buy_abyss_ticket(2).begins_with("已") and reserve.abyss_tickets(2)==1,"pre-existing character can exchange eligible local ticket")
- check(reserve.state.gold==1000-P.abyss_ticket_price(2) and reserve.state.iron==13,"ticket exchange charges stated materials only")
+ check(reserve.state.gold==1000-P.abyss_ticket_price(2) and reserve.state.iron==15-int(P.abyss_ticket_cost(2).iron),"ticket exchange charges stated materials only")
+ var ticket_cost:=P.abyss_ticket_cost(5)
+ for region in range(1,6):
+  check(P.abyss_ticket_cost(region).gold>P.abyss_ticket_cost(region-1).gold and P.abyss_ticket_cost(region).iron>P.abyss_ticket_cost(region-1).iron,"ticket material and gold cost increase by region")
+ var underfunded:=P.new("")
+ underfunded.state=reserve.state.duplicate(true)
+ underfunded.state.gold=int(ticket_cost.gold)-1
+ var wallet_before:=underfunded.state.duplicate(true)
+ check(not underfunded.buy_abyss_ticket(5).begins_with("已") and underfunded.state==wallet_before,"unaffordable ticket changes no balances")
  check(not reserve.abyss_available("abyss") and not reserve.buy_abyss_ticket(6).begins_with("已"),"regional tickets never gate the separate terminal Abyss")
  var keyset:Dictionary={}
  for id in reserve.available_recipes(-1):keyset[P.ITEMS[id].slot]=true
@@ -127,6 +135,7 @@ func run()->void:
   check(page.size()<=P.RECIPE_PAGE_SIZE,"all forge pages fit the six-slot panel")
   visible.append_array(page)
  check(visible==reserve.available_recipes(-1) and visible.has("dock_tunic") and visible.has("rail_belt") and visible.has("trail_ring"),"regional armor/accessory pages remain accessible after level 50")
+ for id in reserve.recipe_cost("rail_belt"):P.add_material(reserve.state,id,int(reserve.recipe_cost("rail_belt")[id]))
  check(reserve.buy("rail_belt").begins_with("已") and reserve.state.equipped.belt=="rail_belt","actual forged armor is equipped and charged")
  var refused:Dictionary=reserve.state.duplicate(true)
  refused["abyssTickets"]={"6":1}

@@ -121,7 +121,7 @@ func run_checks()->void:
    wallet.iron=10
    check(s.harbor.commit(wallet),"Abyss ticket exchange fixture")
    tap(Nav.ABYSS_BUY.get_center())
-   check(s.harbor.abyss_tickets(0)==1 and s.harbor.state.gold==1000-Progress.abyss_ticket_price(0) and s.harbor.state.iron==8,
+   check(s.harbor.abyss_tickets(0)==1 and s.harbor.state.gold==1000-Progress.abyss_ticket_price(0) and s.harbor.state.iron==10-int(Progress.abyss_ticket_cost(0).iron),
     "regional gate ticket purchase persists once")
    tap(Nav.ENTER_BUTTON.get_center())
    check(s.phase=="fight" and s.journey_abyss_nonce>0 and s.journey_difficulty==2 and s.harbor.abyss_tickets(0)==0,

@@ -5,11 +5,17 @@ const Towns=preload("res://world/town_catalog.gd")
 const TownNavigation=preload("res://world/town_navigation.gd")
 const Catalog=preload("res://world/adventure_catalog.gd")
 const Inventory=preload("res://world/harbor_inventory.gd")
-const RECIPE_PREV:=Rect2(107,553,65,42)
-const RECIPE_NEXT:=Rect2(334,553,65,42)
-const FORGE_INVENTORY:=Rect2(107,604,292,42)
-const STOCK_NEXT:=Rect2(105,602,286,36)
-const TRADER_INVENTORY:=Rect2(105,507,286,43)
+const MERCHANT_BODY:=Rect2(65,218,383,418)
+const LIST_BODY:=Rect2(464,218,703,418)
+const RECIPE_PREV:=Rect2(91,532,82,38)
+const RECIPE_NEXT:=Rect2(340,532,82,38)
+const FORGE_INVENTORY:=Rect2(91,582,331,39)
+const STOCK_NEXT:=FORGE_INVENTORY
+const TRADER_INVENTORY:=Rect2(91,480,331,40)
+const TRADER_SUPPLIES:=Rect2(91,430,331,40)
+const TRADER_IRON:=Rect2(91,530,331,38)
+const FORGE_WEAPON:=Rect2(91,435,331,38)
+const FORGE_COAT:=Rect2(91,481,331,38)
 const Salvage=preload("res://world/salvage_ui.gd")
 const SEARCH_BUTTON:=Salvage.SEARCH_BUTTON
 const BAG_BUTTON:=Rect2(747,28,111,42)
@@ -61,7 +67,7 @@ static func draw_wallet(s,at:Vector2,spacing:float,font_size:int)->void:
   HUD.write(s,origin+Vector2(34,6),str(s.harbor.state.gold if i==0 else s.harbor.state.iron),font_size,HUD.GOLD,spacing-36)
 
 static func row_rect(i: int)->Rect2:
- return Rect2(483,239+i*55,664,48)
+ return Rect2(483,271+i*59,664,52)
 static func display(s,p: Vector2,txt: String,size: int,c:=HUD.IVORY)->void:
  HUD.write(s,p,txt,size,c)
 static func action(s,r: Rect2,txt: String,enabled:=true,accent:=false)->void:
@@ -101,7 +107,15 @@ static func backdrop(s)->void:
 static func listed_routes(s)->Array:
  return TownNavigation.route_ids(s.harbor_region)
 
-const JOB_CLAIM:=Rect2(884,505,221,55)
+const REWARD_PANEL:=Rect2(489,234,653,384)
+const REWARD_BACK:=Rect2(512,551,140,46)
+const REWARD_CONFIRM:=Rect2(901,551,217,46)
+const JOB_CLAIM:=Rect2(901,542,229,48)
+const JOB_STATUS:={"locked":"未解锁","open":"待完成","ready":"可交付","claimed":"已交付"}
+const JOB_PREV:=Rect2(89,594,82,31)
+const JOB_NEXT:=Rect2(341,594,82,31)
+const JOB_PAGE_SIZE:=3
+const JOB_TYPES:={"feat":"行动目标","lore":"寻访档案","kills":"讨伐","materials":"交付材料","clear":"地区委托","fragment":"搜寻残页","rank":"难度挑战"}
 const STREET_EXIT:=Rect2(1104,28,105,49)
 const STREET_GEAR:=Rect2(750,28,105,49)
 const STREET_STATS:=Rect2(868,28,105,49)
@@ -139,13 +153,16 @@ static func interact(s,index:int=-1)->void:
  s.clear_combat_input()
  s.hero.locomotion=Vector2.ZERO
  s.harbor_tab=[0,1,2,4,5][near]
+ if near==0:
+  s.set_meta("commission_selected",0)
+  close_commission_reward(s)
  s.harbor_notice=""
  s.play("ui_click")
 
 static func street(s)->void:
  backdrop(s)
  display(s,Vector2(69,70),HUB_NAMES[current_hub(s.harbor_region)],43)
- display(s,Vector2(74,104),"赤翎",19,HUD.GOLD)
+ display(s,Vector2(74,104),"冒险者",19,HUD.GOLD)
  draw_wallet(s,Vector2(74,127),132,18)
  action(s,STREET_GEAR,"物品栏")
  action(s,STREET_STATS,"属性")
@@ -185,7 +202,7 @@ static func town(s)->void:
  var hub:=current_hub(s.harbor_region)
  var town_name:String=HUB_NAMES[hub]
  display(s,Vector2(69,76),town_name,48)
- display(s,Vector2(74,114),"赤翎",21,HUD.GOLD)
+ display(s,Vector2(74,114),"冒险者",21,HUD.GOLD)
  HUD.bevel(s,Rect2(718,33,360,59),12,INK,LINE)
  draw_wallet(s,Vector2(743,62),164,23)
  var section:String=["委托","杂货铺","铁匠作坊","装备","选择副本","世界地图"][s.harbor_tab]
@@ -198,69 +215,65 @@ static func town(s)->void:
   TownNavigation.map_page(s)
   if not s.harbor_notice.is_empty():display(s,Vector2(386,702),s.harbor_notice,17,HUD.GOLD)
   return
- HUD.bevel(s,Rect2(65,218,383,430 if s.harbor_tab==2 else 391),14,SHELL,LINE,1.5)
- HUD.bevel(s,Rect2(464,218,703,391),14,SHELL,LINE,1.5)
+ HUD.bevel(s,MERCHANT_BODY,14,SHELL,LINE,1.5)
+ HUD.bevel(s,LIST_BODY,14,SHELL,LINE,1.5)
  var headings:=["通行委托" if hub>0 else "渡口差事","杂货铺","铁匠作坊","行装"]
  if s.harbor_tab<3:
   var n: int=s.harbor_tab
   var npc:=npc_portrait(s.harbor_region,n)
   if npc!=null:
    var crop:=Rect2(0,0,npc.get_width(),minf(npc.get_height(),npc.get_width()*1.15))
-   s.draw_texture_rect_region(npc,Rect2(88,237,58,66),crop)
+   s.draw_texture_rect_region(npc,Rect2(91,237,54,60),crop)
   display(s,Vector2(157,260),CREW_LABELS[hub][n],23,HUD.GOLD)
   display(s,Vector2(157,285),headings[n],17,HUD.BONE)
  else:
   display(s,Vector2(88,270),headings[3],29,HUD.GOLD)
+ if s.harbor_tab in [1,2]:s.draw_line(Vector2(91,310),Vector2(422,310),LINE,1.0,true)
  match int(s.harbor_tab):
   0:
-   display(s,Vector2(90,327),Catalog.REGION_NAMES[s.harbor_region],24,HUD.GOLD)
-   var person:=npc_portrait(s.harbor_region,0)
-   if person!=null:
-    var h:=226.0
-    var w:=h*person.get_width()/float(person.get_height())
-    s.draw_texture_rect(person,Rect2(238-w*.5,355,w,h),false)
-   var contract:Dictionary=Progress.Jobs.for_region(s.harbor_region)
-   job_page(s,contract,p.job_status(contract.id))
+   commission_board(s)
   1:
-   display(s,Vector2(90,322),"白装、蓝装常备。",22)
-   display(s,Vector2(90,363),"买下即装备，可在行装更换。",17,HUD.BONE)
+   display(s,Vector2(91,343),"白装、蓝装常备。",22)
+   display(s,Vector2(91,372),"买下即装备，可在行装更换。",17,HUD.BONE)
    var cargo_n:=0
    var value:=0
    for key in p.state.cargo:
     cargo_n+=int(p.state.cargo[key])
     value+=int(p.state.cargo[key])*int(Progress.cargo_info(key).price)
-   display(s,Vector2(90,444),"收藏品 %d 件，值 %d 金币"%[cargo_n,value],19,HUD.GOLD)
+   display(s,Vector2(91,408),"收藏品 %d 件，值 %d 金币"%[cargo_n,value],19,HUD.GOLD)
    action(s,TRADER_INVENTORY,"物品栏 · 出售")
-   action(s,Rect2(105,459,286,42),"购买消耗品")
+   action(s,TRADER_SUPPLIES,"购买消耗品")
    if p.iron_cargo_count()>0:
-    action(s,Rect2(105,563,286,35),"拆解精铁锭",true,true)
+    action(s,TRADER_IRON,"拆解精铁锭",true,true)
    var stock: Array=p.available_stock(s.harbor_stock_page)
    action(s,STOCK_NEXT,"货架 %d/%d"%[posmod(s.harbor_stock_page,p.stock_page_count())+1,p.stock_page_count()])
+   list_heading(s,"货架 · 装备")
    for i in stock.size():
     item_row(s,stock[i],row_rect(i))
   2:
-   display(s,Vector2(90,323),"打造材料",22,HUD.GOLD)
+   display(s,Vector2(91,340),"打造材料",22,HUD.GOLD)
    var materials:Array=["fittings","essence","heart"] if p.level()>=50 else ["fittings","essence"]
    for i in materials.size():
     var material:String=materials[i]
-    var y:=340+i*28
+    var y:=351+i*24
     cache_icon(s,Progress.Materials.BOOK[material].icon,Rect2(91,y,24,24))
-    display(s,Vector2(124,y+19),"%s   %d"%[Progress.Materials.label(material),p.material_amount(material)],17)
+    display(s,Vector2(125,y+18),Progress.Materials.label(material),17)
+    HUD.write(s,Vector2(280,y+18),str(p.material_amount(material)),17,HUD.GOLD,142,HORIZONTAL_ALIGNMENT_RIGHT)
    if p.level()>=50:
-    display(s,Vector2(90,440),"异界徽记 %d    深渊碎片 %d"%[p.state.crest,p.state.shard],17,HUD.GOLD)
-    action(s,Rect2(107,455,290,38),"强化武器 +%d"%p.state.forge.get("weapon",0),true,true)
-    action(s,Rect2(107,500,290,38),"强化上衣 +%d"%p.state.forge.get("coat",0))
+    display(s,Vector2(91,428),"异界徽记 %d    深渊碎片 %d"%[p.state.crest,p.state.shard],17,HUD.GOLD)
+    action(s,FORGE_WEAPON,"强化武器 +%d"%p.state.forge.get("weapon",0),true,true)
+    action(s,FORGE_COAT,"强化上衣 +%d"%p.state.forge.get("coat",0))
    else:
-    display(s,Vector2(90,429),"副本奖匣与装备分解产出材料。",17,HUD.BONE)
-    display(s,Vector2(90,461),"紫装起步，当前等级段九部位齐全。",17,HUD.BONE)
+    display(s,Vector2(91,431),"副本奖匣与装备分解产出材料。",17,HUD.BONE)
+    display(s,Vector2(91,459),"紫装起步，当前等级段九部位齐全。",17,HUD.BONE)
    var pages:Array=p.recipe_pages()
    s.harbor_recipe_page=clampi(s.harbor_recipe_page,0,pages.size()-1)
    var page:Dictionary=pages[s.harbor_recipe_page]
    action(s,RECIPE_PREV,"上一页",s.harbor_recipe_page>0)
    action(s,RECIPE_NEXT,"下一页",s.harbor_recipe_page<pages.size()-1)
-   HUD.write(s,Vector2(174,579),"%d / %d"%[s.harbor_recipe_page+1,pages.size()],18,HUD.GOLD,158,HORIZONTAL_ALIGNMENT_CENTER)
+   HUD.write(s,Vector2(174,557),"%d / %d"%[s.harbor_recipe_page+1,pages.size()],18,HUD.GOLD,158,HORIZONTAL_ALIGNMENT_CENTER)
    action(s,FORGE_INVENTORY,"物品栏 · 分解装备")
-   HUD.write(s,Vector2(485,234),page.label,20,HUD.GOLD,670)
+   list_heading(s,page.label)
    var recipes:Array=page["keys"]
    for i in recipes.size():item_row(s,recipes[i],row_rect(i),true)
  if p.blocked:
@@ -273,6 +286,10 @@ static func town(s)->void:
   Inventory.draw(s,s.HarborMenu)
  if not s.harbor_compare.is_empty():
   comparison(s)
+static func list_heading(s,label:String)->void:
+ HUD.write(s,Vector2(484,249),label,20,HUD.GOLD,662)
+ s.draw_line(Vector2(483,259),Vector2(1147,259),LINE,1.0,true)
+
 static func gear_icon(s,slot: String,r: Rect2,rarity: int,item_id: String="")->void:
  if not item_id.is_empty() and GearArt.draw(s,item_id,r.grow(-2.0)):
   HUD.bevel(s,r,5,Color.TRANSPARENT,CARGO_COLORS[rarity],.9)
@@ -301,14 +318,15 @@ static func item_row(s,key: String,r: Rect2,recipe:=false)->void:
  s.draw_circle(p_on_chip,5.5,Color("#293039"))
  s.draw_circle(p_on_chip,3.0,Color("#e9cc96"),false,1.0,true)
  s.draw_line(p_on_chip+Vector2(2,2),p_on_chip+Vector2(6,6),Color("#e9cc96"),1.5,true)
- HUD.write(s,r.position+Vector2(55,20),item.name,18,color,475,HORIZONTAL_ALIGNMENT_LEFT,2)
+ HUD.write(s,r.position+Vector2(55,18),item.name,18,color,475,HORIZONTAL_ALIGNMENT_LEFT,2)
  if recipe:
   var quote:Dictionary=p.recipe_cost(key)
   var owned:bool=p.carried_gear_amount(key)>0
   var equipped:bool=p.state.equipped.get(item.slot,"")==key
   var affordable:bool=p.can_pay(quote)
-  var fields:=Progress.Materials.names(quote)
-  HUD.write(s,r.position+Vector2(55,39),"  ".join(fields),13,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
+  var rows:=recipe_lines(quote)
+  for i in rows.size():
+   HUD.write(s,r.position+Vector2(55,(40 if rows.size()==1 else 33+14*i)),rows[i],13,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
   action(s,row_action(r),"已装备" if equipped else ("更换" if owned else "制作"),not equipped and p.can_wear(key) and (owned or affordable),not owned and affordable)
   return
  var bits: Array[String]=["%d级 %s"%[int(item.get("level",1)),Progress.item_category(key)]]
@@ -318,13 +336,18 @@ static func item_row(s,key: String,r: Rect2,recipe:=false)->void:
     bits.append("基础攻击 +%d"%roundi(float(item[k])*4.5))
    else:
     bits.append("%s +%d"%[{"hp":"生命","guard":"减伤"}[k],item[k]])
- HUD.write(s,r.position+Vector2(55,39),"  ·  ".join(bits),14,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
+ HUD.write(s,r.position+Vector2(55,40),"  ·  ".join(bits),14,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
  var owned:bool=p.carried_gear_amount(key)>0
  var equipped:bool=p.state.equipped.get(item.slot,"")==key
  var price:int=p.stock_price(key)
  var affordable:bool=p.state.gold>=price
  var cost:String="已装备" if equipped else ("更换" if owned else "%d 金币"%price)
  action(s,row_action(r),cost,not equipped and (owned or affordable) and p.can_wear(key),not owned and affordable and p.can_wear(key))
+
+static func recipe_lines(quote:Dictionary)->Array[String]:
+ var fields:=Progress.Materials.names(quote)
+ if fields.size()<=4:return ["  ·  ".join(fields)]
+ return ["  ·  ".join(fields.slice(0,4)),"  ·  ".join(fields.slice(4))]
 
 static func comparison(s)->void:
  var key:String=s.harbor_compare
@@ -430,6 +453,7 @@ static func touch_town(s,at: Vector2)->void:
   if s.harbor_tab<0:s.leave_harbor()
   else:
    s.harbor_tab=-1
+   close_commission_reward(s)
    s.harbor_commissions=false
    s.harbor_notice=""
   return
@@ -456,11 +480,32 @@ static func touch_town(s,at: Vector2)->void:
   return
  match int(s.harbor_tab):
   0:
-   if JOB_CLAIM.has_point(at):
-    var job:Dictionary=Progress.Jobs.for_region(s.harbor_region)
-    s.harbor_notice=s.harbor.claim_job(job.id)
+   var jobs:=Progress.Jobs.list_for(s.harbor_region)
+   if not str(s.get_meta("commission_reward","")).is_empty():
+    touch_commission_reward(s,at)
+    return
+   var index:=commission_index(s,jobs.size())
+   var first:=index/JOB_PAGE_SIZE*JOB_PAGE_SIZE
+   if JOB_PREV.has_point(at) or JOB_NEXT.has_point(at):
+    var target:=clampi(first+(-JOB_PAGE_SIZE if JOB_PREV.has_point(at) else JOB_PAGE_SIZE),0,(jobs.size()-1)/JOB_PAGE_SIZE*JOB_PAGE_SIZE)
+    s.set_meta("commission_selected",target)
+    s.harbor_notice=""
+    return
+   for i in mini(JOB_PAGE_SIZE,jobs.size()-first):
+    if job_row(i).has_point(at):
+     s.set_meta("commission_selected",first+i)
+     s.harbor_notice=""
+     return
+   if not jobs.is_empty() and JOB_CLAIM.has_point(at):
+    var job:Dictionary=jobs[commission_index(s,jobs.size())]
+    if s.harbor.job_status(job.id)=="ready":
+     if job.has("reward_choices"):
+      s.set_meta("commission_reward",job.id)
+      s.set_meta("commission_choice","")
+      s.harbor_notice=""
+     else:s.harbor_notice=s.harbor.claim_job(job.id)
   1:
-   if Rect2(105,459,286,42).has_point(at):
+   if TRADER_SUPPLIES.has_point(at):
     s.supply_menu=true
     s.harbor_notice=""
     return
@@ -476,7 +521,7 @@ static func touch_town(s,at: Vector2)->void:
     if item_rect.has_point(at):
      s.harbor_compare=stock[i]
      return
-   if Rect2(105,563,286,35).has_point(at) and s.harbor.iron_cargo_count()>0:
+   if TRADER_IRON.has_point(at) and s.harbor.iron_cargo_count()>0:
     s.harbor_notice=s.harbor.reclaim_iron()
     return
    if TRADER_INVENTORY.has_point(at):
@@ -496,30 +541,138 @@ static func touch_town(s,at: Vector2)->void:
     Inventory.open(s)
     return
    if s.harbor.level()>=50:
-    if Rect2(107,455,290,38).has_point(at):
+    if FORGE_WEAPON.has_point(at):
      s.harbor_notice=s.harbor.improve("weapon")
-    elif Rect2(107,500,290,38).has_point(at):
+    elif FORGE_COAT.has_point(at):
      s.harbor_notice=s.harbor.improve("coat")
    var pages:int=s.harbor.recipe_page_count()
    if RECIPE_PREV.has_point(at):s.harbor_recipe_page=maxi(0,s.harbor_recipe_page-1)
    elif RECIPE_NEXT.has_point(at):s.harbor_recipe_page=mini(pages-1,s.harbor_recipe_page+1)
 
-static func job_page(s,row:Dictionary,status:String)->void:
- HUD.bevel(s,Rect2(499,252,632,324),11,Color("#28222a"),HUD.BRASS,1.4)
- display(s,Vector2(531,306),row.name,30,HUD.GOLD)
- var font:Font=s.FontR
- if font!=null:
-  var copy_id:String=row.id+"_"+status
-  if not job_copy.has(copy_id):
-   var paragraph:=TextParagraph.new()
-   paragraph.width=560
-   paragraph.break_flags=TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
-   paragraph.add_string(row.after if status=="claimed" else row.brief,font,23)
-   job_copy[copy_id]=paragraph
-  job_copy[copy_id].draw(s.get_canvas_item(),Vector2(532,331),HUD.IVORY)
- display(s,Vector2(532,444),row.task,20,HUD.IVORY)
- display(s,Vector2(532,486),"报酬  %d 金币  ·  %d 精铁"%[row.gold,row.iron],20,HUD.BONE)
- action(s,JOB_CLAIM,"交付委托" if status=="ready" else ("已交付" if status=="claimed" else "尚未完成"),status=="ready",status=="ready")
+static func job_row(index:int)->Rect2:
+ return Rect2(89,355+index*80,334,67)
+
+static func commission_index(s,count:int)->int:
+ return clampi(int(s.get_meta("commission_selected",0)),0,maxi(0,count-1))
+
+static func commission_hue(status:String)->Color:
+ return HUD.JADE if status=="ready" else (HUD.BONE if status in ["claimed","locked"] else HUD.GOLD)
+
+static func commission_board(s)->void:
+ var jobs:=Progress.Jobs.list_for(s.harbor_region)
+ if jobs.is_empty():return
+ var index:=commission_index(s,jobs.size())
+ var finished:=0
+ for row in jobs:
+  if s.harbor.job_status(row.id)=="claimed":finished+=1
+ s.draw_line(Vector2(89,309),Vector2(423,309),LINE,1.0,true)
+ HUD.write(s,Vector2(90,336),"当地委托",19,HUD.GOLD,148)
+ HUD.write(s,Vector2(265,336),"%d / %d 已交付"%[finished,jobs.size()],16,HUD.BONE,156,HORIZONTAL_ALIGNMENT_RIGHT)
+ var first:=index/JOB_PAGE_SIZE*JOB_PAGE_SIZE
+ for i in mini(JOB_PAGE_SIZE,jobs.size()-first):
+  var job:Dictionary=jobs[first+i]
+  var status:String=s.harbor.job_status(job.id)
+  var hue:=commission_hue(status)
+  var r:=job_row(i)
+  HUD.bevel(s,r,8,Color("#302738") if first+i==index else Color("#191a25"),HUD.BRASS if first+i==index else LINE,1.2)
+  if first+i==index:s.draw_line(r.position+Vector2(4,12),r.position+Vector2(4,r.size.y-12),HUD.GOLD,2.0,true)
+  HUD.write(s,r.position+Vector2(15,27),job.name,18,HUD.IVORY,303)
+  HUD.write(s,r.position+Vector2(15,51),str(job.chain)+" · "+str(job.step) if job.has("chain") else JOB_TYPES[job.get("kind","clear")],15,HUD.BONE,200)
+  HUD.write(s,r.position+Vector2(220,51),JOB_STATUS[status],15,hue,98,HORIZONTAL_ALIGNMENT_RIGHT)
+ if jobs.size()>JOB_PAGE_SIZE:
+  action(s,JOB_PREV,"上一页",first>0)
+  action(s,JOB_NEXT,"下一页",first+JOB_PAGE_SIZE<jobs.size())
+  HUD.write(s,Vector2(180,616),"%d / %d"%[first/JOB_PAGE_SIZE+1,ceili(float(jobs.size())/JOB_PAGE_SIZE)],16,HUD.BONE,151,HORIZONTAL_ALIGNMENT_CENTER)
+ var row:Dictionary=jobs[index]
+ var status:String=s.harbor.job_status(row.id)
+ var hue:=commission_hue(status)
+ var tag:=Rect2(1010,241,121,31)
+ HUD.bevel(s,tag,7,Color("#302738"),hue,1.0)
+ HUD.write(s,tag.position+Vector2(0,21),JOB_STATUS[status],16,hue,tag.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+ HUD.write(s,Vector2(503,266),row.name,28,HUD.GOLD,490)
+ s.draw_line(Vector2(503,284),Vector2(1130,284),LINE,1.0,true)
+ var copy_id:String=row.id+("_after" if status=="claimed" else "_brief")
+ if not job_copy.has(copy_id):
+  var paragraph:=TextParagraph.new()
+  paragraph.width=624
+  paragraph.break_flags=TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+  paragraph.add_string(row.after if status=="claimed" else row.brief,s.FontR,20)
+  job_copy[copy_id]=paragraph
+ HUD.write(s,Vector2(503,308),row.speaker,15,HUD.GOLD,200)
+ job_copy[copy_id].draw(s.get_canvas_item(),Vector2(503,316),HUD.IVORY)
+ HUD.bevel(s,Rect2(501,408,631,83),8,Color("#211e2b"),LINE)
+ HUD.write(s,Vector2(518,434),"委托目标" if status!="locked" else "前置委托",16,HUD.GOLD,300)
+ HUD.badge(s,Vector2(523,465),5,hue,LINE)
+ var detail:String=Progress.job_goal(row)
+ if status=="locked":detail="先交付「%s」"%Progress.Jobs.by_id(str(row.requires)).name
+ HUD.write(s,Vector2(539,462),detail,18,HUD.IVORY,566)
+ if status!="locked":HUD.write(s,Vector2(539,483),s.harbor.job_progress(row),14,hue,566)
+ HUD.write(s,Vector2(503,533),"委托报酬",16,HUD.BONE,200)
+ s.draw_texture_rect(COIN_ICON,Rect2(503,550,28,28),false)
+ HUD.write(s,Vector2(539,571),str(row.gold),20,HUD.GOLD,99)
+ s.draw_texture_rect(IRON_ICON,Rect2(650,550,28,28),false)
+ HUD.write(s,Vector2(686,571),str(row.iron),20,HUD.GOLD,99)
+ if row.has("unlock_route"):HUD.write(s,Vector2(503,608),"开放副本 · "+str(Progress.ROUTES[row.unlock_route].name),16,HUD.JADE,626)
+ elif row.has("reward_gear"):HUD.write(s,Vector2(503,608),"紫装 · "+str(Progress.ITEMS[row.reward_gear].name),16,CARGO_COLORS[2],626)
+ if row.has("reward_choices"):
+  var chosen:String=s.harbor.state.get("commissionRewards",{}).get(row.id,"")
+  var item_rank:int=Progress.ITEMS[row.reward_choices[0]].rarity
+  var slots:Array[String]=[]
+  for key in row.reward_choices:
+   var slot:String=Progress.ITEMS[key].slot
+   slots.append("护靴" if slot=="boots" else Progress.SLOT_NAMES[Progress.SLOTS.find(slot)])
+  var reward_text:=commission_reward_tier(item_rank)+"自选 · "+" / ".join(slots) if chosen.is_empty() else "已领取 · "+str(Progress.ITEMS[chosen].name)
+  HUD.write(s,Vector2(503,608),reward_text,16,CARGO_COLORS[item_rank],626)
+ action(s,JOB_CLAIM,("选择奖励" if row.has("reward_choices") else "交付委托") if status=="ready" else JOB_STATUS[status],status=="ready",status=="ready")
+ var reward_job:=str(s.get_meta("commission_reward",""))
+ if not reward_job.is_empty():draw_commission_reward(s,Progress.Jobs.by_id(reward_job))
+
+static func close_commission_reward(s)->void:
+ s.set_meta("commission_reward","")
+ s.set_meta("commission_choice","")
+
+static func reward_row(i:int)->Rect2:
+ return Rect2(512,326+i*68,606,58)
+
+static func touch_commission_reward(s,at:Vector2)->void:
+ var job:=Progress.Jobs.by_id(str(s.get_meta("commission_reward","")))
+ if REWARD_BACK.has_point(at) or not REWARD_PANEL.has_point(at):
+  close_commission_reward(s)
+  return
+ for i in job.get("reward_choices",[]).size():
+  if reward_row(i).has_point(at):
+   s.set_meta("commission_choice",job.reward_choices[i])
+   return
+ var selected:=str(s.get_meta("commission_choice",""))
+ if not selected.is_empty() and not job.is_empty() and REWARD_CONFIRM.has_point(at):
+  s.harbor_notice=s.harbor.claim_job(job.id,selected)
+  if s.harbor.job_status(job.id)=="claimed":close_commission_reward(s)
+
+static func commission_reward_tier(rank:int)->String:
+ return "遗珍" if rank==4 else "粉装"
+
+static func draw_commission_reward(s,job:Dictionary)->void:
+ if job.is_empty():return
+ HUD.bevel(s,REWARD_PANEL,11,Color("#211c29"),HUD.BRASS,1.6)
+ HUD.write(s,Vector2(512,274),"委托报酬 · "+commission_reward_tier(Progress.ITEMS[job.reward_choices[0]].rarity)+"三选一",26,HUD.GOLD,595)
+ HUD.write(s,Vector2(512,304),"选定后才会交付委托。装备放入物品栏，不会自动穿戴。",15,HUD.BONE,595)
+ var selected:=str(s.get_meta("commission_choice",""))
+ for i in job.reward_choices.size():
+  var key:String=job.reward_choices[i]
+  var item:Dictionary=Progress.ITEMS[key]
+  var r:=reward_row(i)
+  var active:=selected==key
+  var owned:bool=s.harbor.state.owned.has(key)
+  HUD.bevel(s,r,7,Color("#392a36") if active else Color("#292534"),HUD.GOLD if active else LINE)
+  gear_icon(s,item.slot,Rect2(r.position+Vector2(9,7),Vector2(44,44)),item.rarity,key)
+  HUD.write(s,r.position+Vector2(65,24),item.name,19,CARGO_COLORS[item.rarity],426)
+  var stats:="等级 %d  ·  %s  ·  生命 +%d"%[item.level,Progress.SLOT_NAMES[Progress.SLOTS.find(item.slot)],int(item.get("hp",0))]
+  var effects:=Progress.equip_effect_lines(key)
+  if not effects.is_empty():stats+="  ·  "+effects[0]
+  HUD.write(s,r.position+Vector2(65,45),stats,14,HUD.BONE,440)
+  HUD.write(s,r.position+Vector2(498,34),"已有" if owned else "未拥有",16,HUD.BONE if owned else HUD.JADE,91,HORIZONTAL_ALIGNMENT_RIGHT)
+ action(s,REWARD_BACK,"返回")
+ action(s,REWARD_CONFIRM,"确认领取",not selected.is_empty(),true)
 
 static func search_hud(s)->void:
  if s.journey_route.is_empty():

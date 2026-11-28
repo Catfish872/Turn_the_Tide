@@ -1,6 +1,8 @@
 extends RefCounted
 ## Stable keys shared by loot, recipes and save files. Precise inventory
 ## quantities are stored separately from saleable cargo and gear.
+const Armory=preload("res://world/gear_catalog.gd")
+const PIECES_PER_RECIPE:=3
 const BOOK:={
  "fittings":{"name":"工匠配件","icon":"compass","rarity":1,"note":"在首领奖匣中搜取，或分解任意装备获得。"},
  "essence":{"name":"淬炼晶","icon":"stone","rarity":2,"note":"在进阶副本与地区深渊中搜取，或分解紫装及以上装备获得。"},
@@ -30,21 +32,25 @@ static func cost(item:Dictionary)->Dictionary:
  var level:=int(item.get("level",1))
  var rank:=int(item.rarity)
  if rank<2:return {}
- var major:bool=item.slot in ["weapon","coat"]
- var band:=int(item.get("band",0))
+ # Named endgame rewards remain direct currency exchanges, not dismantling recipes.
+ if not item.has("band") and (item.has("crest") or item.has("shard")):
+  return {"gold":item.price,"iron":item.get("iron",0),"shard":item.get("shard",0),"crest":item.get("crest",0)}
  var end:=level==50 and rank>=4
+ var gold:=roundi(float(item.price)*(4.25 if item.has("band") else 1.60))
+ if end:gold=int(item.price)+(700 if rank==4 else 1400)
+ var quote:Dictionary={"gold":gold}
+ var yield_per_piece:=salvage(item)
+ for id in yield_per_piece:quote[id]=PIECES_PER_RECIPE*int(yield_per_piece[id])
  if end:
-  return {"gold":int(item.price)+(300 if rank==4 else 700),"iron":22 if rank==4 else 42,
-   "fittings":10 if rank==4 else 18,"essence":9 if rank==4 else 16,
-   "heart":2 if rank==4 else 5,"crest":int(item.get("crest",10 if rank==4 else 18)),
-   "shard":0 if rank==4 else 25}
- return {"gold":roundi(float(item.price)*3.25),"iron":7+band+int(major),
-  "fittings":3+int(major),"essence":1+band/2+int(major)}
+  quote.crest=int(item.get("crest",10 if rank==4 else 18))
+  if rank==5:quote.shard=25
+ return quote
 
 static func salvage(item:Dictionary)->Dictionary:
  var rank:=int(item.rarity)
  var level:=int(item.get("level",1))
- var drops:Dictionary={"iron":1+level/15+rank/2,"fittings":1+rank/2}
- if rank>=2:drops.essence=1+(rank-2)/2
+ var band:=Armory.band_for(level)
+ var drops:Dictionary={"iron":1+band+rank+2*maxi(0,rank-3),"fittings":1+band+rank}
+ if rank>=2:drops.essence=band+rank-1
  if level==50 and rank>=4:drops.heart=rank-3
  return drops

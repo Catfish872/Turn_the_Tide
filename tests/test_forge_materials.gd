@@ -24,7 +24,22 @@ func run()->void:
    check(options.size()==9,"all nine slots at level %d quality %d"%[lv,rank])
    for key in options:
     check(P.ITEMS[key].level<=lv and profile.available_recipes().has(key),"recipe uses current grade")
-    check(profile.recipe_cost(key).fittings>0,"recipe consumes more than iron")
+    var price:=profile.recipe_cost(key)
+    var yield_one:=P.Materials.salvage(P.ITEMS[key])
+    check(price.has("essence") and yield_one.keys().all(func(id):return int(price[id])==3*int(yield_one[id])),"recipe needs exactly three same-band same-rarity equipment yields")
+    for count in [2,3]:
+     var wallet:=P.new("")
+     wallet.state.gold=int(price.gold)
+     wallet.state.crest=int(price.get("crest",0))
+     wallet.state.shard=int(price.get("shard",0))
+     for id in yield_one:P.add_material(wallet.state,id,count*int(yield_one[id]))
+     check(wallet.can_pay(price)==(count==3),"two same-tier drops are short; three cover dismantling materials")
+    if lv==15 and rank==2:
+     var id_lower:=P.Armory.key(0,2,"weapon","spear")
+     check(P.Materials.salvage(P.ITEMS[id_lower]).essence<yield_one.essence,"higher-level purple yields more essence")
+    if lv==50 and rank==5:
+     var same_level_gold:String=profile.recipes_for(4)[0]
+     check(P.Materials.salvage(P.ITEMS[same_level_gold]).heart<yield_one.heart,"higher-rarity endgame gear yields more crystals")
  var shopper:=P.new("")
  check(shopper.stock_price("dock_spear")==34 and shopper.stock_price("watch_coat")==52,"named starter kit retains its prices")
  shopper.state.xp=P.Catalog.xp_floor(10)
@@ -62,6 +77,13 @@ func run()->void:
  stage.harbor=sample
  stage.enter_harbor()
  stage.harbor_tab=2
+ var first_row:=UI.row_rect(0)
+ var last_row:=UI.row_rect(P.RECIPE_PAGE_SIZE-1)
+ check(UI.LIST_BODY.encloses(first_row) and UI.LIST_BODY.encloses(last_row) and first_row.position.y>259,"heading and six equipment rows fit the card with padding")
+ check(UI.MERCHANT_BODY.grow(-10).encloses(UI.FORGE_INVENTORY) and UI.MERCHANT_BODY.grow(-10).encloses(UI.STOCK_NEXT),"pagination and inventory buttons stay inside their panel")
+ for key in profile.available_recipes():
+  for price_line in UI.recipe_lines(profile.recipe_cost(key)):
+   check(stage.FontR.get_string_size(price_line,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x<=475.0,"all material quotes fit without touching the action button")
  UI.touch_town(stage,UI.FORGE_INVENTORY.get_center())
  var v:=UI.Inventory.state(stage)
  var items:=UI.Inventory.rows(stage,v)
@@ -70,18 +92,20 @@ func run()->void:
  UI.touch_town(stage,UI.Inventory.DISMANTLE.get_center())
  check(sample.gear_amount(spare)==2 and v.get("dismantle","")==spare,"dismantle previews without consuming gear")
  UI.touch_town(stage,UI.Inventory.SALE_CONFIRM.get_center())
- check(sample.gear_amount(spare)==1 and sample.stored_gear_amount(spare)==1 and sample.material_amount("essence")==1,"dismantle only consumes the carried gear and yields crystal")
+ check(sample.gear_amount(spare)==1 and sample.stored_gear_amount(spare)==1 and sample.material_amount("essence")==2,"dismantle only consumes the carried gear and yields crystal")
  check(not sample.dismantle_gear(spare).begins_with("获得"),"vault copy remains protected")
  UI.Inventory.close(stage)
  var result:Dictionary=sample.complete("warehouse",22,[P.crafting_loot("fittings",3),P.resource_loot("iron","精铁","material",13,1,"iron")])
- check(not result.is_empty() and sample.material_amount("fittings")==5 and sample.state.iron==15,"loot and dismantle enter distinct balances")
- sample.state.gold=600
- sample.state.materials.essence=5
+ check(not result.is_empty() and sample.material_amount("fittings")==7 and sample.state.iron==17,"loot and dismantle enter distinct balances")
+ sample.state.gold=1000
+ sample.state.materials.fittings=13
+ sample.state.materials.essence=7
  var recipe:String=sample.recipes_for(2)[0]
  UI.touch_town(stage,UI.row_action(UI.row_rect(0)).get_center())
  check(sample.state.equipped.get("weapon","")==recipe and sample.material_amount("fittings")==1,"forge page action spends recipe materials and equips")
  sample.state.iron=30
- sample.state.materials.fittings=6
+ sample.state.materials.fittings=13
+ sample.state.materials.essence=7
  var failed:=sample.state.duplicate(true)
  sample.blocked=true
  check(sample.craft(sample.recipes_for(2)[1]).begins_with("保存失败") and failed==sample.state,"failed save leaves all materials intact")

@@ -21,6 +21,7 @@ func run()->void:
  s.harbor=P.new("")
  var loaded:Dictionary=s.harbor.state.duplicate(true)
  loaded.xp=P.Catalog.xp_floor(50)
+ loaded.claimed.sluice_repair=true # Focus this suite on dungeon behavior after the story pass.
  for route in P.ROUTES:
   loaded.clears[route]=1
  check(s.harbor.commit(loaded),"test map access")

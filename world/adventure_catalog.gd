@@ -7,7 +7,7 @@ const DIFFICULTIES:=[
  {"name":"冒险级","hp":2,"damage":1.18,"xp":1.8,"gold":1.8,"drop":1.8,"recovery":.86,"pace":1.08},
  {"name":"王者级","hp":3,"damage":1.38,"xp":3.0,"gold":3.0,"drop":2.8,"recovery":.73,"pace":1.16}]
 const BOSSES:={
- "warehouse":"走私头目","watergate":"铜冠","salvage":"封仓巡卫","hunt":"棘牙哨长","marsh":"沼泽铁颚",
+ "warehouse":"走私头目","sluice_channel":"沉闸监工","watergate":"铜冠","salvage":"封仓巡卫","hunt":"棘牙哨长","marsh":"沼泽铁颚",
  "altar":"白鹿守灵","wolf_den":"荆棘猎王","rail":"断轨监工","forge":"赤炉巨匠","furnace":"封炉守卫",
  "bridge":"冻桥看守","beacon":"烽火督军","aerie":"霜牙","avalanche":"白崖石怪","priory":"执灯大祭司",
  "cathedral":"无钟主祭","citadel":"王旗守将","supply":"辎重指挥官","tomb":"古王残影","rift":"裂界守将",
@@ -15,7 +15,7 @@ const BOSSES:={
 
 # Promote only routes which had no warden encounter in 0.1.12.
 const BOSS_ARCHETYPES:={
- "warehouse":"raider","salvage":"guard","hunt":"raider",
+ "warehouse":"raider","sluice_channel":"crusher","salvage":"guard","hunt":"raider",
  "marsh":"crusher","altar":"guard","rail":"crusher","forge":"crusher",
  "bridge":"guard","beacon":"sentry","avalanche":"crusher","priory":"sentry",
  "supply":"crusher"
@@ -105,6 +105,8 @@ const ELITES:=["hunt","forge","aerie","bell","siege","tomb","rift","abyss","orde
 
 static func route_book(base: Dictionary)->Dictionary:
  var out:=base.duplicate(true)
+ out["sluice_channel"]={"name":"旧闸暗渠","level":5,"requires":"","requiresJob":"sluice_repair","goal":0,
+  "rooms":[[2,6,3,7],[3,2,6,7]],"iron":4,"region":0,"pattern":"sluice_channel","optional":true}
  for row in ROUTE_ROWS:
   var zone: int=row[5]-7
   var art_id: int=row[5]
@@ -180,6 +182,11 @@ static func encounter(spec: Dictionary,index: int,variant: int)->Array:
  var last:=index==variant
  var row: Array
  match pattern:
+  "sluice_channel":
+   if last:return [["warden",892,518,base*3],["guard",1037,457,base]]
+   if index==1:return [["guard",740,490,base],["sentry",964,557,base]]
+   if index==2:return [["crusher",816,493,base+86],["raider",1024,537,base]]
+   return [["raider",711,547,base],["guard",858,465,base],["sentry",1072,542,base]]
   "hunt":
    row=[["raider",703,459,base],["raider",922,559,base+38]] if not last else [["warden",891,509,1050],["raider",1046,552,base-37]]
   "wolves","chase":

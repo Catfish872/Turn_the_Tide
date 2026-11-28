@@ -146,7 +146,7 @@ var blocked:=false
 func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
  path=save_path
  if path!=SAVE_PATH and legacy_path==PREVIOUS_SAVE_PATH: legacy_path=""
- state={"schema":2,"xpCurve":2,"gold":110,"iron":0,"xp":0,"owned":[],"gearCopies":{},"materials":{},"equipped":{},"clears":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{},"vault":{"gear":[],"cargo":{}}}
+ state={"schema":2,"xpCurve":2,"gold":110,"iron":0,"xp":0,"owned":[],"gearCopies":{},"materials":{},"equipped":{},"clears":{},"bestRank":{},"commissionKills":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{},"vault":{"gear":[],"cargo":{}}}
  if path.is_empty():
   return
  var source:=path
@@ -159,12 +159,12 @@ func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
   blocked=true
   return
  var restored: Dictionary=parser.data
- for optional in ["shard","crest","forge","pity","claimed","fragments","vault","gearCopies","materials"]:
+ for optional in ["shard","crest","forge","pity","claimed","fragments","vault","gearCopies","materials","bestRank","commissionKills"]:
   if not restored.has(optional):
    restored[optional]=state[optional]
  for k in ["gold","iron","xp","shard","crest"]:
   restored[k]=int(restored[k])
- for k in ["clears","cargo","forge","pity","gearCopies","materials"]:
+ for k in ["clears","cargo","forge","pity","gearCopies","materials","bestRank","commissionKills"]:
   for id in restored[k]:
    restored[k][id]=int(restored[k][id])
  for id in restored.vault.cargo:
@@ -227,6 +227,10 @@ static func valid(v: Variant)->bool:
  for route in v.clears:
   if not ROUTES.has(route) or not whole(v.clears[route]):
    return false
+ var ranks:Variant=v.get("bestRank",{})
+ if not ranks is Dictionary:return false
+ for route in ranks:
+  if not ROUTES.has(route) or int(v.clears.get(route,0))<1 or not whole(ranks[route]) or int(ranks[route])>2:return false
  for item in v.cargo:
   if not valid_cargo_key(item) or not whole(v.cargo[item]):
    return false
@@ -250,11 +254,25 @@ static func valid(v: Variant)->bool:
  for id in fragments:
   if not Journal.FRAGMENTS.has(id) or not (fragments[id] is bool) or not fragments[id]:
    return false
+ var kill_counts:Variant=v.get("commissionKills",{})
+ if not kill_counts is Dictionary:return false
+ for id in kill_counts:
+  var job:=Jobs.by_id(id)
+  if job.get("kind","")!="kills" or not whole(kill_counts[id]) or int(kill_counts[id])>int(job.count):return false
+ var feats:Variant=v.get("commissionFeats",{})
+ if not feats is Dictionary:return false
+ for id in feats:
+  var job:=Jobs.by_id(id)
+  if job.get("kind","")!="feat" or not whole(feats[id]) or int(feats[id])>int(job.count):return false
  var claimed:Variant=v.get("claimed",{})
  if not claimed is Dictionary: return false
  for id in claimed:
   if Jobs.by_id(id).is_empty() or not (claimed[id] is bool) or not claimed[id]:
    return false
+ var chosen:Variant=v.get("commissionRewards",{})
+ if not chosen is Dictionary:return false
+ for id in chosen:
+  if not claimed.has(id) or not Jobs.by_id(id).get("reward_choices",[]).has(chosen[id]):return false
  for k in ["forge","pity"]:
   var box: Variant=v.get(k,{})
   if not box is Dictionary:return false
@@ -300,24 +318,103 @@ func eligible(route: String)->bool:
   return false
  var spec: Dictionary=ROUTES[route]
  var req: String=spec.get("requires","" if route=="warehouse" else "warehouse")
- return level()>=int(spec.level) and (req.is_empty() or cleared(req))
+ return level()>=int(spec.level) and (req.is_empty() or cleared(req)) and job_unlocked(str(spec.get("requiresJob","")))
+
+func job_unlocked(prerequisite:String)->bool:
+ return prerequisite.is_empty() or state.get("claimed",{}).has(prerequisite)
 
 func job_status(key:String)->String:
  var job:=Jobs.by_id(key)
  if job.is_empty():return "missing"
  if state.get("claimed",{}).has(key):return "claimed"
- return "ready" if cleared(job.route) else "open"
+ if not job_unlocked(str(job.get("requires",""))):return "locked"
+ return "ready" if job_done(job) else "open"
 
-func claim_job(key:String)->String:
+func job_done(job:Dictionary)->bool:
+ match job.get("kind","clear"):
+  "fragment":return state.get("fragments",{}).has(job.route)
+  "rank":return int(state.get("bestRank",{}).get(job.route,-1))>=1
+  "materials":return can_pay(job.materials)
+  "feat":return int(state.get("commissionFeats",{}).get(job.id,0))>=int(job.count)
+  "lore":return job.lore.all(func(route):return state.get("fragments",{}).has(route))
+  "kills":return int(state.get("commissionKills",{}).get(job.id,0))>=int(job.count)
+  _:return cleared(job.route)
+
+func job_progress(job:Dictionary)->String:
+ var claimed:bool=state.get("claimed",{}).has(job.id)
+ match job.get("kind","clear"):
+  "materials":
+   var labels:Array[String]=[]
+   for id in job.materials:
+    var need:int=job.materials[id]
+    labels.append("%s %d/%d"%[Materials.label(id),need if claimed else mini(need,material_amount(id)),need])
+   return "  ·  ".join(labels)
+  "feat":return "%d / %d"%[int(state.get("commissionFeats",{}).get(job.id,0)),job.count]
+  "lore":return "%d / %d"%[job.lore.filter(func(route):return state.get("fragments",{}).has(route)).size(),job.lore.size()]
+  "kills":return "%d / %d"%[int(state.get("commissionKills",{}).get(job.id,0)),job.count]
+  _:return "1 / 1" if claimed or job_done(job) else "0 / 1"
+
+static func job_goal(job:Dictionary)->String:
+ var place:String=str(ROUTES.get(job.get("route",""),{}).get("name",""))
+ match job.get("kind","clear"):
+  "fragment":return "从%s带出手记残页"%place
+  "rank":return "通关%s · 冒险级或以上"%place
+  "kills":return ("在%s"%place if not place.is_empty() else "")+"击败 %d %s%s，通关后计入"%[job.count,"只" if job.enemy=="forest_hound" else "名",job.enemy_label]
+  "materials":return "交付 "+"、".join(Materials.names(job.materials))
+  "lore":
+   var names:Array[String]=[]
+   for route in job.lore:names.append(str(ROUTES[route].name))
+   return "带出"+"、".join(names)+"各一份残页"
+  "feat":return str(job.task)
+  _:return str(job.get("task","通关"+place))
+
+func claim_job(key:String,choice:String="")->String:
  var job:=Jobs.by_id(key)
  if job.is_empty() or job_status(key)!="ready":
   return "这份委托还不能交付"
+ var choices:Array=job.get("reward_choices",[])
+ if not choices.is_empty() and not choices.has(choice):return "请选择一件委托装备"
+ if choices.is_empty() and not choice.is_empty():return "这份委托没有自选装备"
+ var reward:String=choice if not choices.is_empty() else str(job.get("reward_gear",""))
+ if not reward.is_empty() and not ITEMS.has(reward):return "这件装备暂不可领取"
  var next:=state.duplicate(true)
  if not next.has("claimed"): next.claimed={}
+ for id in job.get("materials",{}):add_material(next,id,-int(job.materials[id]))
  next.claimed[key]=true
  next.gold+=int(job.gold)
  next.iron+=int(job.iron)
- return "获得 %d 金币、%d 精铁"%[job.gold,job.iron] if commit(next) else "保存失败，委托仍可交付"
+ if not choices.is_empty():
+  next["commissionRewards"]=next.get("commissionRewards",{})
+  next.commissionRewards[key]=choice
+ if not reward.is_empty():
+  if next.owned.has(reward):
+   next["gearCopies"]=next.get("gearCopies",{})
+   next.gearCopies[reward]=int(next.gearCopies.get(reward,0))+1
+  else:next.owned.append(reward)
+ if not commit(next):return "保存失败，委托仍可交付"
+ if job.has("unlock_route"):
+  var route:Dictionary=ROUTES[job.unlock_route]
+  return "已开放："+str(route.name) if level()>=int(route.level) else "获得%s通行资格，%d 级可进入"%[route.name,route.level]
+ if not reward.is_empty():return "获得 "+str(ITEMS[reward].name)+"，报酬已入账"
+ return "获得 %d 金币、%d 精铁"%[job.gold,job.iron]
+
+func apply_commission_kills(next:Dictionary,route:String,kills:Dictionary)->void:
+ if kills.is_empty():return
+ for job in Jobs.CHAINS:
+  if job.kind!="kills" or job_status(job.id)!="open" or (job.has("route") and job.route!=route):continue
+  var amount:=clampi(int(kills.get(job.enemy,0)),0,200)
+  if amount<=0:continue
+  next["commissionKills"]=next.get("commissionKills",{})
+  next.commissionKills[job.id]=mini(int(job.count),int(next.commissionKills.get(job.id,0))+amount)
+
+func apply_commission_feats(next:Dictionary,route:String,feats:Dictionary)->void:
+ if feats.is_empty():return
+ for job in Jobs.CHAINS:
+  if job.kind!="feat" or job.route!=route or job_status(job.id)!="open":continue
+  var amount:=clampi(int(feats.get(job.metric,0)),0,100)
+  if amount<=0:continue
+  next["commissionFeats"]=next.get("commissionFeats",{})
+  next.commissionFeats[job.id]=mini(int(job.count),int(next.commissionFeats.get(job.id,0))+amount)
 
 const STOCK_PAGE_SIZE:=6
 
@@ -381,10 +478,7 @@ func recipe_page_count()->int:
 
 func recipe_cost(key:String)->Dictionary:
  if not ITEMS.has(key) or int(ITEMS[key].rarity)<2:return {}
- var item:Dictionary=ITEMS[key]
- if key.begins_with("armory_"):
-  return Materials.cost(item)
- return {"gold":item.price,"iron":item.get("iron",0),"shard":item.get("shard",0),"crest":item.get("crest",0)}
+ return Materials.cost(ITEMS[key])
 
 func material_amount(id:String)->int:
  if Materials.BOOK.has(id):return int(state.get("materials",{}).get(id,0))
@@ -525,7 +619,7 @@ static func incoming_scale(route: String)->float:
  return .66 if lv<=3 else (1.25 if route=="ordeal" else minf(1.10,.75+lv*.007))
 
 static func abyss_route_supported(route:String)->bool:
- return ROUTES.has(route) and route!="salvage" and int(ROUTES[route].get("region",0))<Catalog.REGIONAL_DROPS.size()
+ return ROUTES.has(route) and route not in ["salvage","sluice_channel"] and int(ROUTES[route].get("region",0))<Catalog.REGIONAL_DROPS.size()
 
 func abyss_tickets(region:int)->int:
  return int(state.get("abyssTickets",{}).get(str(region),0))
@@ -534,20 +628,22 @@ func abyss_available(route:String)->bool:
  return abyss_route_supported(route) and eligible(route) and abyss_tickets(int(ROUTES[route].get("region",0)))>0
 
 static func abyss_ticket_price(region:int)->int:
- return 26+9*clampi(region,0,Catalog.REGIONAL_DROPS.size()-1)
+ return roundi(1.5*(120+65*clampi(region,0,Catalog.REGIONAL_DROPS.size()-1)))
+
+static func abyss_ticket_cost(region:int)->Dictionary:
+ return {"gold":abyss_ticket_price(region),"iron":ceili(1.5*(2+clampi(region,0,Catalog.REGIONAL_DROPS.size()-1)))}
 
 func buy_abyss_ticket(region:int)->String:
  if region<0 or region>=Catalog.REGIONAL_DROPS.size() or not ROUTES.keys().any(func(route):return abyss_route_supported(route) and int(ROUTES[route].get("region",0))==region and eligible(route)):
   return "这一区域的深渊尚未开放"
  if abyss_tickets(region)>=9:return "此地深渊挑战书已达 9 张"
- var price:=abyss_ticket_price(region)
- if int(state.gold)<price or int(state.iron)<2:return "兑换需要 %d 金币与 2 精铁"%price
+ var cost:=abyss_ticket_cost(region)
+ if not can_pay(cost):return "兑换需要 "+"、".join(Materials.names(cost))
  var next:=state.duplicate(true)
  var tickets:Dictionary=next.get("abyssTickets",{})
  tickets[str(region)]=abyss_tickets(region)+1
  next["abyssTickets"]=tickets
- next["gold"]-=price
- next["iron"]-=2
+ for id in cost:add_material(next,id,-int(cost[id]))
  return "已兑换当地深渊挑战书" if commit(next) else "保存失败，未扣除材料"
 
 func begin_abyss(route:String,seed_value:int,difficulty:int)->int:
@@ -566,7 +662,7 @@ static func abyss_loot_roll(route:String,seed_value:int)->int:
  rng.seed=seed_value^int(route.hash())^2647113
  return rng.randi_range(0,99)
 
-func complete(route: String,seed_value: int,bag: Array,_detour:=false,captures:=0,difficulty:=0,abyss_nonce:=0)->Dictionary:
+func complete(route: String,seed_value: int,bag: Array,_detour:=false,captures:=0,difficulty:=0,abyss_nonce:=0,kills:Dictionary={},feats:Dictionary={})->Dictionary:
  if not eligible(route):
   return {}
  var spec:Dictionary=ROUTES[route]
@@ -633,6 +729,10 @@ func complete(route: String,seed_value: int,bag: Array,_detour:=false,captures:=
  next.iron=int(next.iron)+loot_iron
  next.xp=int(next.xp)+xp
  next.clears[route]=int(next.clears.get(route,0))+1
+ next["bestRank"]=next.get("bestRank",{})
+ next.bestRank[route]=maxi(tier_index,int(next.bestRank.get(route,0)))
+ apply_commission_kills(next,route,kills)
+ apply_commission_feats(next,route,feats)
  if not commit(next):
   return {}
  var after_level:=level()

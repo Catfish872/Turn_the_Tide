@@ -12,7 +12,7 @@ const MAP_HOTSPOTS:=[
  Vector2(264,197),Vector2(553,188),Vector2(879,187),Vector2(1204,189),
  Vector2(1210,466),Vector2(885,468),Vector2(557,456)]
 const NODE_OFFSETS:=[
- [Vector2(178,226),Vector2(535,116)],
+ [Vector2(157,224),Vector2(366,130),Vector2(599,235)],
  [Vector2(144,229),Vector2(346,160),Vector2(562,91),Vector2(574,252)],
  [Vector2(167,221),Vector2(450,121),Vector2(609,239)],
  [Vector2(130,243),Vector2(331,187),Vector2(573,89),Vector2(598,253)],
@@ -179,7 +179,8 @@ static func gate(s)->void:
   else:
    u.display(s,Vector2(847,466),"开启深渊模式会增加 1 个挑战房。",17,HUD.BONE)
   if tickets==0:
-   u.action(s,ABYSS_BUY,"购券 · %d 金币 + 2 精铁"%Progress.abyss_ticket_price(region),eligible,false)
+   var cost:=Progress.abyss_ticket_cost(region)
+   u.action(s,ABYSS_BUY,"购券 · "+" + ".join(Progress.Materials.names(cost)),eligible and s.harbor.can_pay(cost),false)
   elif s.town_abyss:
    u.display(s,Vector2(847,504),"出发时消耗 1 张地区深渊券。",17,HUD.BONE)
   if s.town_abyss and s.town_difficulty==2:
@@ -196,7 +197,8 @@ static func gate(s)->void:
  u.action(s,ENTER_BUTTON,("进入深渊" if s.town_abyss else "进入副本") if enabled else ("尚未开放" if not eligible else "需要深渊券"),enabled,enabled)
  var status:String=s.harbor_notice
  if status.is_empty():
-  status="选择地图中的副本与难度。" if eligible else "尚未开放：需达到等级并完成前置副本。"
+  var required_job:Dictionary=Progress.Jobs.by_id(str(route.get("requiresJob","")))
+  status="选择地图中的副本与难度。" if eligible else ("完成委托「%s」并达到 %d 级后开放。"%[required_job.name,route.level] if not required_job.is_empty() else "尚未开放：需达到等级并完成前置副本。")
  u.display(s,Vector2(73,691),status,18,HUD.GOLD)
 
 static func map_page(s)->void:
