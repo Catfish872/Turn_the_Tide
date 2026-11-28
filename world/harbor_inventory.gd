@@ -24,7 +24,10 @@ const SELL_UNWORN:=PREVIEW_SALE
 const VAULT_BACK:=Rect2(1000,67,124,49)
 const VAULT_DEPOSIT:=Rect2(878,462,317,49)
 const VAULT_TAKE:=Rect2(878,518,317,49)
-const VAULT_PAGE_SIZE:=30
+const VAULT_COLS:=5
+const VAULT_PAGE_SIZE:=VAULT_COLS*4
+const VAULT_CELL_SIZE:=66.0
+const VAULT_STEP:=70.0
 const BETTER:=Color("#cfe569")
 const WORSE:=Color("#ff6866")
 const SALE_PANEL:=Rect2(407,219,466,282)
@@ -37,8 +40,10 @@ const NEXT:=Rect2(730,531,115,47)
 const SORT:=Rect2(668,108,177,45)
 const ORDER:=["稀有度","等级","部位","售价"]
 const TABS:=["全部","装备","收藏品"]
-const PAGE_ITEMS:=35
-const STEP:=61
+const GRID_COLS:=5
+const PAGE_ITEMS:=GRID_COLS*4
+const CELL_SIZE:=74.0
+const STEP:=Vector2(80,78)
 static var hero_region:=Rect2()
 
 static func state(s)->Dictionary:
@@ -117,11 +122,11 @@ static func pages(items:Array)->int:
  return maxi(1,ceili(float(items.size())/PAGE_ITEMS))
 
 static func grid_rect(i:int)->Rect2:
- return Rect2(418+(i%7)*STEP,214+floori(i/7.0)*STEP,57,57)
+ return Rect2(Vector2(432+(i%GRID_COLS)*STEP.x,214+floori(float(i)/GRID_COLS)*STEP.y),Vector2.ONE*CELL_SIZE)
 
 static func slot_rect(i:int)->Rect2:
  var left:=i<5
- return Rect2(80 if left else 316,167+(i if left else i-5)*74.0,60,60)
+ return Rect2(75 if left else 315,167+(i if left else i-5)*76.0,66,66)
 
 static func tab_rect(i:int)->Rect2:
  return Rect2(418+i*79,108,75,45)
@@ -147,7 +152,7 @@ static func draw_cell(s,ui:Script,r:Rect2,row:Dictionary,selected:bool,marked:=f
   var slot:String=P.SLOTS[int(row.slot)]
   ui.gear_icon(s,slot,r.grow(-5),rarity,str(row.get("key","")))
  elif row.get("kind","")=="cargo":
-  ui.cache_icon(s,str(row.key).get_slice("@",0),r.grow(-8))
+  ui.cache_icon(s,str(row.key).get_slice("@",0),r.grow(-6))
  if bool(row.get("worn",false)):
   s.draw_rect(Rect2(r.position+Vector2(3,3),Vector2(18,18)),Color("#143331"))
   HUD.write(s,r.position+Vector2(5,17),"已",13,HUD.JADE)
@@ -174,14 +179,18 @@ static func draw(s,ui:Script)->void:
  for x in [398,860]:
   s.draw_line(Vector2(x,108),Vector2(x,641),Color("#544c45"),1,true)
  HUD.write(s,Vector2(81,144),"已穿戴",21,HUD.IVORY)
- HUD.write(s,Vector2(230,144),"赤翎 · %d 级"%p.level(),17,HUD.BONE,144,HORIZONTAL_ALIGNMENT_RIGHT)
+ HUD.write(s,Vector2(230,144),("铁脊 · %d 级" if p.class_id==1 else "赤翎 · %d 级")%p.level(),17,HUD.BONE,144,HORIZONTAL_ALIGNMENT_RIGHT)
  var figure:=Rect2(143,179,170,320)
  var mid:=figure.get_center()
  HUD.bevel(s,figure,11,Color("#211e2b"),Color("#5d4c43"))
  s.draw_circle(mid,71,Color("#302831"),true,-1,true)
  s.draw_arc(mid,69,0,TAU,64,Color("#796049"),1.0,true)
  if not hero_region.has_area():hero_region=Forged.visible_source(HERO)
- s.draw_texture_rect_region(HERO,Forged.fit_figure(figure.grow(-6),hero_region,242),hero_region,Color.WHITE,false,true)
+ if p.class_id==1:
+  var portrait:Texture2D=preload("res://assets/knight/portrait.webp")
+  s.draw_texture_rect(portrait,Rect2(figure.get_center()-Vector2(80,120),Vector2(160,240)),false)
+ else:
+  s.draw_texture_rect_region(HERO,Forged.fit_figure(figure.grow(-6),hero_region,242),hero_region,Color.WHITE,false,true)
  for i in P.SLOTS.size():
   var id:String=p.state.equipped.get(P.SLOTS[i],"")
   var r:=slot_rect(i)
@@ -426,7 +435,7 @@ static func touch(s,at:Vector2)->void:
 
 
 static func vault_cell(side:int,index:int)->Rect2:
- return Rect2(83+side*395+(index%6)*57,222+floori(index/6.0)*57,53,53)
+ return Rect2(Vector2(83+side*395+(index%VAULT_COLS)*VAULT_STEP,222+floori(float(index)/VAULT_COLS)*VAULT_STEP),Vector2.ONE*VAULT_CELL_SIZE)
 
 static func vault_nav(side:int,forward:bool)->Rect2:
  return Rect2(83+side*395+(226 if forward else 0),529,114,44)
@@ -461,7 +470,7 @@ static func draw_vault(s,ui:Script,v:Dictionary)->void:
  ui.action(s,CLOSE,"关闭")
  for side in range(2):
   var x:=83+side*395
-  InventorySkin.tray(s,Rect2(x-13,130,369,482))
+  InventorySkin.tray(s,Rect2(x-13,130,372,482))
   HUD.write(s,Vector2(x,174),"随身物品" if side==0 else "仓库存放",23,HUD.GOLD)
   var all:=vault_rows(s,v,side)
   var count:=maxi(1,ceili(float(all.size())/VAULT_PAGE_SIZE))

@@ -198,6 +198,74 @@ var report_copied:=false
 var update: Node
 var update_state: Dictionary={}
 var best_run:=0
+const Knight=preload("res://world/knight_combat.gd")
+const CharacterSelect=preload("res://world/character_select.gd")
+const KNIGHT_PROFILE:="user://saves/iron_ridge_profile_v2.json"
+var selected_class:=0
+var active_class:=0
+var selection_notice:=""
+var trial_session:=false
+var trial_return_profile
+var spear_profile
+var knight_profile
+var knight_camera_offset:=Vector2.ZERO
+
+func has_knight_profile()->bool:
+ return knight_profile!=null and not knight_profile.blocked and FileAccess.file_exists(KNIGHT_PROFILE)
+
+func open_creation()->void:
+ phase="create_character"
+ selected_class=1 if not has_knight_profile() else active_class
+ selection_notice=""
+ clear_combat_input()
+
+func leave_selection()->void:
+ clear_combat_input()
+ phase="select_character" if phase=="create_character" else "title"
+
+func enter_selected_character()->void:
+ var creating:=phase=="create_character"
+ if selected_class==1:
+  if not has_knight_profile():
+   if not creating:return
+   var first:Dictionary=knight_profile.state.duplicate(true)
+   var starter:String=Harbor.Armory.key(0,0,"weapon","greatsword")
+   first.owned=[starter]
+   first.gearCopies[starter]=1
+   first.equipped.weapon=starter
+   if not knight_profile.commit(first):
+    selection_notice="角色存档未写入，请重试。"
+    return
+  harbor=knight_profile
+ else:
+  harbor=spear_profile
+ active_class=selected_class
+ harbor_region=clampi(int(harbor.state.get("lastTown",0)),0,6)
+ if harbor.level()<Harbor.Catalog.REGION_LEVELS[harbor_region]:harbor_region=0
+ enter_harbor()
+
+func start_character_trial()->void:
+ trial_return_profile=harbor
+ trial_session=true
+ harbor=Harbor.new("","",selected_class)
+ clear_combat_input()
+ start_run()
+ mobs.clear()
+ spawn_mob("raider",Vector2(661,466),480)
+ spawn_mob("raider",Vector2(757,553),480)
+ spawn_mob("guard",Vector2(850,513),750)
+ spawn_mob("crusher",Vector2(1050,476),1150)
+
+func leave_character_trial()->void:
+ trial_session=false
+ harbor=trial_return_profile
+ trial_return_profile=null
+ clear_combat_input()
+ stat_page=-1
+ phase="create_character"
+
+func using_knight()->bool:
+ return selected_class==1 if trial_session else active_class==1
 
 func _ready() -> void:
  soundtrack=GameAudio.new()
@@ -206,7 +274,9 @@ func _ready() -> void:
  audio_players=soundtrack.voices
  scanner=soundtrack.scanner
  audio=soundtrack.effects
- harbor=Harbor.new()
+ spear_profile=Harbor.new()
+ knight_profile=Harbor.new(KNIGHT_PROFILE,"",1)
+ harbor=spear_profile
  harbor_region=clampi(int(harbor.state.get("lastTown",0)),0,6)
  if harbor.level()<Harbor.Catalog.REGION_LEVELS[harbor_region]:harbor_region=0
  demo="--showcase" in OS.get_cmdline_user_args()
@@ -230,6 +300,10 @@ func _exit_tree()->void:
  room_plates.finish_pending()
 
 func enter_harbor()->void:
+ HarborMenu.ForgePanel.close(self)
+ if trial_session:
+  leave_character_trial()
+  return
  stop_scan_audio()
  exit_fade=0
  supply_menu=false
@@ -272,14 +346,15 @@ func leave_harbor()->void:
  retreat_armed=false
  town_abyss=false
  harbor_tab=-1
- phase="title"
+ phase="select_character"
+ selected_class=active_class
 
 func start_adventure(route: String,seed_override: int=-1,difficulty: int=0,regional_abyss:bool=false)->void:
  if not harbor.eligible(route):
   harbor_notice="完成当前主线后开放"
   return
  var seed_value: int=randi_range(0,1000000000) if seed_override<0 else seed_override
- if route=="ordeal" and difficulty>0 and (maxi(harbor.set_pieces(),harbor.set_pieces("bulwark"))<2 or int(harbor.state.forge.get("weapon",0))<6):
+ if route=="ordeal" and difficulty>0 and (maxi(harbor.set_pieces(),harbor.set_pieces("bulwark"))<2 or harbor.enhancement_level("weapon")<6):
   harbor_notice="试炼推荐两件套装与 +6 武器。再次点击仍可出发。"
   if recommended_gear!=route:
    recommended_gear=route
@@ -309,6 +384,7 @@ func adventure_title()->String:
  return str(Harbor.ROUTES[journey_route].name)
 
 func foe_name(f: Fighter)->String:
+ if not f.abyss_species.is_empty():return RegionalAbyss.species_name(f.abyss_species)
  if f.type=="warden" and is_abyss_room():return RegionalAbyss.NAME
  if f.is_boss() and not journey_route.is_empty():
   return str(Harbor.Catalog.BOSSES.get(journey_route,"遗迹守将"))
@@ -480,7 +556,7 @@ func spawn_adventure_wave()->void:
   snow_props.clear()
   forge_props.clear()
   var region_level:=int(Harbor.ROUTES[journey_route].level)
-  previous=[["warden",848,510,1100+region_level*22],["sentry",1060,459,300+region_level*5]]
+  previous=RegionalAbyss.lineup(journey_seed,region_level)
  elif journey_route=="warehouse":
   previous=([["raider",719,520,222],["sentry",939,457,275]] if room==1 else
    ([["warden",865,515,760],["raider",1032,450,252]] if room==route_length() else
@@ -510,8 +586,9 @@ func spawn_adventure_wave()->void:
   var boss_slot:bool=row[0]=="warden"
   var archetype:String=Harbor.Catalog.BOSS_ARCHETYPES.get(journey_route,"warden") if boss_slot and not is_abyss_room() else row[0]
   var mob:=add_mob(archetype,at,base_hp+(820 if boss_slot and journey_route=="ordeal" else 0))
+  if is_abyss_room() and row.size()>4:mob.abyss_species=str(row[4])
   mob.promoted_boss=boss_slot and archetype!="warden"
-  if art_id>=8:
+  if art_id>=8 and not (is_abyss_room() and mob.type=="sentry" and mob.abyss_species.is_empty()):
    mob.adventure_art=art_id
   if mob.type=="warden" and journey_route=="wolf_den" and not is_abyss_room():
    mob.forest_alpha=true
@@ -573,6 +650,13 @@ func clear_combat_input()->void:
  buffer.clear()
 
 func _notification(what: int)->void:
+ if what==NOTIFICATION_WM_GO_BACK_REQUEST and _ready_done:
+  if HarborMenu.ForgePanel.show(self):HarborMenu.ForgePanel.close(self)
+  elif trial_session:leave_character_trial()
+  elif phase in ["select_character","create_character"]:leave_selection()
+  elif phase=="harbor" and harbor_tab<0:leave_harbor()
+  elif phase=="title":get_tree().quit()
+  return
  if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT]:
   clear_combat_input()
  if is_instance_valid(soundtrack):
@@ -593,6 +677,7 @@ func _physics_process(delta: float) -> void:
   move_free_player(input_vec,true,true)
   update_face(hero,input_vec.x)
   hero.update_walk_weight()
+  if using_knight():Knight.track_stride(hero)
   soundtrack.step_foley(hero,harbor_region,true,"",true)
   return
  if phase=="fight" and not exit_open:
@@ -670,7 +755,10 @@ func step(motion: Vector2) -> void:
    buffer.remove_at(i)
  banner=maxi(0,banner-1)
  command_motion=motion
- if echo_charges<ECHO_MAX:
+ if using_knight() and not hero.knight_ready:
+  hero.knight_charge=maxi(0,hero.knight_charge-1)
+  hero.knight_ready=hero.knight_charge==0
+ if not using_knight() and echo_charges<ECHO_MAX:
   echo_elapsed+=1
   if echo_elapsed>=ECHO_REFILL_TICKS:
    echo_elapsed=0
@@ -679,6 +767,7 @@ func step(motion: Vector2) -> void:
  advance(hero)
  choose_player(motion)
  hero.update_walk_weight()
+ if using_knight():Knight.track_stride(hero)
  update_casts(hero)
  for enemy in mobs:
   if enemy.hp>0 or enemy.slam_pending:
@@ -757,6 +846,7 @@ func finish_run() -> void:
    journey_result["coin_pickups"]=journey_coin_total
   return
  phase="won"
+ if trial_session:return
  var seconds:=maxi(1,roundi(time_alive))
  if best_run==0 or seconds<best_run:
   best_run=seconds
@@ -773,6 +863,11 @@ func reward_dodge() -> void:
  play("bell")
 
 func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:String="physical",element:String="",environment:bool=false,regular_enemy:bool=false) -> void:
+ var blocked:=using_knight() and hero.move=="knight_guard" and hero.age<Knight.GUARD_ACTIVE and face==-hero.face and not environment
+ if blocked:
+  hero.knight_counter=20
+  fx.append({"kind":"knight_parry","p":hero.p+Vector2(hero.face*47,-91),"life":18})
+  play("impact_heavy")
  var high_rank_mob:=regular_enemy and not journey_route.is_empty() and journey_difficulty>0
  var mob_scale:float=[1.0,1.30,1.60][journey_difficulty] if high_rank_mob else 1.0
  var impact:=roundi(float(damage)*Harbor.incoming_scale(journey_route)*float(Harbor.Catalog.tier(journey_difficulty).damage)*mob_scale)
@@ -783,14 +878,16 @@ func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:Str
  damage=Stats.incoming(stats,float(damage),damage_type,element,environment)
  if high_rank_mob:
   damage=maxi(damage,roundi(hero.max_hp*(.025 if journey_difficulty==1 else .0375)))
+ if blocked:damage=maxi(1,roundi(float(damage)*.24))
  hero.hp=maxi(0,hero.hp-damage)
- if phase=="fight":play("player_hurt")
+ if phase=="fight" and not blocked:play("player_hurt")
  if hero.hp>0 and hero.hp*100<=hero.max_hp*30 and not hero.low_guard_used and bool(stats._traits.get("once_guard",false)):
   hero.low_guard_used=true
   hero.add_stat_buff("low_health_guard",{"physical_defense":50.0,"magical_defense":50.0},8*Stats.TICKS_PER_SECOND)
  if element=="ice":hero.apply_debuff("chill",2*Stats.TICKS_PER_SECOND)
  if environment and area_pattern=="poison":hero.apply_debuff("poison",3*Stats.TICKS_PER_SECOND,2.0)
  hero.flash=8
+ if blocked:return
  if hero.super_armor() or float(stats.poise)>float(damage):
   hero.inv=maxi(hero.inv,6)
   return
@@ -874,6 +971,7 @@ func advance(f: Fighter) -> void:
    fx.append({"kind":"halo","p":f.p,"life":19,"slot":1,"width":128})
  f.inv=maxi(0,f.inv-1)
  f.flash=maxi(0,f.flash-1)
+ f.knight_counter=maxi(0,f.knight_counter-1)
  f.dodge_cd=maxi(0,f.dodge_cd-1)
  f.skill_cd=maxi(0,f.skill_cd-1)
  f.second_cd=maxi(0,f.second_cd-1)
@@ -894,9 +992,12 @@ func advance(f: Fighter) -> void:
   if f.age>=f.total():
    var old:=f.move
    f.start("")
-   if f==hero and old=="pike3":
+   if f==hero and old in ["pike3","knight_three"]:
     f.basic_chain_pause=5
-   if f.type=="warden" and old in ["boss","sweep","warden_counter","warden_charge","warden_stomp","warden_bell","warden_sky","abyss_lance","warden_banner","alpha_bite","alpha_howl","furnace_step"]:
+   if not f.abyss_species.is_empty():
+    f.wait=enemy_wait(27 if f.is_boss() else 24)
+    f.weak=f.is_boss()
+   elif f.type=="warden" and old in ["boss","sweep","warden_counter","warden_charge","warden_stomp","warden_bell","warden_sky","abyss_lance","warden_banner","alpha_bite","alpha_howl","furnace_step"]:
     f.wait=enemy_wait(28 if old=="warden_charge" or old=="warden_stomp" else 19)
     f.weak=true
    elif f.promoted_boss:
@@ -970,6 +1071,14 @@ func advance(f: Fighter) -> void:
  if f.move=="tide_dash" and f.stat_action_advanced and f.age==5:play("skill_dash")
  if f.move=="warden_charge" and f.age>=28 and f.age<45:
   f.p.x+=float(f.face)*(14.0- (f.age-28)*.28)
+ if f.move=="abyss_maul_advance" and f.age>=20 and f.age<=37:
+  f.p.x+=f.face*9.0
+ if f.move=="abyss_shard_lunge" and f.age>=20 and f.age<=28:
+  f.p.x+=f.face*6.0
+ if f.move=="abyss_maul" and f.stat_action_advanced and f.age==45:
+  fx.append({"kind":"land","p":f.p,"life":20,"face":f.face,"strength":3,"width":208})
+  rumble=maxf(rumble,6.0)
+  play("impact_heavy")
  if f.move=="warden_stomp" and f.stat_action_advanced and f.age==38:
   fx.append({"kind":"land","p":f.p,"life":20,"face":f.face,"strength":3,"width":226})
   rumble=maxf(rumble,8.0)
@@ -979,6 +1088,8 @@ func advance(f: Fighter) -> void:
  if f.move=="sky_chase" and f.chase_link and f.stat_action_advanced and f.age==24:
   f.hit_ids.clear()
   play("pike")
+ if f.move=="knight_ult" and f.stat_action_advanced and f.age==int(Knight.SECOND_IMPACT[0]):
+  f.hit_ids.clear()
  if f.move=="rapid_thrust":
   for row in Fighter.RAPID_IMPACTS:
    if f.stat_action_advanced and f.age==int(row[0]):
@@ -1089,7 +1200,9 @@ func choose_player(motion: Vector2) -> void:
  if f.lock>0:
   f.locomotion=Vector2.ZERO
   return
- if f.move=="":
+ if f.move.begins_with("knight_"):
+  Knight.movement(self,f,input)
+ elif f.move=="":
   move_free_player(input,f.z<.5)
   update_face(f,input.x)
  elif f.move=="dodge":
@@ -1178,6 +1291,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   return false
  if not journey_route.is_empty() and current_mp<int(Supply.COSTS.get(a,0)):
   return false
+ if using_knight():return Knight.try_action(self,f,a,motion)
  var on_ground:=f.z<=0 and f.vz<=0
  var free:=f.move==""
  var recover:=false
@@ -1394,6 +1508,11 @@ func hit_field(field: TideField, enemy: Fighter) -> void:
   trace.pop_front()
 
 func apply_attack(f: Fighter)->void:
+ if f==hero and using_knight():
+  var enhanced:=f.knight_gather
+  Knight.gather(self,f)
+  if f.move=="knight_fold" and not enhanced and f.stat_action_advanced and f.age==int(Knight.ACTIONS.knight_fold[0]):
+   Knight.pull(self,f,352.0,97.0,false)
  Forest.strike_props(self,f)
  Forge.hit_kiln(self,f)
  if not is_abyss_room():Front.attack(self,f)
@@ -1539,7 +1658,9 @@ func begin_player(move: String,motion: Vector2) -> void:
  hero.start(move)
  if target!=null:
   hero.aim_id=target.id
- play(move if move in ["spear_lift","pikeheavy","pike_dive","tide_dash","eddy_cast","ritual_cast","sky_chase","tide_break"] else ("repeated_thrust" if move=="rapid_thrust" else ("air" if move in AIR else "swing")))
+ if move.begins_with("knight_"):
+  play({"knight_rise":"spear_lift","knight_drive":"skill_dash","knight_ult":"ritual_cast","knight_drop":"pikeheavy","knight_break":"tide_break","knight_fold":"pikeheavy"}.get(move,"swing"))
+ else:play(move if move in ["spear_lift","pikeheavy","pike_dive","tide_dash","eddy_cast","ritual_cast","sky_chase","tide_break"] else ("repeated_thrust" if move=="rapid_thrust" else ("air" if move in AIR else "swing")))
  record("move",hero,null)
 
 func damage_poise(f: Fighter,amount: int) -> void:
@@ -1613,6 +1734,11 @@ func promoted_boss_intent(e:Fighter,d:Vector2)->String:
  return ""
 
 func drive_enemy(e: Fighter) -> void:
+ if e.knight_pull>0:
+  var offset:=e.knight_pull_target-e.p
+  e.p+=offset.limit_length(27.0)
+  e.knight_pull-=1
+  clamp_to_stage(e)
  if e.is_broken() or e.move!="" or e.lock>0 or e.z>0.1 or e.ground<8:
   e.locomotion=e.locomotion.move_toward(Vector2.ZERO,22.0)
   return
@@ -1628,6 +1754,20 @@ func drive_enemy(e: Fighter) -> void:
  e.weak=false
  if absf(d.x)>24.0:
   update_face(e,signf(d.x))
+ if not e.abyss_species.is_empty():
+  var intent:=RegionalAbyss.intent(e.abyss_species,d,e.boss_pattern)
+  if not intent.is_empty() and e.wait<=0:
+   e.face=1 if d.x>=0 else -1
+   e.locomotion=Vector2.ZERO
+   e.boss_pattern+=1
+   e.start(intent)
+   play("boss_warn" if e.is_boss() else "windup")
+   return
+  var stop:=122.0 if e.is_boss() else 73.0
+  var pace:=112.0 if e.abyss_species in ["brass","cinder"] else 155.0
+  var push:=Vector2(signf(d.x)*smoothstep(stop,stop+64.0,absf(d.x)),clampf(d.y/62.0,-1.0,1.0))
+  move_input(e,push.limit_length(),Vector2(pace,pace*.71),12.0,true)
+  return
  if e.type=="warden" and e.wait<=0:
   var intent:=warden_intent(e,d)
   if intent!="":
@@ -1715,14 +1855,14 @@ func hit(source: Fighter,target: Fighter) -> void:
    damage=roundi(float(damage)*1.42)
   if journey_pieces>=2 and target.is_broken():
    damage=roundi(float(damage)*1.08)
- var basic:=friendly and source.move in ["pike1","pike2","pike3","pikeair"]
+ var basic:=friendly and source.move in ["pike1","pike2","pike3","pikeair","knight_one","knight_two","knight_three","knight_air"]
  if friendly and target.weak:
   damage+=9
  if not friendly:
-  var heavy:=source.move in ["sweep","crusher_slam","warden_charge","warden_stomp","warden_counter","gargoyle_stoop","warden_bell","warden_sky","abyss_lance"]
+  var heavy:=source.move in ["abyss_maul","abyss_maul_advance","abyss_glass_cross","sweep","crusher_slam","warden_charge","warden_stomp","warden_counter","gargoyle_stoop","warden_bell","warden_sky","abyss_lance"]
   var keeps_move:=target.super_armor()
   var recoil_face:=source.face
-  if source.move=="warden_stomp" and absf(hero.p.x-source.p.x)>8.0:
+  if source.move in ["warden_stomp","abyss_maul"] and absf(hero.p.x-source.p.x)>8.0:
    recoil_face=int(signf(hero.p.x-source.p.x))
   var prior_hp:=target.hp
   var incoming_element:String="ice" if source.adventure_art==10 else ("dark" if source.move=="abyss_lance" else ("light" if source.adventure_art==11 else ""))
@@ -1744,6 +1884,7 @@ func hit(source: Fighter,target: Fighter) -> void:
   var strain: int={"pike1":5,"pike2":6,"pike3":9,"pikeair":7,"spear_lift":18,"pikeheavy":20,"tide_dash":15,"sky_chase":11,"pike_dive":20,"tide_break":27}.get(source.move,9)
   if source.move=="rapid_thrust":
    strain=13 if source.rapid_pulse()==2 else 7
+  if Knight.POISE.has(source.move):strain=Knight.POISE[source.move]
   damage_poise(target,strain)
   armored=target.super_armor()
  elif target.is_broken():
@@ -1807,14 +1948,14 @@ func hit(source: Fighter,target: Fighter) -> void:
    push=240.0
   elif source.move=="spear_lift":
    push=85.0
-  target.speed=Vector2(source.face*push,0)
+  target.speed=Vector2(source.face*push,0) if target.knight_pull==0 else Vector2.ZERO
  combo+=1
  if was_air:
   air_combo+=1
  combo_age=105
  if armored and not target.is_boss():
   fx.append({"kind":"armor","p":target.p-Vector2(0,target.z),"life":12})
- var strength:=2
+ var strength:=3 if source.move in ["knight_three","knight_drop","knight_break","knight_ult"] else 2
  if source.move in ["pike1","pike2","pikeair","sky_chase"] or (source.move=="rapid_thrust" and source.rapid_pulse()<2):
   strength=1
  elif source.move in ["tide_break","pike_dive","sweep","crusher_slam"]:
@@ -1951,7 +2092,12 @@ func confirm()->void:
  if phase=="journey_retry":
   play("ui_confirm")
   finish_run()
- elif phase in ["title","journey_clear","journey_lost","won","lost"]:
+ elif phase=="title":
+  phase="select_character"
+  selected_class=active_class
+ elif phase in ["select_character","create_character"]:
+  enter_selected_character()
+ elif phase in ["journey_clear","journey_lost","won","lost"]:
   play("ui_confirm")
   enter_harbor()
 func keyboard()->Vector2:
@@ -1974,18 +2120,28 @@ func _input(e: InputEvent)->void:
     audio_credit_open=false
     play("ui_cancel")
    return
-  if e.keycode==KEY_ESCAPE and update_ui:
+  if phase in ["select_character","create_character"]:
+   if e.keycode==KEY_ESCAPE:leave_selection()
+   elif e.keycode==KEY_ENTER:enter_selected_character()
+   elif e.keycode==KEY_N and phase=="select_character":open_creation()
+   elif e.keycode==KEY_T and phase=="create_character":start_character_trial()
+   elif e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN] and (phase=="create_character" or has_knight_profile()):selected_class=1-selected_class
+   return
+  if e.keycode==KEY_ESCAPE and trial_session:
+   leave_character_trial()
+  elif e.keycode==KEY_ESCAPE and update_ui:
    update_ui=false
   elif e.keycode==KEY_ESCAPE and loot_overlay:
    close_loot()
   elif (e.keycode==KEY_ESCAPE or e.keycode==KEY_C) and stat_page>=0:
    stat_page=-1
-  elif e.keycode==KEY_C and phase in ["harbor","fight"] and not supply_menu and journal_page<0:
+  elif e.keycode==KEY_C and phase in ["harbor","fight"] and not supply_menu and journal_page<0 and not HarborMenu.ForgePanel.show(self):
    stat_page=0
   elif e.keycode==KEY_ESCAPE and supply_menu:
    supply_menu=false
   elif e.keycode==KEY_ESCAPE and phase=="harbor":
-   if journal_page>=0: journal_page=-1
+   if HarborMenu.ForgePanel.show(self):HarborMenu.ForgePanel.close(self)
+   elif journal_page>=0: journal_page=-1
    elif not harbor_compare.is_empty():
     harbor_compare=""
    elif harbor_owned or harbor_tab==3: HarborMenu.Inventory.close(self)
@@ -1996,7 +2152,7 @@ func _input(e: InputEvent)->void:
   elif e.keycode==KEY_ESCAPE and phase=="fight" and journey_route.is_empty():
    demo=false
    enter_harbor()
-  elif e.keycode==KEY_F3 and phase=="harbor" and stat_page<0 and not supply_menu and not harbor_owned and harbor_compare.is_empty():
+  elif e.keycode==KEY_F3 and phase=="harbor" and not HarborMenu.ForgePanel.show(self) and stat_page<0 and not supply_menu and not harbor_owned and harbor_compare.is_empty():
    journal_page=-1 if journal_page>=0 else 0
    journal_selection=""
    clear_combat_input()
@@ -2087,11 +2243,14 @@ func touch(index: int,at: Vector2,down: bool)->void:
    DisplayServer.clipboard_set(update.diagnostic_report())
    report_copied=true
   return
+ if phase in ["select_character","create_character"]:
+  CharacterSelect.touch(self,at)
+  return
  if phase=="title" and AudioCredits.OPEN.has_point(at):
   audio_credit_open=true
   play("ui_click")
   return
- if not supply_menu and not loot_overlay and journal_page<0 and phase in ["harbor","fight"] and StatsPanel.touch(self,at):
+ if not supply_menu and not loot_overlay and journal_page<0 and phase in ["harbor","fight"] and not HarborMenu.ForgePanel.show(self) and StatsPanel.touch(self,at):
   play("ui_click")
   return
  if phase=="title" and Rect2(1030,37,203,54).has_point(at):
@@ -2411,6 +2570,9 @@ func play(key: String)->void:
  if not muted and is_instance_valid(soundtrack):soundtrack.play(key)
 
 func _draw()->void:
+ if phase in ["select_character","create_character"]:
+  CharacterSelect.draw(self)
+  return
  if hero!=null:
   Painter.paint(self)
   if phase=="title" and not update_ui:

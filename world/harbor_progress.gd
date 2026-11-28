@@ -12,7 +12,16 @@ const SLOTS := ["weapon","coat","trousers","shoulder","belt","boots","bracelet",
 const SLOT_NAMES := ["武器","上衣","下装","头肩","腰带","鞋","手镯","项链","戒指"]
 const WEAPONS := ["长枪","战戟","太刀","巨剑","拳套","法杖"]
 const ARMORS := ["布甲","皮甲","轻甲","重甲","板甲"]
+const Enhance=preload("res://world/enhancement.gd")
 const CLASS_RULE := {"id":"red_plume","weapons":["长枪"],"mastery":"轻甲"}
+const KNIGHT_RULE := {"id":"iron_ridge","weapons":["巨剑"],"mastery":"重甲"}
+var class_id:=0
+func class_rule()->Dictionary:
+ return KNIGHT_RULE if class_id==1 else CLASS_RULE
+func weapon_key()->String:
+ return "greatsword" if class_id==1 else "spear"
+func armor_key()->String:
+ return "heavy" if class_id==1 else "light"
 const ARMOR_SLOTS := ["coat","trousers","shoulder","belt","boots"]
 const ARMOR_OVERRIDES := {"leather_coat":"皮甲","dock_boots":"皮甲","warden_clasp":"重甲","bulwark_coat":"板甲","bulwark_belt":"板甲","iron_coat":"重甲","forge_boots":"重甲","frost_coat":"布甲"}
 const BASE_ITEMS := {
@@ -143,7 +152,8 @@ const VAULT_CAPACITY:=120
 var path: String
 var blocked:=false
 
-func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
+func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH,chosen_class:int=0)->void:
+ class_id=chosen_class
  path=save_path
  if path!=SAVE_PATH and legacy_path==PREVIOUS_SAVE_PATH: legacy_path=""
  state={"schema":2,"xpCurve":2,"gold":110,"iron":0,"xp":0,"owned":[],"gearCopies":{},"materials":{},"equipped":{},"clears":{},"bestRank":{},"commissionKills":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{},"vault":{"gear":[],"cargo":{}}}
@@ -279,6 +289,10 @@ static func valid(v: Variant)->bool:
   for slot in box:
    if slot not in ["weapon","coat"] or not whole(box[slot]) or (k=="forge" and box[slot]>10):
     return false
+ var amps:Variant=v.get("enhancements",{})
+ if not amps is Dictionary:return false
+ for slot in amps:
+  if slot not in SLOTS or not Enhance.valid_grade(amps[slot]):return false
  return true
 
 func commit(next: Dictionary)->bool:
@@ -427,7 +441,8 @@ func available_stock(page:int=-1)->Array:
    if row[5]==Armory.LEVELS[band]:stock.append(row[0])
  for rank in [0,1]:
   for slot in SLOTS:
-   stock.append(Armory.key(band,rank,slot,"spear" if slot=="weapon" else ("light" if slot in ARMOR_SLOTS else "accessory")))
+   stock.append(Armory.key(band,rank,slot,weapon_key() if slot=="weapon" else (armor_key() if slot in ARMOR_SLOTS else "accessory")))
+ if class_id==1:stock=stock.filter(func(id):return ITEMS[id].slot!="weapon" or item_category(id)=="巨剑")
  if page<0:return stock
  var start:=posmod(page,ceili(stock.size()/float(STOCK_PAGE_SIZE)))*STOCK_PAGE_SIZE
  return stock.slice(start,start+STOCK_PAGE_SIZE)
@@ -442,8 +457,8 @@ func recipes_for(rank:int,variant:int=0)->Array:
  var band:=Armory.band_for(level())
  if rank==2 or (band==6 and rank in [4,5]):
   for slot in SLOTS:
-   var kind:="spear" if slot=="weapon" else ("light" if slot in ARMOR_SLOTS else "accessory")
-   out.append(Armory.key(band,rank,slot,kind,variant))
+   var kind:=weapon_key() if slot=="weapon" else (armor_key() if slot in ARMOR_SLOTS else "accessory")
+   out.append(Armory.key(band,rank,slot,kind,0 if class_id==1 and slot=="weapon" else variant))
  return out
 
 func recipe_pages()->Array:
@@ -455,6 +470,7 @@ func recipe_pages()->Array:
  for rank in ([2,4,5] if level()>=50 else [2]):
   for variant in (2 if rank>=4 else 1):
    var batch:=recipes_for(rank,variant)
+   if class_id==1:batch=batch.filter(func(id):return ITEMS.has(id))
    var tier:String={2:"紫装",4:"终局遗珍",5:"终局史诗"}[rank]
    if rank>=4:tier+=(" · 断潮" if variant==0 else " · 踏云")
    pages.append({"label":tier+" · 武器防具","keys":batch.slice(0,6)})
@@ -543,7 +559,7 @@ static func item_category(key: String)->String:
 func can_wear(key:String)->bool:
  if not ITEMS.has(key) or is_stored(key):return false
  var item:Dictionary=ITEMS[key]
- return level()>=int(item.get("level",1)) and (item.slot!="weapon" or CLASS_RULE.weapons.has(item_category(key)))
+ return level()>=int(item.get("level",1)) and (item.slot!="weapon" or class_rule().weapons.has(item_category(key)))
 
 func equip(key: String)->String:
  if not state.owned.has(key) or not can_wear(key):
@@ -559,14 +575,10 @@ func stat_for(key:String,loadout:Dictionary)->int:
  var total:=0
  for id in loadout.values():
   total+=int(ITEMS[id].get(key,0))
-  if key=="guard" and ITEMS[id].slot=="coat" and item_category(id)==CLASS_RULE.mastery:
+  if key=="guard" and ITEMS[id].slot=="coat" and item_category(id)==class_rule().mastery:
    total+=1
- if key=="hp" and int(ITEMS.get(loadout.get("coat"),{}).get("level",1))==50:
-  total+=int(state.forge.get("coat",0))*7
  if key=="guard" and sets_for(loadout,"bulwark")>=2:
   total+=3
- if key=="atk" and int(ITEMS.get(loadout.get("weapon"),{}).get("level",1))==50:
-  total+=int(state.forge.get("weapon",0))*2
  return total
 
 func set_pieces(group: String="rift")->int:
@@ -585,26 +597,42 @@ func compare_gear(key:String)->Dictionary:
   "rift_before":set_pieces("rift"),"rift":sets_for(preview,"rift"),
   "bulwark_before":set_pieces("bulwark"),"bulwark":sets_for(preview,"bulwark")}
 
-func improve(slot: String,roll: int=-1)->String:
- if level()<50 or slot not in ["weapon","coat"] or not state.equipped.has(slot) or int(ITEMS[state.equipped[slot]].get("level",1))!=50:
-  return "强化需要已装备的 50 级武器或上衣"
- var grade:=int(state.forge.get(slot,0))
- if grade>=10:
-  return "已强化至上限"
- var fee:=65+grade*22
- if state.gold<fee or state.iron<1:
-  return "需要 %d 金币和 1 精铁"%fee
- var pity:=int(state.pity.get(slot,0))
- var draw:=randi_range(0,99) if roll<0 else roll
+# Legacy forge fields remain compatible with fallback to the prior build.
+func enhancement_level(slot:String)->int:
+ return int(state.get("enhancements",{}).get(slot,state.forge.get(slot,0)))
+
+func enhancement_quote(slot:String)->Dictionary:
+ if slot not in SLOTS or not state.equipped.has(slot):return {}
+ var item:String=state.equipped[slot]
+ var grade:=enhancement_level(slot)
+ var item_level:=int(ITEMS[item].get("level",1))
+ var now:=Enhance.bonus(slot,item_level,grade)
+ var next:=Enhance.bonus(slot,item_level,grade+1)
+ return {"item":item,"level":grade,"fee":Enhance.fee(grade,slot),"chance":Enhance.chance(grade),
+  "failed":Enhance.after_failure(grade),"bonus":now,"next_bonus":next}
+
+func enhance_stats()->Dictionary:
+ var total:={"attack":0.0,"four":0.0}
+ for slot in state.equipped:
+  var item:Dictionary=ITEMS[state.equipped[slot]]
+  var add:=Enhance.bonus(slot,int(item.get("level",1)),enhancement_level(slot))
+  total.attack+=add.attack
+  total.four+=add.four
+ return total
+
+func improve(slot:String,roll:int=-1)->String:
+ var q:=enhancement_quote(slot)
+ if q.is_empty():return "请先穿戴这个部位的装备。"
+ if state.gold<int(q.fee):return "金币不足，需要 %d 金币。"%q.fee
+ var result_ok:bool=(randf() if roll<0 else clampf(float(roll)/100.0,0.0,.99))<float(q.chance)
  var next:=state.duplicate(true)
- next.gold=int(next.gold)-fee
- next.iron=int(next.iron)-1
- var success:=grade<6 or pity>=2 or draw<55+20*pity
- next.forge[slot]=grade+1 if success else grade
- next.pity[slot]=0 if success else pity+1
- if not commit(next):
-  return "保存失败，强化未扣除材料"
- return "强化成功：+%d"%(grade+1) if success else "本次未成功，原等级保留，保底进度增加"
+ next.gold=int(next.gold)-int(q.fee)
+ var grade:int=int(q.level)+1 if result_ok else int(q.failed)
+ next["enhancements"]=next.get("enhancements",{}).duplicate()
+ next.enhancements[slot]=grade
+ if not commit(next):return "保存失败，金币未扣除。"
+ if result_ok:return "强化成功：+%d。"%grade
+ return "强化失败，降至 +%d。装备完好。"%grade if grade<int(q.level) else "强化失败，保留 +%d。装备完好。"%grade
 
 static func encounter(route: String,index: int,_art: int,variant: int=3)->Array:
  return Catalog.encounter(ROUTES[route],index,variant)

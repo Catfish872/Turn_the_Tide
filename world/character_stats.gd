@@ -102,6 +102,10 @@ static func snapshot(profile, buffs:Array=[]) -> Dictionary:
   result.physical_attack+=4.5*float(profile.stat("atk"))
   result.magical_attack=result.physical_attack
   result._base_attack=result.physical_attack
+  var forge:Dictionary=profile.enhance_stats()
+  result.physical_attack+=float(forge.attack)
+  result.magical_attack+=float(forge.attack)
+  for attribute in ["strength","intelligence","vitality","spirit"]:result[attribute]+=float(forge.four)
   result._flat_guard=float(profile.stat("guard"))
   result.physical_defense=result._flat_guard
   var groups:={}
@@ -112,7 +116,7 @@ static func snapshot(profile, buffs:Array=[]) -> Dictionary:
     if result.has(stat):result[stat]+=float(affixes.stats[stat])
    merge_traits(result._traits,affixes.get("traits",{}))
    if not str(affixes.get("element","")).is_empty():result._element=affixes.element
-   if item.get("slot","") in profile.ARMOR_SLOTS and profile.item_category(key)==profile.CLASS_RULE.mastery:
+   if item.get("slot","") in profile.ARMOR_SLOTS and profile.item_category(key)==profile.class_rule().mastery:
     result._mastery+=1
     result.strength+=.6+float(item.get("level",1))*.018
     result.physical_defense+=.7+float(item.get("level",1))*.015

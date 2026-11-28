@@ -44,7 +44,7 @@ func run()->void:
     check(s.harbor.buy(key).begins_with("已"),"actual endgame earnings buy "+key)
    check(s.harbor.buy("moon_spear").begins_with("已"),"no luck required for epic")
    for i in range(6):
-    check(s.harbor.improve("weapon",99).begins_with("强化成功"),"earns guaranteed +"+str(i+1))
+    check(s.harbor.improve("weapon",0).begins_with("强化成功"),"endgame route earnings fund successful attempts to +"+str(i+1))
    check(play_route("ordeal",4),"practical "+choice+" build completes final fight")
   print("ECONOMY LIVE repeat_ticks=",time_total," both_paths_spending_baseline=",before_purchase.gold," gold_before_trial=",s.harbor.state.gold)
  for label in failures:printerr("FAIL: ",label)

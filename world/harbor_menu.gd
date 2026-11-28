@@ -14,8 +14,8 @@ const STOCK_NEXT:=FORGE_INVENTORY
 const TRADER_INVENTORY:=Rect2(91,480,331,40)
 const TRADER_SUPPLIES:=Rect2(91,430,331,40)
 const TRADER_IRON:=Rect2(91,530,331,38)
-const FORGE_WEAPON:=Rect2(91,435,331,38)
-const FORGE_COAT:=Rect2(91,481,331,38)
+const ForgePanel=preload("res://world/enhancement_panel.gd")
+const ENHANCEMENTS:=Rect2(91,475,331,43)
 const Salvage=preload("res://world/salvage_ui.gd")
 const SEARCH_BUTTON:=Salvage.SEARCH_BUTTON
 const BAG_BUTTON:=Rect2(747,28,111,42)
@@ -261,11 +261,9 @@ static func town(s)->void:
     HUD.write(s,Vector2(280,y+18),str(p.material_amount(material)),17,HUD.GOLD,142,HORIZONTAL_ALIGNMENT_RIGHT)
    if p.level()>=50:
     display(s,Vector2(91,428),"异界徽记 %d    深渊碎片 %d"%[p.state.crest,p.state.shard],17,HUD.GOLD)
-    action(s,FORGE_WEAPON,"强化武器 +%d"%p.state.forge.get("weapon",0),true,true)
-    action(s,FORGE_COAT,"强化上衣 +%d"%p.state.forge.get("coat",0))
    else:
     display(s,Vector2(91,431),"副本奖匣与装备分解产出材料。",17,HUD.BONE)
-    display(s,Vector2(91,459),"紫装起步，当前等级段九部位齐全。",17,HUD.BONE)
+   action(s,ENHANCEMENTS,"装备强化",true,true)
    var pages:Array=p.recipe_pages()
    s.harbor_recipe_page=clampi(s.harbor_recipe_page,0,pages.size()-1)
    var page:Dictionary=pages[s.harbor_recipe_page]
@@ -286,6 +284,7 @@ static func town(s)->void:
   Inventory.draw(s,s.HarborMenu)
  if not s.harbor_compare.is_empty():
   comparison(s)
+ if ForgePanel.show(s):ForgePanel.draw(s)
 static func list_heading(s,label:String)->void:
  HUD.write(s,Vector2(484,249),label,20,HUD.GOLD,662)
  s.draw_line(Vector2(483,259),Vector2(1147,259),LINE,1.0,true)
@@ -359,7 +358,7 @@ static func comparison(s)->void:
   comparison_page=0
   compare_rows.clear()
   var prev:=Stats.snapshot(s.harbor)
-  var next:=Progress.new("","")
+  var next:=Progress.new("","",s.harbor.class_id)
   next.state=s.harbor.state.duplicate(true)
   next.state.equipped[item.slot]=key
   var current_sheet:=Stats.snapshot(next)
@@ -417,10 +416,10 @@ static func comparison(s)->void:
 static func comparison_effects(s,key:String)->Array[String]:
  var item:Dictionary=Progress.ITEMS[key]
  var out:=Stats.item_affix_lines(key,item)
- if item.slot=="weapon" and not Progress.CLASS_RULE.weapons.has(Progress.item_category(key)):
+ if item.slot=="weapon" and not s.harbor.class_rule().weapons.has(Progress.item_category(key)):
   out.append("当前职业无法使用该类武器。")
- elif item.slot in Progress.ARMOR_SLOTS and Progress.item_category(key)==Progress.CLASS_RULE.mastery:
-  out.append("轻甲精通：当前职业穿戴时额外获得力量与物理防御。")
+ elif item.slot in Progress.ARMOR_SLOTS and Progress.item_category(key)==s.harbor.class_rule().mastery:
+  out.append("%s精通：当前职业穿戴时额外获得力量与物理防御。"%s.harbor.class_rule().mastery)
  var group:=str(item.get("set",""))
  if not group.is_empty():out.append_array(Progress.Armory.set_lines(group))
  var old_id:String=s.harbor.state.equipped.get(item.slot,"")
@@ -435,6 +434,9 @@ static func comparison_effects(s,key:String)->Array[String]:
  return wrapped
 
 static func touch_town(s,at: Vector2)->void:
+ if ForgePanel.show(s):
+  ForgePanel.touch(s,at)
+  return
  if not s.harbor_compare.is_empty():
   if (s.harbor_owned or s.harbor_tab==3) and not Inventory.PANEL.has_point(at):
    Inventory.close(s)
@@ -540,11 +542,9 @@ static func touch_town(s,at: Vector2)->void:
    if FORGE_INVENTORY.has_point(at):
     Inventory.open(s)
     return
-   if s.harbor.level()>=50:
-    if FORGE_WEAPON.has_point(at):
-     s.harbor_notice=s.harbor.improve("weapon")
-    elif FORGE_COAT.has_point(at):
-     s.harbor_notice=s.harbor.improve("coat")
+   if ENHANCEMENTS.has_point(at):
+    ForgePanel.open(s)
+    return
    var pages:int=s.harbor.recipe_page_count()
    if RECIPE_PREV.has_point(at):s.harbor_recipe_page=maxi(0,s.harbor_recipe_page-1)
    elif RECIPE_NEXT.has_point(at):s.harbor_recipe_page=mini(pages-1,s.harbor_recipe_page+1)

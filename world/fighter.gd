@@ -1,5 +1,6 @@
 extends RefCounted
 const Stats=preload("res://world/character_stats.gd")
+const Knight=preload("res://world/knight_combat.gd")
 const Motion=preload("res://world/solo_motion.gd")
 const RAPID_IMPACTS := [
  [10,3,43,322,65,-14,100,22,0],
@@ -17,9 +18,16 @@ const ARMOR_WINDOWS={
  "guard":Vector2i(29,49), "raider_counter":Vector2i(18,30), "guard_counter":Vector2i(19,37),
  "crusher_slam":Vector2i(29,51), "sentry_fire":Vector2i(35,40),
  # The wolf commits at takeoff; the gargoyle can be interrupted during ascent.
+ "abyss_cinder_claw":Vector2i(20,34), "abyss_shard_lunge":Vector2i(23,32),
  "wolf_lunge":Vector2i(15,29), "gargoyle_stoop":Vector2i(22,38),
 }
-const Action = {
+const BASE_ACTION = {
+ "abyss_maul":[45,8,84,208,76,0,65,24,0],
+ "abyss_maul_advance":[38,8,73,150,51,0,70,22,0],
+ "abyss_cinder_claw":[27,8,58,152,47,0,70,15,0],
+ "abyss_glass_cross":[36,9,70,322,37,-15,116,21,0],
+ "abyss_glass_cut":[30,9,64,188,60,0,96,23,0],
+ "abyss_shard_lunge":[25,9,51,146,36,-8,79,13,0],
  "rapid_thrust":[10,0,43,418,79,-28,115,38,-350],
  "cut1":[7,4,19,123,36,0,73,19,0], "cut2":[7,5,21,137,39,0,77,24,0],
  "cut3":[11,5,29,159,47,0,84,40,115], "lift":[9,5,27,133,38,0,84,24,395],
@@ -63,9 +71,26 @@ const Action = {
  "abyss_lance":[42,7,87,369,47,-15,139,33,0],
  "boss":[45,10,85,180,41,0,65,20,0], "sweep":[62,13,105,235,69,0,49,27,0],
 }
+static var Action:Dictionary=_actions()
+
+static func _actions()->Dictionary:
+ var result:=BASE_ACTION.duplicate()
+ result.merge(Knight.ACTIONS)
+ return result
+
+var knight_ready:=true
+var knight_charge:=0
+var knight_gather:=false
+var knight_counter:=0
+var knight_stop_phase:=0
+var knight_stop_ticks:=0
+var knight_was_running:=false
+var knight_pull:=0
+var knight_pull_target:=Vector2.ZERO
 var id: int
 var type: String
 var adventure_art:=0
+var abyss_species:=""
 var banner_issued:=false
 var forest_alpha:=false
 var p: Vector2
@@ -217,7 +242,7 @@ func shot_lanes() -> Array[float]:
 func super_armor() -> bool:
  if is_boss():
   return broken_ticks==0
- var span: Vector2i=ARMOR_WINDOWS.get(move,Vector2i.ZERO)
+ var span: Vector2i=Knight.ARMOR.get(move,ARMOR_WINDOWS.get(move,Vector2i.ZERO))
  return age>=span.x and age<span.y
 
 func is_broken() -> bool:
@@ -240,6 +265,7 @@ func update_hp_display() -> void:
 
 func start(name: String) -> void:
  move=name
+ knight_gather=false
  stat_age_fraction=0.0
  stat_action_advanced=true
  age=0
@@ -256,6 +282,7 @@ func rapid_pulse() -> int:
  return -1
 
 func attack_row() -> Array:
+ if move=="knight_ult" and age>=int(Knight.SECOND_IMPACT[0]):return Knight.SECOND_IMPACT
  if move=="sky_chase" and chase_link and age>=24:
   return [24,5,42,315,84,-100,156,24,0]
  if move=="rapid_thrust":
@@ -284,9 +311,11 @@ func intersects(target) -> bool:
  var dx: float=(target.p.x-p.x)*face
  var body_x := 0.0 if type!="hero" else (30.0 if target.type=="warden" else 20.0)
  var depth: float=absf(target.p.y-p.y)
- if move in ["warden_stomp","warden_bell"]:
+ if move in ["warden_stomp","warden_bell","abyss_maul"]:
   return Vector2(absf(dx)/float(a[3]),depth/float(a[4])).length_squared()<=1.0 and vertical_reach(target.z,a)
  var back: float=0.0 if type=="hero" else -15.0
+ if move in ["knight_sweep","knight_fold","knight_ult"]:
+  back=-float(a[3])*.20
  if move in ["bell_ult","bell_ring"]:
   back=-a[3]*.51
  return dx+body_x>=back and dx-body_x<=strike_reach() and depth<=a[4] and vertical_reach(target.z,a)

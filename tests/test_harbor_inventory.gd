@@ -30,6 +30,19 @@ func select(id:String,at_corner:=false)->void:
  tap(r.end-Vector2(2,2) if at_corner else r.get_center())
 
 func run()->void:
+ var item_lane:=Rect2(398,205,462,320)
+ var bag_cells:Array[Rect2]=[]
+ for i in I.PAGE_ITEMS:
+  var cell:=I.grid_rect(i)
+  check(item_lane.encloses(cell) and cell.size.x>=72 and not bag_cells.any(func(other):return other.intersects(cell)), "large backpack grid fits the item lane: %d"%i)
+  bag_cells.append(cell)
+ for side in range(2):
+  var lane:=Rect2(70+side*395,210,372,312)
+  var vault_cells:Array[Rect2]=[]
+  for i in I.VAULT_PAGE_SIZE:
+   var cell:=I.vault_cell(side,i)
+   check(lane.encloses(cell) and cell.size.x>=64 and not vault_cells.any(func(other):return other.intersects(cell)), "large vault grid fits side %d cell %d"%[side,i])
+   vault_cells.append(cell)
  stage=Level.instantiate()
  root.add_child(stage)
  stage.set_physics_process(false)

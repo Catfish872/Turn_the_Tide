@@ -106,10 +106,12 @@ func run()->void:
  LootFixture.recover_terminal(profile,"rift",1)
  check(profile.buy("rift_belt").begins_with("已") and profile.set_pieces()==3,"seven deterministic clears supply the full three-piece set")
  before=profile.state.gold
+ var costs:=0
  for i in range(6):
-  check(profile.improve("weapon",99).begins_with("强化成功"),"enhance +%d guaranteed"%(i+1))
- check(before-profile.state.gold==720,"fixed price path to +6")
- check(profile.improve("weapon",99).contains("保底") and profile.state.forge.weapon==6,"late enhancement failure retains equipment level")
+  costs+=int(profile.enhancement_quote("weapon").fee)
+  check(profile.improve("weapon",0).begins_with("强化成功"),"fixture attempt succeeds at +%d"%(i+1))
+ check(before-profile.state.gold==costs,"fees charged match the quotes through +6")
+ check(profile.improve("weapon",99).contains("保留") and profile.enhancement_level("weapon")==6,"failure at +6 preserves the grade")
  stage.queue_free()
  await process_frame
  print("ECONOMY ",checks," checks, ",failures," failures")

@@ -2,6 +2,8 @@ extends RefCounted
 const TideField=preload("res://world/tide_field.gd")
 const Fighter=preload("res://world/fighter.gd")
 const Diag=preload("res://scripts/update_diagnostics.gd")
+const FoeFrames=preload("res://world/foe_frames.gd")
+const KnightMotion=preload("res://world/knight_motion.gd")
 const Motion=preload("res://world/solo_motion.gd")
 const Armor=preload("res://world/armor_outline.gd")
 const HarborUI=preload("res://world/harbor_menu.gd")
@@ -62,6 +64,7 @@ static func loaded() -> void:
    sprites[key]=strip
 static func paint(s) -> void:
  loaded()
+ s.knight_camera_offset=Vector2.ZERO
  if s.phase=="harbor":
   if s.harbor_tab<0:
    HarborUI.street(s)
@@ -83,6 +86,7 @@ static func paint(s) -> void:
    s.draw_rect(Rect2(0,0,1280,720),Color(.015,.04,.075,.34*alpha))
    break
  var offset:=camera_offset(s)
+ s.knight_camera_offset=offset
  s.draw_set_transform(offset)
  room_door(s)
  if s.is_abyss_room():
@@ -168,7 +172,7 @@ static func paint(s) -> void:
   if not forest_hint.is_empty():
    HUD.write(s,Vector2(393,128),forest_hint,19,HUD.IVORY,453,HORIZONTAL_ALIGNMENT_CENTER,5)
   HarborUI.search_hud(s)
-  if s.journey_route.is_empty():HarborUI.action(s,HarborUI.RETURN_BUTTON,"返回城镇")
+  if s.journey_route.is_empty():HarborUI.action(s,HarborUI.RETURN_BUTTON,"结束试玩" if s.trial_session else "返回城镇")
   if not s.update_ui and not s.loot_overlay and s.stat_page<0 and not s.journey_route.is_empty():experience(s)
   if s.banner>0:
    cutin(s)
@@ -610,6 +614,7 @@ static func label(s,at: Vector2,t: String,size: int,col: Color=CREAM,width: floa
 static func land_fill(s,points: Array,color: String)->void:
  poly(s,points,Color(color))
 static func room_plate_path(s,room_number: int)->String:
+ if s.trial_session and room_number==1:return "res://assets/rooms/warehouse.webp"
  if s.is_abyss_room(room_number) and ResourceLoader.exists(RegionalAbyss.PLATE):return RegionalAbyss.PLATE
  var art_id: int=s.room_art(room_number)
  var path: String="res://assets/rooms/%s.webp"%ROOM_ART[clampi(art_id-1,0,ROOM_ART.size()-1)]
@@ -764,7 +769,9 @@ static func person(s,f)->void:
   light=Color(.55,.83,1.0,clampf(float(f.total()-f.age)*.06,.0,.56))
  elif hero and f.move=="dodge" and f.invulnerable():
   light=Color(.61,.88,1.12,.80)
- if not hero and f.adventure_art>=8 and draw_adventure_foe(s,f,light):
+ if hero and s.using_knight() and KnightMotion.draw(s,f,light):
+  pass
+ elif not hero and f.adventure_art>=8 and draw_adventure_foe(s,f,light):
   pass
  elif hero and draw_solo_sprite(s,f,anim,light):
   pass
@@ -893,6 +900,9 @@ static func draw_frost_dragon(s,f,light:Color)->bool:
 
 static var adventure_figures: Dictionary={}
 static func draw_adventure_foe(s,f,light: Color)->bool:
+ if not f.abyss_species.is_empty():
+  var stature:float={"brass":231.0,"cinder":146.0,"mirror":215.0,"shard":98.0}[f.abyss_species]
+  return FoeFrames.paint(s,f,f.abyss_species,stature,light,camera_offset(s))
  if f.adventure_art==8 and (f.type=="raider" or f.forest_alpha) and draw_thornhound(s,f,light):
   return true
  var code: int=f.adventure_art
@@ -911,10 +921,14 @@ static func draw_adventure_foe(s,f,light: Color)->bool:
  if not adventure_figures.has(variant):
   var alternate:="res://assets/crew/region_%d_alt.webp"%code
   adventure_figures[variant]=load(alternate) if ResourceLoader.exists(alternate) else adventure_figures[code]
+ var height: float=(168.0 if variant>=100 else 105.0) if code==8 else (232.0 if f.type=="warden" else (168.0 if f.type=="crusher" else 148.0))
+ if code==13 and variant>=100:height=105.0
+ var clip_key:=str(code)+("_alt" if variant>=100 else "")
+ if FoeFrames.paint(s,f,clip_key,height,light,camera_offset(s)):
+  return true
  var art: Texture2D=adventure_figures[variant]
  if art==null:
   return false
- var height: float=(168.0 if variant>=100 else 105.0) if code==8 else (232.0 if f.type=="warden" else (168.0 if f.type=="crusher" else 148.0))
  var width: float=height*art.get_width()/float(art.get_height())
  var p: Vector2=f.visual_p(s.render_fraction)+camera_offset(s)-Vector2(0,f.visual_z(s.render_fraction))
  var lean:=0.0
@@ -997,6 +1011,7 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  return true
 
 static func draw_ground_player(s,f,light: Color) -> bool:
+ if s.using_knight():return KnightMotion.draw(s,f,light)
  var weight:float=f.visual_walk(s.render_fraction)
  var travel:float=f.visual_run_distance(s.render_fraction)
  var scale:float=1.09+(f.visual_p(s.render_fraction).y-510.0)*.00062
@@ -1325,7 +1340,7 @@ static func telegraph(s,f)->void:
   return
  if f.move in ["wolf_lunge","alpha_bite"]:
   width+=79.0 if f.move=="wolf_lunge" else 144.0
- if f.move in ["warden_stomp","warden_bell"]:
+ if f.move in ["warden_stomp","warden_bell","abyss_maul"]:
   var amount:=clampf(float(f.age)/38.0,0.0,1.0)
   oval(s,f.p,float(a[3]),float(a[4]),Color("#db644c",.16+.15*amount))
   var loop:=PackedVector2Array()
@@ -1337,6 +1352,10 @@ static func telegraph(s,f)->void:
   return
  if f.move=="warden_charge":
   width=319.0
+ elif f.move=="abyss_maul_advance":
+  width+=162.0
+ elif f.move=="abyss_shard_lunge":
+  width+=54.0
  var box_pos:=Vector2(f.p.x-15 if f.face>0 else f.p.x-width+15,f.p.y-a[4])
  var r:=Rect2(box_pos,Vector2(width,a[4]*2))
  var pulse: float=f.age/float(a[0])
@@ -1352,6 +1371,9 @@ static func telegraph(s,f)->void:
  if f.move=="sweep":
   label(s,Vector2(f.p.x-89,f.p.y-246),"跳过横扫",21,GOLD,178,HORIZONTAL_ALIGNMENT_CENTER)
 static func strike(s,f)->void:
+ if f.type=="hero" and s.using_knight():
+  KnightMotion.strike(s,f)
+  return
  if f.move=="abyss_lance":
   return
  if f.move in ["wolf_lunge","alpha_bite","alpha_howl"]:
@@ -1412,6 +1434,12 @@ static func boss_break_fx(s,feet: Vector2,z: float,t: float)->void:
 static func particles(s)->void:
  for item in s.fx:
   var p: Vector2=item.p
+  if item.kind=="knight_parry":
+   KnightMotion.parry_fx(s,item)
+   continue
+  if item.kind=="knight_pull":
+   KnightMotion.pull_fx(s,item)
+   continue
   if item.kind=="armor":
    rings(s,p,52,Color("#ffbe69"),float(item.life)/12.0*.67)
    continue
@@ -1500,14 +1528,16 @@ static func hud(s)->void:
  var foe: Fighter=s.hud_enemy()
  if foe!=null:
   var mug: Texture2D=portrait(foe.type)
-  if foe.adventure_art==8 and (foe.forest_alpha or foe.type=="raider"):
+  if not foe.abyss_species.is_empty():
+   mug=FoeFrames.atlas(foe.abyss_species,4)
+  elif foe.adventure_art==8 and (foe.forest_alpha or foe.type=="raider"):
    if not adventure_figures.has(8):
     adventure_figures[8]=load("res://assets/crew/region_8.webp")
    mug=adventure_figures[8]
   elif foe.adventure_art>=8 and adventure_figures.get(foe.adventure_art)!=null:
    mug=adventure_figures[foe.adventure_art]
   HUD.health_target(s,foe,mug)
- HUD.write(s,Vector2(881,47),s.ROOM_NAMES[s.room-1] if s.journey_route.is_empty() else s.adventure_title(),23,HUD.IVORY,269,HORIZONTAL_ALIGNMENT_RIGHT)
+ HUD.write(s,Vector2(881,47),"全技能试玩" if s.trial_session else (s.ROOM_NAMES[s.room-1] if s.journey_route.is_empty() else s.adventure_title()),23,HUD.IVORY,269,HORIZONTAL_ALIGNMENT_RIGHT)
  HUD.write(s,Vector2(1154,47),"%02d/%02d"%[s.room,s.route_length()],15,HUD.GOLD,50,HORIZONTAL_ALIGNMENT_CENTER)
  if s.combo>1:
   HUD.write(s,Vector2(933,128),"%02d"%s.combo,40,HUD.GOLD,264,HORIZONTAL_ALIGNMENT_RIGHT,6)
@@ -1516,7 +1546,8 @@ static func hud(s)->void:
  HUD.dial(s,stick,s.stick_now*37.0,s.stick_id!=-999)
  s.Supply.hud(s)
  s.ForgedUI.button(s,s.FontR,s.StatsPanel.OPEN,"属性",true,s.stat_page>=0,false,false,16)
- HUD.echo(s)
+ if s.using_knight():KnightMotion.passive_hud(s)
+ else:HUD.echo(s)
  var ticks_left: Dictionary={"lift":s.hero.skill_cd,"skill":s.hero.second_cd,"dodge":s.hero.dodge_cd,"launch":s.hero.lift_cd,"rush":s.hero.rush_cd,"eddy":s.hero.eddy_cd,"chase":s.hero.chase_cd,"break":s.hero.break_cd,"ult":s.hero.ult_cd}
  var full_cd: Dictionary={"lift":s.RAPID_CD,"skill":s.SECOND_CD,"dodge":s.DODGE_CD,"launch":s.LIFT_CD,"rush":s.RUSH_CD,"eddy":s.EDDY_CD,"chase":s.CHASE_CD,"break":s.BREAK_CD,"ult":s.ULT_CD}
  for key in s.Pad:
@@ -1526,6 +1557,10 @@ static func hud(s)->void:
   var tex: Texture2D=Motion.clip_frame("skills",SKILL_ICONS[art_key]) if SKILL_ICONS.has(art_key) else NEW_SKILL_ICONS.get(art_key)
   var ticks: float=float(ticks_left.get(key,0))
   var ratio: float=ticks/float(full_cd.get(key,1))
+  if s.using_knight():
+   tex=KnightMotion.icon(key)
+   if s.Knight.SLOTS.has(key):ratio=ticks/float(s.Knight.SLOTS[key][2])
+   elif key=="dodge":ratio=ticks/float(s.Knight.GUARD_CD)
   HUD.skill(s,key,tex,ticks*100.0/(60.0*float(s.COMBAT_SPEED_PERCENT)),clampf(ratio,0.0,1.0))
 
 static func icon(s,key: String,p: Vector2,c: Color)->void:
@@ -1544,7 +1579,8 @@ static func icon(s,key: String,p: Vector2,c: Color)->void:
 
 static func cutin(s)->void:
  if s.banner_kind=="ult":
-  Awakening.paint(s)
+  if s.using_knight():KnightMotion.cutin(s)
+  else:Awakening.paint(s)
   return
  var c: Color=Color("#b6ede3")
  var mix: float=minf(s.banner/9.0,clampf((59.0-s.banner)/7.0,0.0,1.0))

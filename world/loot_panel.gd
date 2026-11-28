@@ -7,27 +7,27 @@ const GearArt=preload("res://world/gear_art.gd")
 const InventorySkin=preload("res://world/inventory_skin.gd")
 const HUD=preload("res://world/battle_hud.gd")
 # All three trays share the same gutters, header baseline, insets, and footer.
-const PANEL:=Rect2(56,42,1168,636)
+const PANEL:=Rect2(56,32,1168,678)
 const COLUMN_GAP:=16
 const TRAY_PAD:=16
-const TRAY_TOP:=132
-const TRAY_HEIGHT:=520
-const FOOTER_Y:=592
+const TRAY_TOP:=118
+const TRAY_HEIGHT:=573
+const FOOTER_Y:=631
 const BUTTON_HEIGHT:=44
-const TITLE_Y:=164
-const TRAY_RULE_Y:=177
-const GRID_Y:=192
-const STRIDE:=48
-const SOURCE_TRAY:=Rect2(80,TRAY_TOP,320,TRAY_HEIGHT)
-const BAG_TRAY:=Rect2(SOURCE_TRAY.end.x+COLUMN_GAP,TRAY_TOP,368,TRAY_HEIGHT)
-const DETAIL_TRAY:=Rect2(BAG_TRAY.end.x+COLUMN_GAP,TRAY_TOP,400,TRAY_HEIGHT)
+const TITLE_Y:=147
+const TRAY_RULE_Y:=154
+const GRID_Y:=167
+const STRIDE:=56
+const SOURCE_TRAY:=Rect2(80,TRAY_TOP,Grid.SOURCE_SIZE.x*STRIDE+2*TRAY_PAD,TRAY_HEIGHT)
+const BAG_TRAY:=Rect2(SOURCE_TRAY.end.x+COLUMN_GAP,TRAY_TOP,Grid.BAG_SIZE.x*STRIDE+2*TRAY_PAD,TRAY_HEIGHT)
+const DETAIL_TRAY:=Rect2(BAG_TRAY.end.x+COLUMN_GAP,TRAY_TOP,1200-BAG_TRAY.end.x-COLUMN_GAP,TRAY_HEIGHT)
 const CLOSE:=Rect2(1112,62,88,BUTTON_HEIGHT)
 const AUTO:=Rect2(944,62,152,BUTTON_HEIGHT)
 const TAKE_ALL:=Rect2(SOURCE_TRAY.position.x+TRAY_PAD,FOOTER_Y,144,BUTTON_HEIGHT)
 const SORT:=Rect2(BAG_TRAY.position.x+TRAY_PAD,FOOTER_Y,144,BUTTON_HEIGHT)
-const PICK:=Rect2(DETAIL_TRAY.position.x+TRAY_PAD,FOOTER_Y,152,BUTTON_HEIGHT)
-const MOVE:=Rect2(PICK.end.x+COLUMN_GAP,FOOTER_Y,200,BUTTON_HEIGHT)
-const MOVE_BAG:=Rect2(PICK.position.x,FOOTER_Y,152,BUTTON_HEIGHT)
+const PICK:=Rect2(DETAIL_TRAY.position.x+TRAY_PAD,FOOTER_Y,112,BUTTON_HEIGHT)
+const MOVE:=Rect2(PICK.end.x+COLUMN_GAP,FOOTER_Y,136,BUTTON_HEIGHT)
+const MOVE_BAG:=Rect2(PICK.position.x,FOOTER_Y,112,BUTTON_HEIGHT)
 const ROTATE:=PICK
 const CANCEL_MOVE:=MOVE
 const SOURCE_ORIGIN:=Vector2(SOURCE_TRAY.position.x+TRAY_PAD,GRID_Y)
@@ -405,31 +405,31 @@ static func detail(s,ui:Script,st:Dictionary)->void:
     entry=row
     break
  if entry.is_empty():
-  HUD.write(s,Vector2(DETAILS_X,224),"点选物资查看详情",15,HUD.BONE)
+  HUD.write(s,Vector2(DETAILS_X,202),"点选物资查看详情",15,HUD.BONE)
   return
  var rarity:=tier_of(entry)
  var tint:Color=HUES[rarity]
- InventorySkin.socket(s,Rect2(DETAILS_X,GRID_Y,64,64),tint)
- icon(s,ui,Rect2(DETAILS_X+6,GRID_Y+6,52,52),entry)
- HUD.write(s,Vector2(DETAILS_X+80,218),label_for(entry),21,tint,288)
- HUD.write(s,Vector2(DETAILS_X+80,242),RARITIES[rarity],15,tint)
+ HUD.write(s,Vector2(DETAILS_X,192),label_for(entry),21,tint,DETAILS_RIGHT-DETAILS_X)
+ InventorySkin.socket(s,Rect2(DETAILS_X,208,64,64),tint)
+ icon(s,ui,Rect2(DETAILS_X+6,214,52,52),entry)
+ HUD.write(s,Vector2(DETAILS_X+80,246),RARITIES[rarity],15,tint)
  var span:=Grid.size_of(entry)
- HUD.write(s,Vector2(DETAILS_X,287),"%d × %d 格"%[span.x,span.y],16,HUD.BONE)
+ HUD.write(s,Vector2(DETAILS_X,301),"%d × %d 格"%[span.x,span.y],16,HUD.BONE)
  var kind:=str(entry.get("kind","cargo"))
  if kind=="coin":
-  HUD.write(s,Vector2(DETAILS_X,315),"金币 +%d"%int(entry.get("amount",0)),16,HUD.GOLD)
+  HUD.write(s,Vector2(DETAILS_X,329),"金币 +%d"%int(entry.get("amount",0)),16,HUD.GOLD)
  elif kind=="fragment":
-  HUD.write(s,Vector2(DETAILS_X,315),"通关后记入手记",16,HUD.BONE)
+  HUD.write(s,Vector2(DETAILS_X,329),"通关后记入手记",16,HUD.BONE)
  elif kind in ["material","shard","crest","ticket"]:
-  HUD.write(s,Vector2(DETAILS_X,315),"数量 ×%d"%int(entry.get("amount",1)),16,HUD.GOLD)
+  HUD.write(s,Vector2(DETAILS_X,329),"数量 ×%d"%int(entry.get("amount",1)),16,HUD.GOLD)
  else:
-  HUD.write(s,Vector2(DETAILS_X,315),"价值 %d 金币"%int(entry.get("value",0)),16,HUD.GOLD)
+  HUD.write(s,Vector2(DETAILS_X,329),"价值 %d 金币"%int(entry.get("value",0)),16,HUD.GOLD)
  var desc:=str(entry.get("description",""))
  if desc!=last_description:
   last_description=desc
   last_description_lines=description_lines(s.FontR,desc,DETAILS_RIGHT-DETAILS_X)
  for i in mini(4,last_description_lines.size()):
-  HUD.write(s,Vector2(DETAILS_X,349+i*22),last_description_lines[i],15,HUD.BONE,DETAILS_RIGHT-DETAILS_X)
+  HUD.write(s,Vector2(DETAILS_X,361+i*22),last_description_lines[i],15,HUD.BONE,DETAILS_RIGHT-DETAILS_X)
  if scope in ["source","bag"]:
   if st.placement.is_empty():
    if scope=="source":
@@ -440,7 +440,7 @@ static func detail(s,ui:Script,st:Dictionary)->void:
    HUD.write(s,Vector2(DETAILS_X,562),"点选目标格放置",15,CYAN)
    ui.action(s,ROTATE,"旋转")
    ui.action(s,CANCEL_MOVE,"取消移动")
- elif scope=="history":HUD.write(s,Vector2(DETAILS_X,421),"金币已入账" if kind=="coin" else ("已收下" if kind=="fragment" else "已收入背包"),15,CYAN)
+ elif scope=="history":HUD.write(s,Vector2(DETAILS_X,451),"金币已入账" if kind=="coin" else ("已收下" if kind=="fragment" else "已收入背包"),15,CYAN)
 
 static func paint(s,ui:Script)->void:
  var st:=state(s)
@@ -449,7 +449,7 @@ static func paint(s,ui:Script)->void:
  if s.loot_shows_source:title="深渊奖匣" if s.abyss_cache() else ("首领奖匣" if s.boss_cache() else "搜刮物资")
  HUD.write(s,Vector2(80,95),title,30,HUD.GOLD)
  ui.action(s,CLOSE,"关闭")
- InventorySkin.header_rule(s,Vector2(80,116),Vector2(1200,116))
+ InventorySkin.header_rule(s,Vector2(80,109),Vector2(1200,109))
  InventorySkin.tray(s,SOURCE_TRAY)
  InventorySkin.tray(s,BAG_TRAY)
  InventorySkin.tray(s,DETAIL_TRAY)
@@ -461,7 +461,7 @@ static func paint(s,ui:Script)->void:
   var unopened:=0
   for item in s.loot_source:
    if not item.get("discovered",false):unopened+=1
-  if unopened>0:HUD.write(s,Vector2(200,TITLE_Y),"待搜索 %d 件"%unopened,15,HUD.BONE,184,HORIZONTAL_ALIGNMENT_RIGHT)
+  if unopened>0:HUD.write(s,Vector2(200,TITLE_Y),"待搜索 %d 件"%unopened,15,HUD.BONE,SOURCE_TRAY.end.x-TRAY_PAD-200,HORIZONTAL_ALIGNMENT_RIGHT)
   HUD.write(s,Vector2(SOURCE_ORIGIN.x,TITLE_Y),"容器",20,HUD.GOLD)
   grid(s,SOURCE_ORIGIN,Grid.SOURCE_SIZE)
   var progress:=0.0
@@ -473,9 +473,10 @@ static func paint(s,ui:Script)->void:
    cell_item(s,ui,rect_at(SOURCE_ORIGIN,row.rect),row,selected,unrevealed,progress if active else -1.0)
   ui.action(s,TAKE_ALL,"收下全部",not eligible_ids(s.loot_source).is_empty(),true)
   if progress>0.0:
-   s.draw_line(Vector2(SOURCE_ORIGIN.x,448),Vector2(SOURCE_ORIGIN.x+288*progress,448),Color("#e6c281"),2.0,true)
+   var edge:=SOURCE_ORIGIN.y+Grid.SOURCE_SIZE.y*STRIDE+7
+   s.draw_line(Vector2(SOURCE_ORIGIN.x,edge),Vector2(SOURCE_ORIGIN.x+Grid.SOURCE_SIZE.x*STRIDE*progress,edge),Color("#e6c281"),2.0,true)
   var chest_key:=VoidArt.stage_container_key(s,s.journey_search_index)
-  var art:=Rect2(SOURCE_TRAY.get_center().x-64,440,128,128)
+  var art:=Rect2(SOURCE_TRAY.get_center().x-64,466,128,128)
   s.draw_arc(art.get_center()+Vector2(0,18),47,0,TAU,48,Color("#79584384"),1.0,true)
   VoidArt.draw_chest(s,chest_key,art,false)
  else:
@@ -489,7 +490,7 @@ static func paint(s,ui:Script)->void:
   total+=Grid.area(row)
   value+=int(row.get("value",0))
  HUD.write(s,Vector2(BAG_ORIGIN.x,TITLE_Y),"背包",20,HUD.GOLD)
- HUD.write(s,Vector2(BAG_ORIGIN.x+74,TITLE_Y),"%d / %d 格 · %d 金币"%[total,Grid.BAG_SIZE.x*Grid.BAG_SIZE.y,value],16,HUD.BONE,262,HORIZONTAL_ALIGNMENT_RIGHT)
+ HUD.write(s,Vector2(BAG_ORIGIN.x+74,TITLE_Y),"%d / %d 格 · %d 金币"%[total,Grid.BAG_SIZE.x*Grid.BAG_SIZE.y,value],16,HUD.BONE,BAG_TRAY.end.x-TRAY_PAD-BAG_ORIGIN.x-74,HORIZONTAL_ALIGNMENT_RIGHT)
  grid(s,BAG_ORIGIN,Grid.BAG_SIZE)
  for row in s.loot_bag:
   var uid:=identity(row)
@@ -519,4 +520,4 @@ static func paint(s,ui:Script)->void:
   var alpha:=1.0-clampf((float(f.elapsed)-FLIGHT_SECONDS)/FLIGHT_FADE,0.0,1.0)
   icon(s,ui,Rect2(top_left,Vector2.ONE*side),f.entry,Color(1,1,1,alpha))
  if not s.loot_message.is_empty():
-  HUD.write(s,Vector2(DETAILS_X,567),s.loot_message,15,HUD.GOLD,368)
+  HUD.write(s,Vector2(DETAILS_X,567),s.loot_message,15,HUD.GOLD,DETAILS_RIGHT-DETAILS_X)

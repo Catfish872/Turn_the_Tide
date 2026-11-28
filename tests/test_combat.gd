@@ -212,7 +212,10 @@ func run()->void:
  s.phase="title"
  finger(0,Vector2(630,512),true)
  finger(0,Vector2(630,512),false)
- check(s.phase=="harbor","title opens the harbor by touch")
+ check(s.phase=="select_character","title opens character selection by touch")
+ finger(0,s.CharacterSelect.PRIMARY.get_center(),true)
+ finger(0,s.CharacterSelect.PRIMARY.get_center(),false)
+ check(s.phase=="harbor","character entry opens harbor by touch")
  s.start_run()
  finger(4,Vector2(130,582),true)
  var d:=InputEventScreenDrag.new()

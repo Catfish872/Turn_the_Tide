@@ -67,7 +67,7 @@ func run()->void:
  var normal:Dictionary=LootFixture.recover_terminal(s.harbor,NormalMap,5)
  check(normal.abyss_ticket==1 and normal.abyss_reward.is_empty() and s.harbor.abyss_tickets(0)==1,"ordinary first clear earns a regional ticket without any special rewards")
  var owned_seed:=0
- while P.abyss_loot_roll(NormalMap,owned_seed)>=int(P.Catalog.REGIONAL_ODDS[0]):owned_seed+=1
+ while P.abyss_loot_roll(NormalMap,owned_seed)>=int(P.Catalog.REGIONAL_ODDS[0]) or Regional.group_for(owned_seed)!=0:owned_seed+=1
  var seed_items:Array=s.harbor.abyss_chest_loot(NormalMap,owned_seed,0,[])
  var expected_key:String=seed_items.filter(func(entry):return entry.kind=="gear")[0].key
  var before:Dictionary=s.harbor.state.duplicate(true)
@@ -185,10 +185,41 @@ func run()->void:
    check(s.hero.hp<hp and s.area_hit_life==Regional.HIT_TICKS,"floor mark damages the grounded hero on the displayed impact frame")
    hp=s.hero.hp
    s.hero.inv=0
-   s.area_target=s.hero.p+Vector2(Regional.RADIUS+5,0)
+   s.area_target=s.hero.p+Vector2(float(Regional.GROUPS[Regional.group_for(s.journey_seed)].rx)+5,0)
    s.area_warning=1
    Regional.tick_room(s)
    check(s.hero.hp==hp,"one step outside the displayed radius avoids impact")
+ var hist:=[0,0,0]
+ var group_seeds:=[-1,-1,-1]
+ for seed in 300:
+  var group:int=Regional.group_for(seed)
+  hist[group]+=1
+  group_seeds[group]=seed
+ check(hist.all(func(n):return n>=70 and n<=130),"independent RNG produces all three variants without a strong distribution bias")
+ check(Regional.group_for(94)==Regional.group_for(94),"room composition is reproducible for a run seed")
+ for group in [1,2]:
+  s.journey_route="warehouse"
+  s.journey_seed=group_seeds[group]
+  s.journey_abyss_nonce=1
+  s.journey_abyss_room=2
+  s.journey_rooms=[1,13,2]
+  s.room=2
+  s.spawn_wave()
+  var expected:Dictionary=Regional.GROUPS[group]
+  check(s.mobs.size()==2 and s.mobs[0].abyss_species==expected.boss and s.mobs[1].abyss_species==expected.escort,"seeded room instantiates both unique species "+str(group))
+  check(s.foe_name(s.mobs[0])==expected.name and s.foe_name(s.mobs[1])==expected.aid,"new roster presents its own names "+str(group))
+  for enemy in s.mobs:
+   enemy.wait=0
+   enemy.ground=10
+   s.hero.p=enemy.p-Vector2(125,0)
+   s.drive_enemy(enemy)
+   check(enemy.move!="" and enemy.move==Regional.intent(enemy.abyss_species,Vector2(-125,0),0),"species chooses its own attack "+enemy.abyss_species)
+  for m in s.mobs:m.hp=0
+  s.phase="fight"
+  s.transition=0
+  s.exit_open=false
+  for tick in 40:s.step(Vector2.ZERO)
+  check(s.abyss_cache(),"both new species are required before the existing reward chest unlocks "+str(group))
  print("REGIONAL ABYSS LIVE seed=",owned_seed," cleared=",saw_terminal," checks=",count," failures=",failures.size())
  for label in failures:printerr("FAIL: ",label)
  DirAccess.remove_absolute(path)

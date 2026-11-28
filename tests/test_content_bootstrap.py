@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix="content-bootstrap-test-") as directory:
     for name in ("content_bootstrap.gd", "content_save_guard.gd"):
         shutil.copyfile(ROOT / "scripts" / name, project / "scripts" / name)
     (project / "world").mkdir()
-    for name in ("harbor_progress.gd", "adventure_catalog.gd", "commission_book.gd", "collectible_catalog.gd", "gear_catalog.gd", "character_stats.gd", "routes_journal.gd", "supply_catalog.gd", "forge_materials.gd"):
+    for name in ("harbor_progress.gd", "adventure_catalog.gd", "commission_book.gd", "collectible_catalog.gd", "gear_catalog.gd", "character_stats.gd", "routes_journal.gd", "supply_catalog.gd", "forge_materials.gd", "enhancement.gd"):
         shutil.copyfile(ROOT / "world" / name, project / "world" / name)
     (project / "scripts/content_store.gd").write_text('''extends RefCounted
 const ROOT = "user://content"

@@ -23,6 +23,7 @@ func run_checks()->void:
  s=Stage.instantiate()
  root.add_child(s)
  s.harbor=Progress.new("")
+ s.spear_profile=s.harbor
  s.enter_harbor()
  check(s.phase=="harbor" and s.harbor_tab==-1,"stage opens real town street")
  for station in Menu.SERVICES.size():
@@ -50,10 +51,10 @@ func run_checks()->void:
  s.exit_fade=12
  var snapshot:String=JSON.stringify(s.harbor.state)
  tap(Menu.STREET_EXIT.get_center())
- check(s.phase=="title" and s.exit_fade==0 and s.stick_id==-999 and s.stick_now==Vector2.ZERO,"street exit cancels old transition and held joystick")
+ check(s.phase=="select_character" and s.exit_fade==0 and s.stick_id==-999 and s.stick_now==Vector2.ZERO,"street exit cancels old transition and held joystick")
  check(JSON.stringify(s.harbor.state)==snapshot,"exit does not modify save")
- tap(Vector2(640,520))
- check(s.phase=="harbor" and s.harbor_tab<0,"title returns cleanly to town")
+ tap(s.CharacterSelect.PRIMARY.get_center())
+ check(s.phase=="harbor" and s.harbor_tab<0,"selected character returns cleanly to town")
  s.start_run()
  tap(Menu.RETURN_BUTTON.get_center())
  check(s.phase=="harbor" and s.harbor_tab<0,"deliberate developer sandbox still has a touch exit")

@@ -77,7 +77,9 @@ func run()->void:
  s.set_process_input(false)
  s.set_physics_process(false)
  s.harbor=P.new(save_path)
+ s.spear_profile=s.harbor
  tap(Vector2(640,515))
+ tap(s.CharacterSelect.PRIMARY.get_center())
  check(s.phase=="harbor" and s.harbor.level()==1,"title reaches town without combat")
  check(s.harbor.available_stock().has("dock_spear") and s.harbor.available_stock().has("watch_coat"),"white and blue stock independent of clears")
  check(not s.harbor.eligible("watergate") and not s.harbor.eligible("abyss"),"content is gated by milestones, not a circular gear drop")
@@ -128,8 +130,9 @@ func run()->void:
   s.confirm()
   check(settlement.state.gold==settled_gold and s.harbor.state.gold==settled_gold,"reopening and leaving the settlement does not double-credit")
   s.harbor.equip("moon_spear")
-  var attack: int=s.harbor.stat("atk")
-  check(s.harbor.improve("weapon",98).begins_with("强化成功") and s.harbor.stat("atk")==attack+2,"enhancement changes actual attack")
+  var stats=preload("res://world/character_stats.gd")
+  var attack:float=stats.snapshot(s.harbor).physical_attack
+  check(s.harbor.improve("weapon",98).begins_with("强化成功") and float(stats.snapshot(s.harbor).physical_attack)>attack,"enhancement changes actual attack")
   for r in ["wolf_den","furnace","avalanche","supply","tomb"]:
    check(play_route(r,9),"complete optional route "+r)
   var old_profile: Dictionary=s.harbor.state.duplicate(true)
@@ -147,14 +150,14 @@ func run()->void:
   for key in ["rift_cuirass","rift_ring","rift_belt"]:
    check(s.harbor.buy(key).begins_with("已"),"targeted set exchange "+key)
   s.harbor.equip("moon_spear")
-  while int(s.harbor.state.forge.get("weapon",0))<6:
-   var raised: String=s.harbor.improve("weapon",99)
-   check(raised.begins_with("强化成功"),"weapon through +6 is guaranteed")
+  while s.harbor.enhancement_level("weapon")<6:
+   var raised: String=s.harbor.improve("weapon",0)
+   check(raised.begins_with("强化成功"),"weapon reaches +6 on successful draws")
    if not raised.begins_with("强化成功"):break
-  check(s.harbor.stat("atk")>=shop_power+24 and s.harbor.set_pieces()==3,"late strength visibly exceeds shop gear")
-  check(s.harbor.improve("weapon",99).contains("原等级保留") and s.harbor.state.forge.weapon==6,"failed enhancement keeps prior level")
-  s.harbor.improve("weapon",99)
-  check(s.harbor.improve("weapon",99).begins_with("强化成功") and s.harbor.state.forge.weapon==7,"two failed attempts guarantee next enhancement")
+  check(s.harbor.stat("atk")>=shop_power+12 and s.harbor.set_pieces()==3,"late strength visibly exceeds shop gear")
+  check(s.harbor.improve("weapon",99).contains("保留") and s.harbor.enhancement_level("weapon")==6,"failed low enhancement keeps prior level")
+  check(s.harbor.improve("weapon",0).begins_with("强化成功") and s.harbor.enhancement_level("weapon")==7,"successful attempt advances to +7")
+  check(s.harbor.improve("weapon",99).contains("降至") and s.harbor.enhancement_level("weapon")==6,"failure attempting +8 lowers one grade")
   check(play_route("ordeal",4),"live final trial clear with formed gear")
   check(not low_cleared or low_ticks>int(float(s.tick)*1.20),"same driver needs longer or loses with starter gear at endgame")
   print("POWER_GATE starter_success=",low_cleared," starter_ticks=",low_ticks," formed_ticks=",s.tick)

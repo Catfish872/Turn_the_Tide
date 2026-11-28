@@ -7,6 +7,7 @@ const Loot=preload("res://world/loot_panel.gd")
 const Menu=preload("res://world/harbor_menu.gd")
 
 class CanvasProbe:
+ func using_knight()->bool:return false
  var render_fraction:=1.0
  var tick:=21
  var rumble:=0.0
@@ -112,6 +113,18 @@ func run()->void:
  Painter.crew.erase("warden")
  walker.walking=false
  actor(canvas,walker,true,"fallback sprite")
+ for source in [["brass","warden","abyss_maul"],["cinder","crusher","abyss_cinder_claw"],["mirror","warden","abyss_glass_cross"],["shard","raider","abyss_shard_lunge"]]:
+  var staged:=Fighter.new(55,source[1],Vector2(683,530),1700)
+  staged.adventure_art=13
+  staged.abyss_species=source[0]
+  staged.start(source[2])
+  staged.age=int(Fighter.Action[staged.move][0]*.8)
+  actor(canvas,staged,staged.super_armor(),"unique body before "+staged.move)
+  var wind:=canvas.textures.back() as AtlasTexture
+  staged.age=Fighter.Action[staged.move][0]
+  actor(canvas,staged,staged.super_armor(),"unique body on impact "+staged.move)
+  var impact:=canvas.textures.back() as AtlasTexture
+  check(wind!=null and impact!=null and wind.region!=impact.region and wind.atlas==impact.atlas,"wind-up and hit use different painted cels "+staged.abyss_species)
  var hero:=Fighter.new(41,"hero",Vector2(330,510),100)
  hero.start("pikeheavy")
  hero.age=19

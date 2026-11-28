@@ -47,6 +47,14 @@ func run()->void:
   assert(trays[i].position.y==SearchUI.TRAY_TOP and trays[i].end.y==SearchUI.TRAY_TOP+SearchUI.TRAY_HEIGHT)
   assert(SearchUI.PANEL.encloses(trays[i]))
   if i>0:assert(trays[i].position.x-trays[i-1].end.x==SearchUI.COLUMN_GAP)
+ assert(SearchUI.STRIDE>=56)
+ assert(Grid.SOURCE_SIZE==Vector2i(6,5) and Grid.BAG_SIZE==Vector2i(7,8))
+ for entry in [[SearchUI.SOURCE_TRAY,SearchUI.SOURCE_ORIGIN,Grid.SOURCE_SIZE],[SearchUI.BAG_TRAY,SearchUI.BAG_ORIGIN,Grid.BAG_SIZE]]:
+  var tray:Rect2=entry[0]
+  var origin:Vector2=entry[1]
+  var size:Vector2i=entry[2]
+  var last:=SearchUI.rect_at(origin,Rect2i(size-Vector2i.ONE,Vector2i.ONE))
+  assert(tray.grow(-SearchUI.TRAY_PAD).encloses(last) and last.end.y<SearchUI.FOOTER_Y)
  assert(SearchUI.SOURCE_ORIGIN.x-SearchUI.SOURCE_TRAY.position.x==SearchUI.TRAY_PAD)
  assert(SearchUI.BAG_TRAY.end.x-(SearchUI.BAG_ORIGIN.x+Grid.BAG_SIZE.x*SearchUI.STRIDE)==SearchUI.TRAY_PAD)
  assert(SearchUI.BAG_ORIGIN.y+Grid.BAG_SIZE.y*SearchUI.STRIDE+SearchUI.TRAY_PAD==SearchUI.SORT.position.y)
@@ -62,7 +70,7 @@ func run()->void:
  for id:String in Progress.CARGO_NOTES:
   var item_lines:=SearchUI.description_lines(font,Progress.CARGO_NOTES[id],SearchUI.DETAILS_RIGHT-SearchUI.DETAILS_X)
   assert(item_lines.size()<=4,"description fits detail pane: "+id)
-  assert(font.get_string_size(Progress.CARGO[id].name,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x<=288,"collectible name fits detail heading: "+id)
+  assert(font.get_string_size(Progress.CARGO[id].name,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x<=SearchUI.DETAILS_RIGHT-SearchUI.DETAILS_X,"collectible name fits detail heading: "+id)
  var source:=[item(10,"cargo",Vector2i(2,1),40),item(11,"coin",Vector2i.ONE,16),item(12,"gear",Vector2i(2,2),82,5),item(13,"cargo",Vector2i.ONE,8)]
  source[1]["amount"]=16
  var packed:=Grid.pack(source)

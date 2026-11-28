@@ -142,10 +142,10 @@ static func skill(s,key: String,icon: Texture2D,remaining: float,ratio: float)->
  if key=="rush" and s.hero.rush_left>0:
   var frac: float=float(s.hero.rush_left)/float(s.RUSH_LINK_TICKS)
   s.draw_line(q.position+Vector2(16,6),q.position+Vector2(16+(q.size.x-32)*frac,6),JADE,3.0,true)
- var name:=str(SKILL_NAMES[key])
+ var name:=str(s.Knight.LABELS.get(key,SKILL_NAMES[key])) if s.using_knight() else str(SKILL_NAMES[key])
  if key=="rush" and s.hero.rush_left>0:
   name="贯阵 %d/3"%[s.hero.rush_stage+1]
- if key=="skill" and s.hero.z>1.0:
+ if key=="skill" and s.hero.z>1.0 and not s.using_knight():
   name="坠枪"
  write(s,at+Vector2(-r,33.0),name,17,IVORY,r*2,HORIZONTAL_ALIGNMENT_CENTER,3)
  if ratio>0:
