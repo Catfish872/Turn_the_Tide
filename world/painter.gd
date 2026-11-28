@@ -16,6 +16,11 @@ static var crew: Dictionary={}
 const KEYS=["hero0","hero1","hero2","raider","guard","warden"]
 const TINTS=[MINT,Color("#ff9e77"),Color("#f6d685")]
 const TILES=["浪","枪","铃"]
+const NEW_SKILL_ICONS={
+ "chase":preload("res://assets/skills/pierce_cloud.svg"),
+ "break":preload("res://assets/skills/break_tide.svg"),
+ "echo":preload("res://assets/skills/tide_echo.svg"),
+}
 const SKILL_ICONS={"attack":0,"lift":1,"skill":2,"launch":3,"jump":4,"dodge":5,"rush":6,"eddy":7,"ult":8,"dive":9}
 static func portrait(key: String)->Texture2D:
  return crew.get(key,null)
@@ -47,8 +52,10 @@ static func paint(s) -> void:
    var alpha: float=smoothstep(0.0,25.0,float(f.age))*(1.0-smoothstep(121.0,153.0,float(f.age)))
    s.draw_rect(Rect2(0,0,1280,720),Color(.015,.04,.075,.34*alpha))
    break
- var offset: Vector2 =Vector2(sin(s.tick*2.93),cos(s.tick*1.88))*s.rumble
+ var offset:=camera_offset(s)
  s.draw_set_transform(offset)
+ if s.room<s.ROOM_NAMES.size():
+  room_door(s)
  for e in s.mobs:
   if e.hp>0 and e.move in Fighter.Action and e.age<int(Fighter.Action[e.move][0]):
    telegraph(s,e)
@@ -58,10 +65,10 @@ static func paint(s) -> void:
  cast.append_array(s.mobs)
  cast.sort_custom(func(a,b):return a.p.y<b.p.y)
  for e in cast:
-  if e.hp>0:
+  if e.hp>0 or e.slam_pending:
    shadow(s,e)
  for e in cast:
-  if e.hp>0:
+  if e.hp>0 or e.slam_pending:
    s.draw_set_transform(offset)
    person(s,e)
  s.draw_set_transform(offset)
@@ -79,10 +86,35 @@ static func paint(s) -> void:
   hud(s)
   if s.banner>0:
    cutin(s)
+  if s.exit_fade>0:
+   var progress: float=float(s.exit_fade)/float(s.EXIT_FADE_TICKS)
+   s.draw_rect(Rect2(0,0,1280,720),Color(.013,.029,.040,sin(progress*PI)*.96))
  else:
   overlay(s)
  if s.update_ui:
   updates_panel(s)
+
+static func room_door(s)->void:
+ var at:=Vector2(1201.0,float(s.EXIT_Y))
+ var edge:=MINT if s.exit_open else Color("#706c69")
+ # Pillars and opening share the passable lane on the pier.
+ for i in range(4):
+  var lane:=at+Vector2(-31+i*7,-8+i*4)
+  s.draw_line(lane,lane+Vector2(77,18),Color("#2c444d"),2.0)
+ poly(s,[at+Vector2(-80,30),at+Vector2(69,18),at+Vector2(66,-11),at+Vector2(-60,-7)],Color(edge,.18 if s.exit_open else .08))
+ box(s,Rect2(at.x-36,at.y-153,71,152),Color("#161d27"),Color(edge,.62),5)
+ box(s,Rect2(at.x-24,at.y-130,47,129),Color("#87e4ce") if s.exit_open else Color("#27333c"),Color("#353e44"),2)
+ if s.exit_open:
+  for x in [-18,-9,0,9,18]:
+   var intensity:=.25+.17*sin(float(s.tick)*.09+float(x))
+   s.draw_line(at+Vector2(x,-125),at+Vector2(x,-2),Color("#e2ffdf",intensity),2.0)
+  for i in 2:
+   var b:=at+Vector2(-127+i*34,26)
+   poly(s,[b+Vector2(-10,-12),b+Vector2(2,-12),b+Vector2(16,0),b+Vector2(2,12),b+Vector2(-10,12),b+Vector2(4,0)],Color(MINT,.61))
+  label(s,at+Vector2(-67,-164),"前往下一关",21,MINT,128,HORIZONTAL_ALIGNMENT_CENTER)
+ else:
+  for x in [-19,-9,0,9,19]:
+   s.draw_line(at+Vector2(x,-125),at+Vector2(x,-3),Color("#718087"),3.0)
 
 static func poly(s,points: Array,color: Color)->void:
  s.draw_colored_polygon(PackedVector2Array(points),color)
@@ -225,6 +257,8 @@ static func person(s,f)->void:
   light.a=.58
  if hero and draw_solo_sprite(s,f,anim,light):
   pass
+ elif not hero and tex!=null and (f.impact_age>0 or f.z>4) and (f.move=="" or f.type=="warden" and f.boss_stun>0):
+  draw_reaction(s,f,tex,light)
  elif not hero and f.move in Fighter.Action and draw_enemy_attack(s,f,light):
   pass
  elif not hero and anim=="run" and draw_enemy_stride(s,f,light):
@@ -241,7 +275,7 @@ static func person(s,f)->void:
   s.draw_set_transform(p,0,Vector2(scale*f.face,scale))
   s.draw_texture_rect(frame,Rect2(-171,-171,342,342),false,light)
   s.draw_set_transform(Vector2.ZERO)
- if not hero and f.type!="warden":
+ if not hero and f.type!="warden" and f.hp>0:
   var q: Vector2=f.visual_p(s.render_fraction)
   var y: float=q.y-f.visual_z(s.render_fraction)-177
   s.draw_rect(Rect2(q.x-26,y,52,3),Color("#1a242b"))
@@ -260,7 +294,7 @@ static func person(s,f)->void:
    var x: float=f.p.x if f.face>0 else f.p.x-reach
    s.draw_rect(Rect2(x,feet.y-float(a[6]),reach,a[6]-a[5]),Color(1,.30,.27,.7) if f.live() else Color(1,.65,.24,.42),false,2)
 static func camera_offset(s) -> Vector2:
- return Vector2(sin(s.tick*2.93),cos(s.tick*1.88))*s.rumble
+ return Vector2(sin(s.tick*1.93),cos(s.tick*1.38)*.48)*s.rumble
 
 static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  var key := "thrust"
@@ -269,6 +303,9 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
   key=Motion.MOVES[f.move][0]
   var row: Array=Fighter.Action[f.move]
   index=Motion.pose_index(f.move,f.age,row[0],row[1],row[2])
+  if f.move=="sky_chase" and f.chase_link and f.age>=22:
+   key="sweep"
+   index=mini(16,5+floori(float(f.age-22)*.72))
  elif f.move=="dodge":
   key="dodge"
   index=clampi(floori(f.age*17.0/21.0),0,16)
@@ -289,10 +326,50 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  var feet: Vector2=f.visual_p(s.render_fraction)-Vector2(0,f.visual_z(s.render_fraction))+camera_offset(s)
  var scale: float=1.09+(f.p.y-510)*.00062
  var face: int=f.face if f.move!="dodge" or absf(f.dodge_dir.x)<.22 else int(signf(f.dodge_dir.x))
- s.draw_set_transform(feet,0,Vector2(scale*face,scale))
+ var pose:=0.0
+ if f.move in Motion.MOVES:
+  var row: Array=Fighter.Action[f.move]
+  var active_onset: int=row[0]
+  var active_length: int=row[1]
+  if f.move=="rapid_thrust" and f.rapid_pulse()>=0:
+   var pulse: Array=f.attack_row()
+   active_onset=int(pulse[0])
+   active_length=int(pulse[1])
+  if f.move!="rapid_thrust" or f.rapid_pulse()>=0:
+   pose=Motion.accent(f.move,f.age,active_onset,active_length)
+  if f.move in ["pike3","spear_lift","pikeheavy","tide_break"]:
+   pose*=1.35
+  elif f.move in ["eddy_cast","ritual_cast"]:
+   pose=0.0
+ var angle:=pose*.105
+ if f.move in ["spear_lift","sky_chase"]:
+  angle=-pose*.22
+ elif f.move in ["pike_dive","tide_break"]:
+  angle=pose*.24
+ feet.x+=face*pose*9.0
+ if absf(pose)>.78 and f.move!="":
+  s.draw_set_transform(feet-Vector2(face*pose*18.0,0),float(face)*angle*.60,Vector2(scale*face,scale))
+  s.draw_texture_rect(tex,Rect2(-120,-194,314,208),false,Color(.39,.79,.85,.16))
+ s.draw_set_transform(feet,float(face)*angle,Vector2(scale*face*(1.0+pose*.045),scale*(1.0-pose*.028)))
  s.draw_texture_rect(tex,Rect2(-120,-194,314,208),false,light)
  s.draw_set_transform(camera_offset(s))
  return true
+
+static func draw_reaction(s,f,tex: Texture2D,col: Color)->void:
+ var feet: Vector2=f.visual_p(s.render_fraction)-Vector2(0,f.visual_z(s.render_fraction))+camera_offset(s)
+ var h:=226.0 if f.type=="warden" else 163.0
+ h*=1.0+(float(f.p.y)-510.0)*.00095
+ var w:=h*float(tex.get_width())/float(tex.get_height())
+ var impulse:=smoothstep(0.0,15.0,float(f.impact_age))
+ var tilt:=float(f.impact_face)*impulse*(.10+float(f.impact_strength)*.048)
+ if f.z>4.0:
+  tilt+=float(f.impact_face)*clampf(-float(f.vz)/870.0,-.25,.48)
+ if f.impact_blocked:
+  tilt*=.4
+ var squash:=1.0-(.05 if f.z>4.0 else .12)*impulse
+ s.draw_set_transform(feet,tilt,Vector2(float(f.face)*(2.0-squash),squash))
+ s.draw_texture_rect(tex,Rect2(-w*.5,-h,w,h),false,col)
+ s.draw_set_transform(camera_offset(s))
 
 static func draw_enemy_attack(s,f,light: Color) -> bool:
  var row: Array=Fighter.Action[f.move]
@@ -389,6 +466,10 @@ static func solo_effect(s,f) -> void:
  var a: Array=Fighter.Action[f.move]
  var local: int=f.age-a[0]
  var end: int=int(a[1])+Motion.FX_END
+ var follow: bool=f.move=="sky_chase" and f.chase_link and f.age>=22
+ if follow:
+  local=f.age-24
+  end=17
  if local < -5 or local>=end:
   return
  var info: Array=Motion.MOVES[f.move]
@@ -408,8 +489,17 @@ static func solo_effect(s,f) -> void:
  var height:=68.0 if info[1] in ["thrust_fx","rush_fx"] else (144.0 if info[1]=="sweep_fx" else 182.0)
  if f.move=="pike_ult":
   height=248.0
+ elif f.move=="tide_break":
+  height=255.0
+ elif f.move=="sky_chase":
+  height=96.0
  elif f.move=="spear_lift":
   height*=2.0
+ if follow:
+  idx=1 if local<0 else (3 if local<5 else (4 if local<9 else 5))
+  tex=Motion.clip_frame("sweep_fx",idx)
+  height=147.0
+  reach=315.0
  var opacity:=1.0
  if local<0:
   opacity=.48+.11*(local+5)
@@ -419,9 +509,23 @@ static func solo_effect(s,f) -> void:
  var position: Vector2=f.visual_p(s.render_fraction)
  var center_y: float=position.y-f.visual_z(s.render_fraction)-(62 if info[1]=="thrust_fx" else height*.36)
  var origin:=Vector2(position.x,center_y)+camera_offset(s)
- s.draw_set_transform(origin,0,Vector2(f.face,-1.0 if info[2] else 1.0))
+ var slope:=0.0
+ if f.move in ["spear_lift","sky_chase"]:
+  slope=-.21 if f.move=="spear_lift" else (-.14 if follow else -.34)
+ elif f.move=="tide_break":
+  slope=.41
+ s.draw_set_transform(origin,float(f.face)*slope,Vector2(f.face,-1.0 if info[2] else 1.0))
  s.draw_texture_rect(tex,Rect2(x0,-height*.56,reach-x0,height),false,Color(1,1,1,opacity))
+ if f.move=="sky_chase" and local>=0 and local<8:
+  var light:=1.0-float(local)/8.0
+  for i in range(3):
+   var tip:=Vector2(reach-9.0-float(i)*15.0,-10.0+float(i)*15.0)
+   s.draw_line(Vector2(30.0+float(i)*27.0,tip.y+18.0),tip,Color(MINT,light*(.63-float(i)*.10)),3.3-float(i)*.5,true)
  s.draw_set_transform(camera_offset(s))
+ if f.move=="tide_break" and local>=0 and local<14:
+  var growth:=float(local)/14.0
+  var floor_point:=position+Vector2(float(f.face)*reach*.62,0)
+  rings(s,floor_point,reach*(.31+.38*growth),Color("#fac78d"),(1.0-growth)*.84)
  if s.debug_boxes and f.live():
   var d: float=a[4]
   s.draw_rect(Rect2(f.p.x if f.face>0 else f.p.x-reach,f.p.y-d,reach,d*2),Color(1,.58,.36,.72),false,2)
@@ -555,15 +659,39 @@ static func particles(s)->void:
    for i in 6:
     oval(s,p+Vector2((17-item.life)*(i-3)*1.22,-sin(i+1.0)*8),3+i%3,2,Color(.65,.75,.71,.36*item.life/17.0))
    continue
-  var q: float=1-item.life/25.0
-  var c: Color=RED if item.enemy else GOLD
-  for i in 13:
+  if item.kind=="land":
+   var progress:=1.0-float(item.life)/20.0
+   var radius:=lerpf(22.0,162.0,sqrt(progress))
+   rings(s,p,radius,Color("#9befea"),(1.0-progress)*.64)
+   for i in range(7):
+    var side:=float(i-3)
+    var shard:=p+Vector2(side*radius*.23,-sin(progress*PI)*(18.0+float(i%3)*13.0))
+    s.draw_line(shard,shard+Vector2(side*4.0,-4),Color(GOLD,(1.0-progress)*.72),2.2,true)
+   continue
+  var q: float=1.0-float(item.life)/25.0
+  var strength: int=item.get("strength",1)
+  var blocked: bool=item.get("blocked",false)
+  var c:=RED if item.enemy else (Color("#a9d6e9") if blocked else (Color("#fce2ae") if strength==3 else (MINT if item.get("airborne",false) else GOLD)))
+  if q<.30:
+   var bloom:=1.0-q/.30
+   var span: float=(12.0+strength*12.0)*bloom
+   var direction:=Vector2(float(item.face),.14)
+   var across:=Vector2(-.20,1.0)
+   if blocked:
+    s.draw_arc(p,span,0,TAU,24,Color(c,.78*bloom),2.8,true)
+   else:
+    poly(s,[p-direction*span*.75,p-across*span*.32,p+direction*span*1.95,p+across*span*.24],Color(c,bloom*.91))
+    s.draw_line(p-direction*span*.42,p+direction*span*1.20,Color(1,1,1,bloom),3.2,true)
+    s.draw_line(p-across*span*.83,p+across*span*.72,Color(c,bloom*.74),2.2,true)
+  for i in range(5+strength*4):
    var ray:=Vector2.from_angle(i*2.4+.29)
-   var d: float=(13+i%4*8)*q
-   s.draw_line(p+ray*(d+4),p+ray*(d+(9+i%4*4)*(1-q)+8),Color(c,1-q),2 if i%3==0 else 1,true)
-  if q<.40:
-   s.draw_circle(p,10*(1-q),Color(c,.48*(1-q)))
-  label(s,p+Vector2(12,-30-q*37),str(item.n),25,Color(c,1-q*.8))
+   var d: float=(15.0+(i%4)*8.0+strength*6.0)*sqrt(q)
+   var center:=p+Vector2(float(item.face)*q*(8.0+strength*8.0),-q*10.0)
+   s.draw_line(center+ray*(d+4),center+ray*(d+(10.0+(i%4)*4.0)*(1-q)+8),Color(c,1-q),2.6 if i%3==0 else 1.3,true)
+  if strength>=2 and not blocked and q>.06 and q<.66:
+   var r: float=(24.0+strength*23.0)*sqrt(q)
+   s.draw_arc(p,r,-2.7,.5,28,Color(c, (.66-q)*.64),2.0,true)
+  label(s,p+Vector2(13,-29-q*39),str(item.n),29 if strength==3 else 23,Color(c,1-q*.8))
 
 static func hud(s)->void:
  box(s,Rect2(35,30,378,133),Color("#10212aed"),Color("#536b68"),9)
@@ -575,8 +703,7 @@ static func hud(s)->void:
  label(s,Vector2(58,139),"斗气",14,GOLD)
  s.draw_rect(Rect2(108,130,277,6),Color("#3f3a46"))
  s.draw_rect(Rect2(108,130,277.0*s.hero.energy/100.0,6),GOLD)
- if s.route!="":
-  label(s,Vector2(59,187),"潮刻 · "+s.route,16,MINT)
+ echo_hud(s)
  box(s,Rect2(936,30,309,89),Color("#10212aed"),Color("#536b68"),9)
  label(s,Vector2(958,58),"断灯码头   /   ACT 01",17,MINT)
  label(s,Vector2(958,92),s.ROOM_NAMES[s.room-1],22)
@@ -588,10 +715,10 @@ static func hud(s)->void:
   s.draw_rect(Rect2(503,63,274*boss_hp,5),RED)
  if s.combo>1:
   label(s,Vector2(990,184),"%02d"%s.combo,48,GOLD,205,HORIZONTAL_ALIGNMENT_RIGHT)
-  label(s,Vector2(1000,210),"连击  /  CHAIN",14,CREAM,195,HORIZONTAL_ALIGNMENT_RIGHT)
+  label(s,Vector2(1000,210),"浮空 %02d" % s.air_combo if s.air_combo>0 else "连击  /  CHAIN",14,MINT if s.air_combo>0 else CREAM,195,HORIZONTAL_ALIGNMENT_RIGHT)
  if s.room==1 and s.tick<840 and s.banner==0:
   box(s,Rect2(420,119,440,40),Color("#10212ad8"),Color("#526969"),4)
-  label(s,Vector2(420,146),"连刺一按三段，贯阵可连按三次。",18,CREAM,440,HORIZONTAL_ALIGNMENT_CENTER)
+  label(s,Vector2(420,146),"挑空 → 穿云自动追击 · 可接断浪",18,CREAM,440,HORIZONTAL_ALIGNMENT_CENTER)
  if s.room==s.ROOM_NAMES.size() and s.tick%530<180:
   label(s,Vector2(406,129),"跃过横扫，等铜冠露出破绽。",17,GOLD,468,HORIZONTAL_ALIGNMENT_CENTER)
  var stick: Vector2=Vector2(120,596) if s.stick_id==-999 else s.stick_at
@@ -600,25 +727,29 @@ static func hud(s)->void:
  s.draw_arc(stick,46,0,TAU,40,Color("#425b5d"),1,true)
  s.draw_circle(stick+s.stick_now*40,19,Color("#73a9a3"))
  label(s,stick+Vector2(-58,86),"移动",14,FADED,116,HORIZONTAL_ALIGNMENT_CENTER)
- var names: Dictionary={"attack":"普攻","lift":"连刺","skill":"破潮","jump":"跳跃","dodge":"闪避","ult":"天衡枪域","launch":"挑空","rush":"贯阵","eddy":"回潮阵"}
- var key_values: Dictionary={"attack":"J","lift":"K","skill":"L","jump":"SPACE","dodge":"SHIFT","ult":"U","launch":"I","rush":"O","eddy":"P"}
- var cds: Dictionary={"attack":0.0,"lift":s.hero.skill_cd/112.0,"skill":s.hero.second_cd/float(s.SECOND_CD),"jump":0.0,"dodge":s.hero.dodge_cd/51.0,"ult":1.0-s.hero.energy/100.0,"launch":s.hero.lift_cd/74.0,"rush":s.hero.rush_cd/float(s.RUSH_CD),"eddy":s.hero.eddy_cd/float(s.EDDY_CD)}
+ if s.exit_open:
+  box(s,Rect2(450,181,380,44),Color("#102b34ee"),MINT,7)
+  label(s,Vector2(450,210),"出口已打开，向右走",21,MINT,380,HORIZONTAL_ALIGNMENT_CENTER)
+  return
+ var names: Dictionary={"attack":"普攻","lift":"连刺","skill":"破潮","jump":"跳跃","dodge":"闪避","ult":"天衡枪域","launch":"挑空","rush":"贯阵","eddy":"回潮阵","chase":"穿云","break":"断浪"}
+ var cds: Dictionary={"attack":0.0,"lift":s.hero.skill_cd/112.0,"skill":s.hero.second_cd/float(s.SECOND_CD),"jump":0.0,"dodge":s.hero.dodge_cd/51.0,"ult":1.0-s.hero.energy/100.0,"launch":s.hero.lift_cd/74.0,"rush":s.hero.rush_cd/float(s.RUSH_CD),"eddy":s.hero.eddy_cd/float(s.EDDY_CD),"chase":s.hero.chase_cd/float(s.CHASE_CD),"break":s.hero.break_cd/float(s.BREAK_CD)}
+ var ticks_left: Dictionary={"lift":s.hero.skill_cd,"skill":s.hero.second_cd,"dodge":s.hero.dodge_cd,"launch":s.hero.lift_cd,"rush":s.hero.rush_cd,"eddy":s.hero.eddy_cd,"chase":s.hero.chase_cd,"break":s.hero.break_cd}
  for key in s.Pad:
   var center: Vector2=s.Pad[key]
   var r: float=s.PadR[key]
   var pressed: bool=key in s.touch_pad.values()
-  var tint: Color=MINT if key in ["eddy","ult"] else TINTS[s.active_slot]
+  var tint: Color=MINT if key in ["eddy","ult","chase"] else (GOLD if key=="break" else TINTS[s.active_slot])
   s.draw_circle(center,r,Color("#276665") if pressed else Color("#0e2231ec"))
   s.draw_arc(center,r,0,TAU,42,Color(tint,.80 if cds[key]<=0 else .31),2.4,true)
   if cds[key]>0:
-   s.draw_arc(center,r-1.8,-PI/2,-PI/2+TAU*clampf(cds[key],0,1),40,Color(tint,.64),3,true)
+   s.draw_arc(center,r-1.8,-PI/2,-PI/2+TAU*clampf(cds[key],0,1),40,Color(GOLD,.91),4,true)
   if key=="ult" and s.hero.energy>=100:
    s.draw_arc(center,r+5+sin(s.tick*.12)*3,0,TAU,42,Color(GOLD,.71),2.4,true)
   var art_key: String="dive" if key=="skill" and s.hero.z>1 else key
-  var art:=Motion.clip_frame("skills",SKILL_ICONS[art_key])
+  var art: Texture2D=Motion.clip_frame("skills",SKILL_ICONS[art_key]) if SKILL_ICONS.has(art_key) else NEW_SKILL_ICONS.get(art_key)
   if art!=null:
    var size:=r*1.09
-   s.draw_texture_rect(art,Rect2(center.x-size*.5,center.y-size*.5-8,size,size),false,Color(1,1,1,.68 if cds[key]>0 else 1.0))
+   s.draw_texture_rect(art,Rect2(center.x-size*.5,center.y-size*.5-8,size,size),false,Color(1,1,1,.28 if cds[key]>0 else 1.0))
   else:
    icon(s,key,center+Vector2(0,-9),tint)
   var name: String=names[key]
@@ -628,13 +759,29 @@ static func hud(s)->void:
    name="坠枪"
 
   label(s,center+Vector2(-r,22),name,16 if r<46 else 19,CREAM,r*2,HORIZONTAL_ALIGNMENT_CENTER)
-  if r>=43:
-   label(s,center+Vector2(-r,39),key_values[key],10,FADED,r*2,HORIZONTAL_ALIGNMENT_CENTER)
+  if cds[key]>0:
+   var remaining: String="%d%%"%s.hero.energy if key=="ult" else "%.1f"%maxf(.1,float(ticks_left.get(key,0))*100.0/(60.0*float(s.COMBAT_SPEED_PERCENT)))
+   box(s,Rect2(center.x-26,center.y-24,52,26),Color("#0a121bf0"),Color(GOLD,.43),5)
+   label(s,center+Vector2(-26,-5),remaining,19,GOLD,52,HORIZONTAL_ALIGNMENT_CENTER)
+  if key=="rush" and s.hero.rush_left>0:
+   s.draw_arc(center,r-2.5,-PI/2,-PI/2+TAU*float(s.hero.rush_left)/float(s.RUSH_LINK_TICKS),36,MINT,3.5,true)
  label(s,Vector2(212,687),"音效 "+("关" if s.muted else "开")+"  ·  M",14,FADED)
  label(s,Vector2(341,687),"方向键  ·  F2 判定",13,FADED)
  label(s,Vector2(514,686),"战斗样片   /   %s" % s.update.local_version.get("version_name", "0.1.2"),13,FADED)
  if s.flash>0:
   s.draw_line(Vector2(0,2),Vector2(1280,2),Color(GOLD,s.flash+0.2),5,true)
+
+static func echo_hud(s)->void:
+ var at:=Vector2(35,175)
+ box(s,Rect2(at.x,at.y,207,63),Color("#182137ec"),Color("#655e8f"),7)
+ s.draw_texture_rect(NEW_SKILL_ICONS.echo,Rect2(at.x+8,at.y+6,45,45),false,Color(1,1,1,.96 if s.echo_charges>0 else .39))
+ label(s,at+Vector2(60,24),"回潮残影 · 被动",16,CREAM)
+ for i in range(int(s.ECHO_MAX)):
+  var b:=Rect2(at.x+62+i*48,at.y+34,40,8)
+  s.draw_rect(b,Color("#34364e"))
+  var fill: float=1.0 if s.echo_charges>i else (float(s.echo_elapsed)/float(s.ECHO_REFILL_TICKS) if s.echo_charges==i else 0.0)
+  s.draw_rect(Rect2(b.position,Vector2(b.size.x*fill,b.size.y)),Color("#a8efe4") if fill>=1.0 else Color("#ad92da"))
+ label(s,at+Vector2(161,43),"%d/%d"%[s.echo_charges,s.ECHO_MAX],14,MINT)
 
 static func icon(s,key: String,p: Vector2,c: Color)->void:
  var points: Array
@@ -668,27 +815,17 @@ static func cutin(s)->void:
  s.draw_line(Vector2(r.position.x+125,r.end.y-13),Vector2(r.end.x-24,r.end.y-13),Color(c,mix*.7),2)
 static func overlay(s)->void:
  s.draw_rect(Rect2(0,0,1280,720),Color(.015,.037,.052,.69))
- if s.phase=="reward":
-  label(s,Vector2(216,229),"歇一口气，再往里走。",40)
-  label(s,Vector2(219,277),"选一道潮刻，只影响本次关卡。",22,FADED)
-  for i in 3:
-   var r:=Rect2(216+i*289,335,264,167)
-   box(s,r,Color("#172c31ed"),TEAL,9)
-   label(s,r.position+Vector2(24,39),["01  返锋","02  乘风","03  裹甲"][i],23,GOLD)
-   label(s,r.position+Vector2(24,90),["刀招追加 5 点伤害","延长敌人浮空时间","立刻多恢复 21 点生命"][i],17)
-   label(s,r.position+Vector2(24,129),"点击卡片或按 %d"%[i+1],14,FADED)
-  return
  box(s,Rect2(290,145,700,459),Color("#10222dee"),Color("#597b79"),16)
  s.draw_line(Vector2(531,201),Vector2(749,201),Color("#6b9190"),1,true)
  label(s,Vector2(290,234),"潮汐之后   /   ACTION TRIAL",16,MINT,700,HORIZONTAL_ALIGNMENT_CENTER)
- var title: String={"title":"开潮","lost":"潮还没退","won":"码头见光","gate":s.ROOM_NAMES[mini(s.room,s.ROOM_NAMES.size()-1)]}[s.phase]
+ var title: String={"title":"开潮","lost":"潮还没退","won":"码头见光"}[s.phase]
  label(s,Vector2(290,337),title,74,CREAM,700,HORIZONTAL_ALIGNMENT_CENTER)
- var body: String={"title":"灯熄了，石阶上的潮纹却还亮着。","lost":"别急着追刀。先看清对手动的是哪只手。","won":"铜冠已倒，码头的第一盏灯重新亮了。","gate":"闸卫就在门后。等铜冠先挥刀。" if s.room==4 else ["","", "渠里的钟不响了，水下却有人敲铁。","那炉火没灭。铁甲是刚从里面拖出来的。"][mini(s.room,3)]}[s.phase]
+ var body: String={"title":"灯熄了，石阶上的潮纹却还亮着。","lost":"别急着追刀。先看清对手动的是哪只手。","won":"铜冠已倒，码头的第一盏灯重新亮了。"}[s.phase]
  label(s,Vector2(290,400),body,23,FADED,700,HORIZONTAL_ALIGNMENT_CENTER)
- var sub: String={"title":"斗气随枪而起，潮纹能在地上成阵。","lost":"可以尝试从敌人侧面切入。","won":"用时 %d 秒   ·   潮刻 %s"%[roundi(s.time_alive),s.route],"gate":"进下一处前恢复 33 点生命。"}[s.phase]
+ var sub: String={"title":"斗气随枪而起，潮纹能在地上成阵。","lost":"可以尝试从敌人侧面切入。","won":"用时 %d 秒"%roundi(s.time_alive)}[s.phase]
  label(s,Vector2(290,441),sub,17,GOLD,700,HORIZONTAL_ALIGNMENT_CENTER)
  box(s,Rect2(467,482,346,68),Color("#2a655d"),MINT,7)
- label(s,Vector2(467,525),{"title":"进入外堤","lost":"再次上岸","won":"再打一轮","gate":"推开闸门"}[s.phase],24,CREAM,346,HORIZONTAL_ALIGNMENT_CENTER)
+ label(s,Vector2(467,525),{"title":"进入外堤","lost":"再次上岸","won":"再打一轮"}[s.phase],24,CREAM,346,HORIZONTAL_ALIGNMENT_CENTER)
  label(s,Vector2(290,582),"点击按钮或按 ENTER",13,FADED,700,HORIZONTAL_ALIGNMENT_CENTER)
 
  if s.phase=="title" and not s.preview_build:

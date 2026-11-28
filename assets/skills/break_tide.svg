@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<defs><linearGradient id="a" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#ffc076"/><stop offset=".63" stop-color="#f27347"/><stop offset="1" stop-color="#ffedb6"/></linearGradient></defs>
+<path d="M89 24Q75 66 53 76Q29 73 13 58Q24 86 50 88Q74 83 89 24Z" fill="#cf5d46" opacity=".46"/>
+<path d="m24 7 11 2 24 56-4 11-13-7L20 13Z" fill="url(#a)" stroke="#fff3c9" stroke-width="1.6"/>
+<path d="M31 17 53 67M8 79l32-5m27-1 22 3M26 92l27-16m10 5 12 11" fill="none" stroke="#ffb36d" stroke-width="2.8" stroke-linecap="round"/>
+<path d="m54 62 3 10 17 6-16 2-3 13-4-13-19-2 18-5z" fill="#fff2cd"/>
+</svg>

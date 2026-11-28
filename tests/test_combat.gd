@@ -78,6 +78,37 @@ func update_touch_regression()->void:
  Input.emulate_touch_from_mouse=old_touch
  s.set_process_input(false)
 
+func paced_air_route(spacing: float,reaction_ticks: int) -> void:
+ var mob:=fixture(Vector2(285.0+spacing,526))
+ mob.type="guard"
+ mob.hp=550
+ mob.max_hp=550
+ var buttons:=["launch","chase","break"]
+ var moves:=["spear_lift","sky_chase","tide_break"]
+ var follow:=0
+ var next_press:=0
+ var land_count:=0
+ var peak_combo:=0
+ for frame in 285:
+  if frame==next_press and follow<buttons.size():
+   finger(7,s.Pad[buttons[follow]],true)
+   finger(7,s.Pad[buttons[follow]],false)
+   next_press=-1
+  s.advance_combat_clock(Vector2.ZERO)
+  peak_combo=maxi(peak_combo,s.combo)
+  if follow<moves.size():
+   var expected: String=moves[follow]
+   var hits: Array=s.trace.filter(func(e):return e.event=="hit" and e.move==expected and e.target==mob.id)
+   if hits.size()>=(2 if expected=="sky_chase" else 1):
+    follow+=1
+    next_press=frame+reaction_ticks+1
+  if s.fx.any(func(v):return v.kind=="land"):
+   land_count+=1
+ check(follow==3 and peak_combo==4 and mob.hp==432,"3 presses with automatic air follow-up: %d / %d"%[spacing,reaction_ticks])
+ check(land_count>0 and mob.z==0.0 and not mob.slam_pending,"heavy finisher makes airborne target land: %d / %d"%[spacing,reaction_ticks])
+ if follow<3:
+  print("MISS ROUTE ",spacing," ",reaction_ticks," ",follow," hp=",mob.hp," ",s.trace)
+
 func run()->void:
  s=Scene.instantiate()
  root.add_child(s)
@@ -118,7 +149,7 @@ func run()->void:
  action("attack")
  advance(14)
  s.queue_action("attack")
- advance(6)
+ advance(11)
  check(s.hero.move=="pike2","buffered recovery cancel enters cut2")
  m=fixture(Vector2(347,512))
  s.hero.face=-1
@@ -299,9 +330,43 @@ func run()->void:
  var field=s.fields[0]
  var frozen: Vector2=field.center
  action("rush")
- check(s.hero.move=="tide_dash" and s.fields[0]==field and field.detached,"successful ability leaves a single live afterimage")
+ check(s.hero.move=="tide_dash" and s.fields[0]==field and field.detached and s.echo_charges==0,"successful ability leaves a single live afterimage")
  advance(110)
  check(s.trace.filter(func(x):return x.event=="eddy" and x.target==m.id).size()==4 and field.center==frozen,"afterimage keeps original location and completes only remaining pulses")
+ m=fixture(Vector2(475,522))
+ s.echo_charges=0
+ action("eddy")
+ advance(20)
+ check(not s.consume(s.hero,"rush",Vector2.ZERO) and not s.fields[0].detached,"without a charge the original caster must finish")
+ advance(236)
+ check(s.echo_charges==1,"one charge regenerates every five active combat seconds")
+ advance(900)
+ check(s.echo_charges==2 and s.echo_elapsed==0,"passive stops at a maximum of two charges")
+ m=fixture(Vector2(810,520))
+ action("rush")
+ advance(100)
+ check(s.hero.rush_stage==1 and s.hero.rush_left>0,"manual rush continuation is still ready after 100 simulation frames")
+ action("rush")
+ advance(153)
+ check(s.hero.rush_stage==0 and s.hero.rush_cd>0,"unused continuation finally expires and begins cooldown")
+ # No cutover from a button or from a different depth lane.
+ m=fixture(Vector2(470,522))
+ s.hero.p=Vector2(1180,505)
+ for n in 50:
+  s.step(Vector2.RIGHT)
+ check(not s.exit_open and s.exit_fade==0 and s.room==1,"closed exit never advances with an enemy alive")
+ m.hp=0
+ s.hero.p=Vector2(1180,592)
+ advance(50)
+ s.confirm()
+ for n in 25:
+  s.step(Vector2.RIGHT)
+ check(s.exit_open and s.exit_fade==0 and s.room==1,"clear opens door but confirm and wrong lane do not advance")
+ s.hero.p=Vector2(1150,505)
+ s.hero.hp=70
+ for n in 55:
+  s.step(Vector2.RIGHT)
+ check(s.room==2 and s.phase=="fight" and not s.exit_open and s.hero.hp==103,"walking through the exit changes room and keeps deterministic recovery")
  b=fixture(Vector2(399,512))
  b.type="warden"
  b.start("boss")
@@ -373,6 +438,35 @@ func run()->void:
   protected=protected or m.basic_guard>0
  s.touch(6,s.Pad.attack,false)
  check(protected and m.hp<880 and s.hero.hp<140,"basic attacks alone cannot keep an enemy permanently flinched")
+ # Verify the uniform combat rate at the mobile runtime entry point.
+ m=fixture(Vector2(1100,530))
+ var before: float=s.hero.p.x
+ for frame in 120:
+  s.advance_combat_clock(Vector2.RIGHT)
+ check(s.tick==102 and s.hero.p.x>before+500,"combat sim uses 85% time without degrading physics steps")
+ s.phase="title"
+ var before_tick: int=s.tick
+ for frame in 60:
+  s.advance_combat_clock(Vector2.ZERO)
+ check(s.tick==before_tick+60,"menus remain at normal speed")
+ for sep in [86.0,198.0,365.0,455.0]:
+  for delay in [0,20,30]:
+   paced_air_route(sep,delay)
+ for new_move in ["sky_chase","tide_break"]:
+  var shape: Array=Fighter.Action[new_move]
+  var seen: Dictionary={}
+  var prior: int=-1
+  var monotonic:=true
+  for t in shape[2]:
+   var pose: int=template.pose_index(new_move,t,shape[0],shape[1],shape[2])
+   monotonic=monotonic and pose>=prior
+   seen[pose]=true
+   prior=pose
+  check(monotonic and seen.size()>=16 and seen.size()<=24,"new attack has a full nonlooping clip: "+new_move)
+ for id in s.Pad:
+  for other in s.Pad:
+   if id!=other:
+    check(s.Pad[id].distance_to(s.Pad[other])>=s.PadR[id]+s.PadR[other],"new thumb buttons leave existing targets clear: "+id+" "+other)
  # Basic-only holding, no skill or dodge, through the actual rooms.
  s.start_run()
  s.touch(6,s.Pad.attack,true)
@@ -387,13 +481,11 @@ func run()->void:
    if enemy!=null:
     var distance: Vector2=enemy.p-s.hero.p
     movement=Vector2(signf(distance.x) if absf(distance.x)>65 else 0.0,signf(distance.y) if absf(distance.y)>15 else 0.0).limit_length()
+   elif s.exit_open:
+    movement=Vector2(1.0,clampf((s.EXIT_Y-s.hero.p.y)/37.0,-1.0,1.0)).limit_length()
    var hp: int=s.hero.hp
    s.step(movement)
    suffered=suffered or s.hero.hp<hp
-  elif s.phase=="reward":
-   s.card(0)
-  elif s.phase=="gate":
-   s.confirm()
   else:
    break
  s.touch(6,s.Pad.attack,false)
@@ -416,10 +508,6 @@ func run()->void:
     if closest.age==a[0]-8 and closest.move!="sweep":
      s.queue_action("dodge")
    s.step(s.input_vec)
-  elif s.phase=="reward":
-   finger(1,Vector2(351,403),true)
-  elif s.phase=="gate":
-   finger(1,Vector2(620,511),true)
   else:
    break
   max_room=maxi(max_room,s.room)

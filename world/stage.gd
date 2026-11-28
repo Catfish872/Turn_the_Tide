@@ -12,13 +12,32 @@ const SECOND_CD=108
 const RUSH_CD=145
 const EDDY_CD=232
 const DODGE_CD=51
+const COMBAT_SPEED_PERCENT=85
+const RUSH_LINK_TICKS=137
+const ECHO_MAX=2
+const ECHO_REFILL_TICKS=255
+const EXIT_X=1160.0
+const EXIT_Y=505.0
+const EXIT_LANE=65.0
+const EXIT_FADE_TICKS=26
+const CHASE_CD=151
+const BREAK_CD=248
+const JUGGLE_TICKS=147
+const INPUT_BUFFER_TICKS=27
+const JUGGLE_LINKS=3
+const HIT_LINKS={
+ "pike3":["sky_chase","tide_break"], "spear_lift":["sky_chase","tide_break"],
+ "pikeair":["sky_chase","tide_break"], "sky_chase":["attack","tide_break","skill"],
+ "rapid_thrust":["tide_break"], "pikeheavy":["tide_break"],
+}
+const ECHO_MOVES=["spear_lift","rapid_thrust","pikeheavy","pike_dive","tide_dash","sky_chase","tide_break"]
 const Updates=preload("res://scripts/update_checker.gd")
 const FontR=preload("res://assets/ui.otf")
 const ROOM_NAMES=["外堤","货栈","沉钟渠","铸潮台","锁潮门"]
 # Keep the old three-room record; five rooms are a different course.
 const BEST_RUN_PATH="user://saves/best_run_5.json"
-const Pad={"attack":Vector2(1101,620),"lift":Vector2(993,620),"skill":Vector2(1101,510),"jump":Vector2(1209,510),"dodge":Vector2(1209,620),"ult":Vector2(1209,400),"launch":Vector2(993,510),"rush":Vector2(993,400),"eddy":Vector2(1101,400)}
-const PadR={"attack":50.0,"lift":44.0,"skill":46.0,"jump":44.0,"dodge":44.0,"ult":47.0,"launch":44.0,"rush":44.0,"eddy":46.0}
+const Pad={"attack":Vector2(1101,620),"lift":Vector2(993,620),"skill":Vector2(1101,510),"jump":Vector2(1209,510),"dodge":Vector2(1209,620),"ult":Vector2(1209,400),"chase":Vector2(885,510),"break":Vector2(885,400),"launch":Vector2(993,510),"rush":Vector2(993,400),"eddy":Vector2(1101,400)}
+const PadR={"attack":50.0,"lift":44.0,"skill":46.0,"jump":44.0,"dodge":44.0,"ult":47.0,"chase":44.0,"break":44.0,"launch":44.0,"rush":44.0,"eddy":46.0}
 const ROLE_NAMES=["砚汐","赤翎","铃砂"]
 const ROLE_COLORS=[Color("#90ece2"),Color("#ff9574"),Color("#f0d386")]
 const CHAINS=[["cut1","cut2","cut3"],["pike1","pike2","pike3"],["bell1","bell2","bell3"]]
@@ -28,6 +47,7 @@ var fields: Array[TideField]=[]
 var held_attack_key:=false
 var command_motion:=Vector2.ZERO
 var render_fraction:=1.0
+var combat_clock:=0
 var active_slot:=1
 var banner:=0
 var banner_slot:=0
@@ -44,6 +64,7 @@ var rumble:=0.0
 var flash:=0.0
 var combo:=0
 var combo_age:=0
+var air_combo:=0
 var buffer: Array[Dictionary]=[]
 var fx: Array[Dictionary]=[]
 var trace: Array[Dictionary]=[]
@@ -53,7 +74,10 @@ var touch_pad: Dictionary={}
 var stick_id:=-999
 var stick_at:=Vector2(120,596)
 var stick_now:=Vector2.ZERO
-var route:=""
+var echo_charges:=1
+var echo_elapsed:=0
+var exit_open:=false
+var exit_fade:=0
 var audio={}
 var muted:=false
 var time_alive:=0.0
@@ -74,7 +98,9 @@ func _ready() -> void:
   add_child(p)
   audio_players.append(p)
  noise_rng.seed=41232
- audio={"swing":sound(.13,230,70,.32),"hit":sound(.14,108,52,.46),"air":sound(.27,425,855,.30),"boss":sound(.35,105,40,.4),"good":sound(.58,570,745,.06),"bell":sound(.48,1240,870,.03),"surge":sound(.31,460,85,.36),"pike":sound(.23,680,199,.26)}
+ audio={"swing":sound(.13,230,70,.32),"hit":sound(.14,108,52,.46),"air":sound(.27,425,855,.30),"boss":sound(.35,105,40,.4),"good":sound(.58,570,745,.06),"bell":sound(.48,1240,870,.03),"surge":sound(.31,460,85,.36),"pike":sound(.23,680,199,.26),
+ "impact_light":sound(.107,860,236,.56), "impact_guard":sound(.17,1130,695,.32),
+ "impact_heavy":impact_heavy_sound(), "windup":sound(.27,220,110,.30)}
  demo="--showcase" in OS.get_cmdline_user_args()
  start_run()
  if not demo:
@@ -94,12 +120,17 @@ func _ready() -> void:
  _ready_done=true
 func start_run() -> void:
  tick=0
+ combat_clock=0
  room=1
  next_id=1
  time_alive=0
- route=""
+ echo_charges=1
+ echo_elapsed=0
+ exit_open=false
+ exit_fade=0
  combo=0
  combo_age=0
+ air_combo=0
  hitstop=0
  transition=0
  rumble=0
@@ -118,28 +149,28 @@ func start_run() -> void:
 func spawn_wave() -> void:
  mobs.clear()
  if room==1:
-  add_mob("raider",Vector2(710,490),52)
-  add_mob("raider",Vector2(830,552),58)
-  add_mob("guard",Vector2(950,453),92)
+  add_mob("raider",Vector2(710,490),118)
+  add_mob("raider",Vector2(830,552),126)
+  add_mob("guard",Vector2(950,453),178)
  elif room==2:
-  add_mob("raider",Vector2(680,535),61)
-  add_mob("guard",Vector2(810,458),72)
-  add_mob("raider",Vector2(900,552),62)
-  add_mob("guard",Vector2(1015,488),68)
+  add_mob("raider",Vector2(680,535),138)
+  add_mob("guard",Vector2(810,458),164)
+  add_mob("raider",Vector2(900,552),138)
+  add_mob("guard",Vector2(1015,488),148)
  elif room==3:
-  add_mob("guard",Vector2(698,514),125)
-  add_mob("raider",Vector2(785,419),68)
-  add_mob("raider",Vector2(878,592),68)
-  add_mob("guard",Vector2(1020,480),115)
+  add_mob("guard",Vector2(698,514),214)
+  add_mob("raider",Vector2(785,419),148)
+  add_mob("raider",Vector2(878,592),148)
+  add_mob("guard",Vector2(1020,480),204)
  elif room==4:
-  add_mob("guard",Vector2(718,450),137)
-  add_mob("guard",Vector2(802,571),137)
-  add_mob("raider",Vector2(959,519),96)
-  add_mob("raider",Vector2(1110,451),90)
+  add_mob("guard",Vector2(718,450),235)
+  add_mob("guard",Vector2(802,571),235)
+  add_mob("raider",Vector2(959,519),174)
+  add_mob("raider",Vector2(1110,451),167)
  else:
-  add_mob("warden",Vector2(897,508),520)
-  add_mob("raider",Vector2(753,567),55)
-  add_mob("guard",Vector2(1000,453),65)
+  add_mob("warden",Vector2(897,508),735)
+  add_mob("raider",Vector2(753,567),142)
+  add_mob("guard",Vector2(1000,453),176)
 func add_mob(kind: String, at: Vector2, hp: int) -> Fighter:
  var h:=Fighter.new(next_id,kind,at,hp)
  h.wait=24+next_id*11%32
@@ -159,17 +190,44 @@ func _physics_process(delta: float) -> void:
  input_vec=keyboard()
  if stick_id!=-999:
   input_vec=stick_now
- if demo and phase=="fight":
+ if phase=="fight":
+  time_alive+=delta
+ advance_combat_clock(input_vec)
+
+## The fixed 60-Hz simulation stays unchanged. An integer phase accumulator
+## paces only the fight, including enemy AI, movement, cooldowns and effects.
+func advance_combat_clock(input_motion: Vector2) -> void:
+ if phase!="fight":
+  combat_clock=0
+  step(input_motion)
+  return
+ combat_clock+=COMBAT_SPEED_PERCENT
+ if combat_clock<100:
+  return
+ combat_clock-=100
+ if demo:
   autoplay()
- step(input_vec)
- time_alive+=delta if phase=="fight" else 0.0
+ step(input_vec if demo else input_motion)
+
 func _process(_delta: float) -> void:
- render_fraction=Engine.get_physics_interpolation_fraction() if is_physics_processing() else 1.0
+ if not is_physics_processing():
+  render_fraction=1.0
+ elif phase=="fight":
+  render_fraction=minf(1.0,(float(combat_clock)+Engine.get_physics_interpolation_fraction()*COMBAT_SPEED_PERCENT)/100.0)
+ else:
+  render_fraction=Engine.get_physics_interpolation_fraction()
  queue_redraw()
 
 func step(motion: Vector2) -> void:
  tick+=1
  if phase!="fight":
+  return
+ if exit_fade>0:
+  exit_fade+=1
+  if exit_fade==EXIT_FADE_TICKS/2:
+   next_room()
+  elif exit_fade>=EXIT_FADE_TICKS:
+   exit_fade=0
   return
  hero.snapshot()
  for enemy in mobs:
@@ -186,19 +244,32 @@ func step(motion: Vector2) -> void:
  combo_age=maxi(0,combo_age-1)
  if combo_age==0:
   combo=0
- for b in buffer:
-  b.left-=1
- while not buffer.is_empty() and buffer.front().left<0:
-  buffer.pop_front()
+  air_combo=0
+ for i in range(buffer.size()-1,-1,-1):
+  buffer[i].left-=1
+  if buffer[i].left<0:
+   buffer.remove_at(i)
  banner=maxi(0,banner-1)
  command_motion=motion
+ if echo_charges<ECHO_MAX:
+  echo_elapsed+=1
+  if echo_elapsed>=ECHO_REFILL_TICKS:
+   echo_elapsed=0
+   echo_charges+=1
  advance(hero)
- choose_player(motion)
+ if exit_open:
+  buffer.clear()
+  if hero.move=="" and hero.lock==0:
+   update_face(hero,motion.x)
+   move_input(hero,motion.limit_length(),Vector2(366,269),44.0,true)
+ else:
+  choose_player(motion)
  update_casts()
  for enemy in mobs:
-  if enemy.hp>0:
+  if enemy.hp>0 or enemy.slam_pending:
    advance(enemy)
-   drive_enemy(enemy)
+   if enemy.hp>0:
+    drive_enemy(enemy)
  if hero.live():
   apply_attack(hero)
  advance_fields()
@@ -215,14 +286,14 @@ func step(motion: Vector2) -> void:
  if hero.hp<=0:
   phase="lost"
   return
- if mobs.all(func(m): return m.hp<=0):
+ if not mobs.all(func(m): return m.hp<=0):
+  return
+ if transition<39:
   transition+=1
-  if transition>=39:
+  if transition==39:
    play("good")
-   if room==1:
-    phase="reward"
-   elif room<ROOM_NAMES.size():
-    phase="gate"
+   if room<ROOM_NAMES.size():
+    exit_open=true
    else:
     phase="won"
     var seconds:=maxi(1,roundi(time_alive))
@@ -230,7 +301,9 @@ func step(motion: Vector2) -> void:
      best_run=seconds
      if not demo and DisplayServer.get_name()!="headless":
       save_best()
- 
+ if exit_open and motion.x>.26 and hero.p.x>=EXIT_X and absf(hero.p.y-EXIT_Y)<=EXIT_LANE and hero.z<2.0:
+  exit_fade=1
+
 func advance(f: Fighter) -> void:
  f.ground+=1
  f.walking=false
@@ -257,6 +330,9 @@ func advance(f: Fighter) -> void:
  f.lift_cd=maxi(0,f.lift_cd-1)
  f.rush_cd=maxi(0,f.rush_cd-1)
  f.eddy_cd=maxi(0,f.eddy_cd-1)
+ f.chase_cd=maxi(0,f.chase_cd-1)
+ f.break_cd=maxi(0,f.break_cd-1)
+ f.impact_age=maxi(0,f.impact_age-1)
  f.wait=maxi(0,f.wait-1)
  f.lock=maxi(0,f.lock-1)
  f.decay=maxi(0,f.decay-1)
@@ -274,6 +350,9 @@ func advance(f: Fighter) -> void:
     f.weak=true
    elif f.type!="hero":
     f.wait=31
+ if f.move=="sky_chase" and f.chase_link and f.age==24:
+  f.hit_ids.clear()
+  play("pike")
  if f.move=="rapid_thrust":
   for row in Fighter.RAPID_IMPACTS:
    if f.age==int(row[0]):
@@ -283,11 +362,32 @@ func advance(f: Fighter) -> void:
   if f.flight_age==0:
    f.flight_span=maxi(17,roundi(maxf(0.0,f.vz)*120.0/1050.0))
   f.flight_age+=1
-  f.vz-=1050.0/60.0
+  if f.type!="hero":
+   f.juggle_age+=1
+  var gravity:=1050.0
+  if f.juggle_float>0:
+   f.juggle_float-=1
+   gravity=475.0
+  if f.follow_float>0:
+   f.follow_float-=1
+   gravity=520.0
+  if f.type!="hero" and f.airborne_hits==0 and f.decay>0:
+   gravity=810.0
+  f.vz-=gravity/60.0
   f.z=maxf(0.0,f.z+f.vz/60.0)
   if f.z==0.0:
    f.vz=0.0
    f.flight_age=0
+   f.airborne_hits=0
+   f.juggle_age=0
+   f.juggle_float=0
+   f.follow_float=0
+   if f.slam_pending:
+    f.slam_pending=false
+    f.lock=maxi(f.lock,14)
+    fx.append({"kind":"land","p":f.p,"life":20,"face":f.impact_face,"strength":3})
+    rumble=maxf(rumble,6.8)
+    play("impact_heavy")
    f.air_used=false
    f.air_dodge_used=false
    f.ground=0
@@ -295,9 +395,9 @@ func advance(f: Fighter) -> void:
  f.speed=f.speed.move_toward(Vector2.ZERO,22)
  clamp_to_stage(f)
 
-func move_input(f: Fighter, motion: Vector2, speed: Vector2, ramp: float, plant: bool) -> void:
+func move_input(f: Fighter, motion: Vector2, speed: Vector2, ramp: float, plant: bool, brake: float=68.0) -> void:
  var desired:=motion*speed
- var response:=ramp if desired.length_squared()>4.0 else 68.0
+ var response:=ramp if desired.length_squared()>4.0 else brake
  f.locomotion=f.locomotion.move_toward(desired,response)
  var prior:=f.p
  f.p+=f.locomotion/60.0
@@ -362,14 +462,33 @@ func choose_player(motion: Vector2) -> void:
    f.turned=true
    f.aim_id=-1
   move_input(f,Vector2(input.x,target_steer(f,input)),Vector2(165,190),31.0,false)
-  if f.age>=8 and f.age<=19:
-   f.p.x+=f.face*sin(PI*(f.age-7)/13.0)*5.5
+  var impact: int=Fighter.Action.pikeheavy[0]
+  if f.age>=impact-4 and f.age<=impact+7:
+   f.p.x+=f.face*sin(PI*float(f.age-impact+5)/13.0)*5.5
  elif f.move=="rapid_thrust":
   var pulse:=f.rapid_pulse()
   if pulse>=0:
    f.p.x+=f.face*(4.0+2.0*pulse)
-  if f.age<23:
+  if f.age<int(Fighter.RAPID_IMPACTS[2][0])+3:
    move_input(f,Vector2(0,target_steer(f,input)),Vector2(0,120),24.0,false)
+ elif f.move in ["pikeair","sky_chase"] and (f.z>0.0 or f.move=="sky_chase"):
+  var target:=air_target(f.aim_id,505.0)
+  if target!=null and f.age>=2 and f.age<=(26 if f.move=="sky_chase" else 14):
+   var offset:=target.p-f.p
+   var follow_x: float=clampf((absf(offset.x)-105.0)/50.0,0.0,1.0)*signf(offset.x)
+   var y: float=input.y if absf(input.y)>.18 else clampf(offset.y/38.0,-1.0,1.0)
+   move_input(f,Vector2(input.x if absf(input.x)>.38 else follow_x,y),Vector2(1240,400) if f.move=="sky_chase" else Vector2(287,208),205.0 if f.move=="sky_chase" else 58.0,false,255.0 if f.move=="sky_chase" else 68.0)
+  else:
+   move_input(f,input,Vector2(188,146),30.0,false)
+ elif f.move=="tide_break":
+  move_input(f,input,Vector2(143,155),38.0,false)
+  var row: Array=Fighter.Action[f.move]
+  var wind:=Motion.accent(f.move,f.age,int(row[0]),int(row[1]))
+  if f.move=="tide_break" and f.z>0.0 and f.age==int(row[0])-8:
+   f.follow_float=0
+   f.vz=-330.0
+  if f.age<=int(row[0])+4:
+   f.p.x+=float(f.face)*5.0*wind
  elif f.move=="eddy_cast":
   update_face(f,input.x)
   move_input(f,input,Vector2(118,111),24.0,false)
@@ -393,7 +512,14 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   recover=f.age>=threshold
  if f.move=="eddy_cast":
   recover=false
- var skill_ready:=free or recover or (f.move=="eddy_cast" and f.landed_effect)
+ if f.move=="sky_chase" and f.chase_link and f.age<29:
+  recover=false
+ var can_echo:=f.move=="eddy_cast" and f.landed_effect and echo_charges>0
+ var skill_ready:=free or recover or (can_echo and str({"chase":"sky_chase","break":"tide_break","launch":"spear_lift","lift":"rapid_thrust","skill":"pikeheavy","rush":"tide_dash"}.get(a,"")) in ECHO_MOVES)
+ var move_for_key: String={"chase":"sky_chase","break":"tide_break"}.get(a,a)
+ if not f.hit_ids.is_empty() and not f.live() and not (f.move=="sky_chase" and f.chase_link and f.age<29) and move_for_key in HIT_LINKS.get(f.move,[]):
+  if f.move!="rapid_thrust" or f.age>=int(Fighter.RAPID_IMPACTS[2][0])+int(Fighter.RAPID_IMPACTS[2][1]):
+   skill_ready=true
  if a=="dodge" and (on_ground or not f.air_dodge_used) and (free or recover) and f.dodge_cd==0:
   var dir:=motion.normalized() if motion.length()>.18 else Vector2(f.face,0)
   f.dodge_dir=dir
@@ -401,6 +527,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   if not on_ground:
    f.air_dodge_used=true
    f.vz=clampf(f.vz,-118,118)
+   f.follow_float=0
   f.start("dodge")
   f.dodge_reward=false
   f.dodge_cd=DODGE_CD
@@ -416,14 +543,16 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
    f.face=1 if motion.x>0 else -1
   fx.append({"p":f.p,"life":12,"kind":"dust","face":f.face})
   return true
- if a=="jump" and f.move in ["lift","spear_lift"] and f.age>=13 and not f.hit_ids.is_empty() and f.z<1:
+ if a=="jump" and f.move in ["lift","spear_lift"] and f.age>=int(Fighter.Action[f.move][0])+1 and not f.hit_ids.is_empty() and f.z<1:
+  var previous_target:=f.aim_id
   f.vz=474
   f.start("")
+  f.aim_id=previous_target
   return true
  if a=="attack":
   var chain: Array=CHAINS[f.slot]
   if not on_ground:
-   if not f.air_used and (free or recover):
+   if not f.air_used and (free or recover or (f.move=="sky_chase" and skill_ready)):
     f.air_used=true
     begin_player(AIR[f.slot],motion)
     return true
@@ -433,6 +562,22 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   elif recover and f.move in [chain[0],chain[1]]:
    begin_player(chain[1] if f.move==chain[0] else chain[2],motion)
    return true
+ if a=="chase" and skill_ready and f.chase_cd==0:
+  begin_player("sky_chase",motion)
+  var target:=air_target(f.aim_id,505.0)
+  if target!=null:
+   f.vz=clampf((target.z-f.z)*4.0+235.0,120.0,430.0)
+  elif not on_ground:
+   f.vz=maxf(f.vz,25.0)
+  f.chase_cd=CHASE_CD
+  return true
+ if a=="break" and skill_ready and f.break_cd==0:
+  begin_player("tide_break",motion)
+  if not on_ground:
+   f.follow_float=int(Fighter.Action.tide_break[0])-8
+   f.vz=clampf(f.vz,22.0,70.0)
+  f.break_cd=BREAK_CD
+  return true
  if a=="launch" and on_ground and skill_ready and f.lift_cd==0:
   begin_player("spear_lift",motion)
   f.lift_cd=LIFT_CD
@@ -444,6 +589,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
  if a=="skill" and f.second_cd==0 and skill_ready:
   var special: String="pikeheavy" if on_ground else "pike_dive"
   if not on_ground:
+   f.follow_float=0
    f.vz=-400
   begin_player(special,motion)
   f.second_cd=SECOND_CD
@@ -454,7 +600,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   f.rush_stage+=1
   begin_player("tide_dash",motion)
   if f.rush_stage<3:
-   f.rush_left=67
+   f.rush_left=RUSH_LINK_TICKS
   else:
    f.rush_left=0
    f.rush_cd=RUSH_CD
@@ -553,7 +699,7 @@ func hit_field(field: TideField, enemy: Fighter) -> void:
  combo_age=105
  if field.kind=="eddy":
   hero.energy=mini(100,hero.energy+3)
- fx.append({"kind":"hit","p":enemy.p-Vector2(0,enemy.z+39),"life":25,"n":damage,"face":hero.face,"enemy":false})
+ contact(hero,enemy,damage,2 if field.final_pulse() else 1,false,false)
  trace.append({"tick":tick,"event":field.kind,"move":field.kind,"attacker":field.source,"target":enemy.id,"pulse":field.pulse})
  if trace.size()>220:
   trace.pop_front()
@@ -563,14 +709,20 @@ func apply_attack(f: Fighter)->void:
   if enemy.hp>0 and f.intersects(enemy) and not f.hit_ids.has(enemy.id):
    hit(f,enemy)
 
+func air_target(id: int,reach: float) -> Fighter:
+ for e in mobs:
+  if e.id==id and e.hp>0 and e.z>4.0 and absf(e.p.x-hero.p.x)<=reach and absf(e.p.y-hero.p.y)<137.0:
+   return e
+ return null
+
 func select_target(move: String,motion: Vector2) -> Fighter:
  var row: Array=Fighter.Action[move]
- var radius_x:=minf(410.0,float(row[3])+52.0)
+ var radius_x:=505.0 if move=="sky_chase" else minf(410.0,float(row[3])+52.0)
  var radius_y:=clampf(float(row[4])+30.0,55.0,126.0)
  var best: Fighter=null
  var score:=INF
  for m in mobs:
-  if m.hp<=0 or m.z-hero.z>maxf(105.0,float(row[6])):
+  if m.hp<=0 or (move!="sky_chase" and not hero.vertical_reach(m.z,row)):
    continue
   var d:=m.p-hero.p
   if absf(d.x)>radius_x or absf(d.y)>radius_y:
@@ -580,6 +732,10 @@ func select_target(move: String,motion: Vector2) -> Fighter:
   if absf(motion.y)>.42 and absf(motion.x)<.44 and d.y*motion.y < -11.0:
    continue
   var rank:=absf(d.x)+absf(d.y)*2.05+(36.0 if d.x*hero.face<0 else 0.0)
+  if move in ["pikeair","sky_chase","tide_break"] and m.z>4.0:
+   rank-=95.0
+   if m.id==hero.aim_id:
+    rank-=65.0
   if rank<score:
    score=rank
    best=m
@@ -596,23 +752,30 @@ func target_steer(f: Fighter,motion: Vector2) -> float:
  return 0.0
 
 func begin_player(move: String,motion: Vector2) -> void:
- if hero.move=="eddy_cast" and move in ["spear_lift","rapid_thrust","pikeheavy","pike_dive","tide_dash"]:
+ if hero.move=="eddy_cast" and echo_charges>0 and move in ECHO_MOVES:
   for field in fields:
    if field.kind=="eddy" and not field.detached:
+    echo_charges-=1
     field.detached=true
     field.actor_p=hero.p
     field.actor_face=hero.face
     trace.append({"tick":tick,"event":"afterimage","move":move,"attacker":hero.id,"target":-1})
+    play("bell")
+    break
  var target:=select_target(move,motion)
  if absf(motion.x)>.30:
   hero.face=1 if motion.x>0 else -1
  elif target!=null and absf(target.p.x-hero.p.x)>9.0:
   hero.face=1 if target.p.x>hero.p.x else -1
+ # Bleed off the lunge on a chain so a quick input cannot coast past the
+ # selected target during the next weapon's wind-up.
+ if hero.move=="sky_chase" and target!=null and absf(motion.x)<.38:
+  hero.locomotion.x=clampf(hero.locomotion.x,-235.0,235.0)
  hero.face_intent=hero.face
  hero.start(move)
  if target!=null:
   hero.aim_id=target.id
- play(str({"spear_lift":"air","pikeheavy":"surge","pike_dive":"pike","tide_dash":"pike","eddy_cast":"bell","ritual_cast":"surge"}.get(move,"swing")))
+ play(str({"spear_lift":"air","pikeheavy":"surge","pike_dive":"pike","tide_dash":"pike","eddy_cast":"bell","ritual_cast":"surge","sky_chase":"air","tide_break":"windup"}.get(move,"swing")))
  record("move",hero,null)
 
 func boss_control(enemy: Fighter,frames: int) -> void:
@@ -662,6 +825,7 @@ func drive_enemy(e: Fighter) -> void:
 func hit(source: Fighter,target: Fighter) -> void:
  source.hit_ids[target.id]=true
  var row: Array=source.attack_row()
+ var was_air:=target.z>4.0
  var damage:=int(row[7])
  var friendly:=source.type=="hero"
  var basic:=friendly and source.move in ["pike1","pike2","pike3","pikeair"]
@@ -671,14 +835,12 @@ func hit(source: Fighter,target: Fighter) -> void:
   var gain:=4 if source.move in ["cut1","cut2","cut3","pike1","pike2","pike3","bell1","bell2","bell3"] else 7
   if source.move!="pike_ult":
    hero.energy=mini(100,hero.energy+gain)
- if friendly and route=="刃":
-  damage+=5
  if friendly and target.weak:
   damage+=9
  var armored:=target.type=="warden" and target.move!="" and not target.weak
  var blocked:=false
  if target.type=="guard" and target.move=="" and target.lock==0 and target.z<1 and source.z<1:
-  if (source.p.x-target.p.x)*target.face>0 and source.move not in ["lift","cut3","dashcut","wave","surge","pike_ult","bell_ult","spear_lift","pikeheavy","pike_dive","rapid_thrust"]:
+  if (source.p.x-target.p.x)*target.face>0 and source.move not in ["lift","cut3","dashcut","wave","surge","pike_ult","bell_ult","spear_lift","pikeheavy","pike_dive","rapid_thrust","tide_break"]:
    blocked=true
  if armored:
   damage=roundi(damage*.8)
@@ -686,7 +848,7 @@ func hit(source: Fighter,target: Fighter) -> void:
   damage=maxi(1,roundi(damage*.45))
   target.wait=0
  var suppress_basic_reaction:=false
- if basic:
+ if basic and not (source.move=="pikeair" and was_air):
   if target.basic_guard>0:
    suppress_basic_reaction=true
   else:
@@ -704,38 +866,80 @@ func hit(source: Fighter,target: Fighter) -> void:
    damage=maxi(1,roundi(damage*(.50 if target.type=="guard" else (.55 if target.type=="warden" else .72))))
  target.hp=maxi(0,target.hp-damage)
  target.flash=8
- if friendly and (source.move in ["spear_lift","pikeheavy","pike_dive"] or (source.move=="rapid_thrust" and source.rapid_pulse()==2)):
+ if friendly and (source.move in ["spear_lift","pikeheavy","pike_dive","tide_break"] or (source.move=="rapid_thrust" and source.rapid_pulse()==2)):
   boss_control(target,7)
  var lift:=float(row[8])
- if lift>0 and not armored and not suppress_basic_reaction and target.type!="warden" and target.stagger<3:
+ if friendly and was_air and source.move=="sky_chase" and source.age<24:
+  source.chase_link=true
+ var air_link:=friendly and was_air and source.move in ["pikeair","sky_chase"]
+ if air_link and target.type!="warden" and target.airborne_hits<JUGGLE_LINKS and target.juggle_age<JUGGLE_TICKS:
+  target.airborne_hits+=1
+  target.juggle_float=20
+  target.vz=clampf(maxf(target.vz,159.0-26.0*target.airborne_hits),0.0,165.0)
+  if source.z>4.0:
+   source.vz=maxf(source.vz,58.0 if source.move=="sky_chase" else 39.0)
+   source.follow_float=21
+ elif not air_link and lift>0 and not armored and not suppress_basic_reaction and target.type!="warden" and target.stagger<3 and target.juggle_age<JUGGLE_TICKS:
   target.vz=lift
   target.z=maxf(1,target.z)
-  if route=="风" and friendly:
-   target.vz+=63
   target.stagger+=1
   target.decay=100
  if lift<0 and target.z>0 and target.type!="warden":
   target.vz=lift
+  target.juggle_float=0
+  target.slam_pending=source.move in ["tide_break","pike_dive"]
  if not armored and not blocked and not suppress_basic_reaction and target.type!="warden":
   target.start("")
   target.lock=(10 if source.move=="pike3" else 7) if basic else (19 if source.move in ["lift","cut3","dive","spear_lift"] else 13)
   target.locomotion=Vector2.ZERO
-  target.speed=Vector2(source.face*(118 if target.type!="warden" else 44),0)
+  var push:=118.0
+  if air_link or was_air and lift<0.0:
+   push=34.0
+  elif source.move=="tide_break":
+   push=240.0
+  elif source.move=="spear_lift":
+   push=85.0
+  target.speed=Vector2(source.face*push,0)
  if target==hero:
   hero.inv=24
   if source.move=="sweep":
    hero.vz=260
    hero.z=maxf(1,hero.z)
   combo=0
+  air_combo=0
  else:
   combo+=1
+  if was_air:
+   air_combo+=1
   combo_age=105
- fx.append({"kind":"hit","p":target.p-Vector2(0,target.z+39),"life":25,"n":damage,"face":source.face,"enemy":target==hero})
- hitstop=maxi(hitstop,(1 if source.move=="rapid_thrust" and source.rapid_pulse()<2 else 3) if friendly else 5)
- rumble=4.6 if friendly else 8.5
- flash=.12
- play("hit")
+ var strength:=2
+ if source.move in ["pike1","pike2","pikeair","sky_chase"] or (source.move=="rapid_thrust" and source.rapid_pulse()<2):
+  strength=1
+ elif source.move in ["tide_break","pike_dive","sweep"]:
+  strength=3
+ contact(source,target,damage,strength,blocked or suppress_basic_reaction)
  record("hit",source,target)
+func contact(source: Fighter,target: Fighter,damage: int,strength: int,blocked: bool=false,freeze: bool=true) -> void:
+ var is_enemy:=target==hero
+ var first_this_tick:=hitstop==0
+ target.impact_age=15
+ target.impact_strength=strength
+ target.impact_face=source.face
+ target.impact_blocked=blocked
+ var center:=target.p-Vector2(float(source.face)*12.0,target.z+(66.0 if target.type=="warden" else 54.0))
+ fx.append({"kind":"hit","p":center,"life":25,"n":damage,"face":source.face,
+  "enemy":is_enemy,"strength":strength,"blocked":blocked,"airborne":target.z>4.0})
+ if not freeze:
+  return
+ var pause: int=2 if blocked else ([0,4,6,9][strength] if not is_enemy else 7)
+ if source.move=="rapid_thrust" and source.rapid_pulse()<2:
+  pause=1
+ hitstop=maxi(hitstop,pause)
+ rumble=maxf(rumble,1.4 if blocked else [0.0,2.5,5.1,8.0][strength])
+ flash=maxf(flash,.05 if blocked else [.0,.08,.13,.22][strength])
+ if first_this_tick:
+  play("impact_guard" if blocked else ["hit","impact_light","hit","impact_heavy"][strength])
+
 func clamp_to_stage(f: Fighter) -> void:
  f.p.x=clampf(f.p.x,60,1220)
  f.p.y=clampf(f.p.y,MIN_Y,MAX_Y)
@@ -744,13 +948,25 @@ func record(event: String,src: Fighter,target: Fighter)->void:
  if trace.size()>220:
   trace.pop_front()
 func queue_action(action: String)->void:
- buffer.append({"key":action,"left":18})
+ # Keep distinct intended commands in order. A still-pending same button
+ # simply refreshes its window instead of filling all four queue slots.
+ for pending in buffer:
+  if pending.key==action:
+   pending.left=INPUT_BUFFER_TICKS
+   return
+ buffer.append({"key":action,"left":INPUT_BUFFER_TICKS})
  if buffer.size()>4:
   buffer.pop_front()
 
 func next_room() -> void:
  room+=1
+ exit_open=false
  transition=0
+ fx.clear()
+ combo=0
+ combo_age=0
+ air_combo=0
+ hero.hp=mini(hero.max_hp,hero.hp+33)
  fields.clear()
  hero.p=Vector2(250,524)
  hero.locomotion=Vector2.ZERO
@@ -768,16 +984,14 @@ func next_room() -> void:
  hero.rush_stage=0
  hero.rush_left=0
  hero.eddy_cd=0
+ hero.chase_cd=0
+ hero.break_cd=0
+ hero.dodge_cd=0
  hero.snapshot()
  hero.start("")
  buffer.clear()
  spawn_wave()
  phase="fight"
-func card(which: int)->void:
- if phase=="reward":
-  route=["刃","风","甲"][which]
-  hero.hp=mini(hero.max_hp,hero.hp+(54 if which==2 else 33))
-  next_room()
 func save_best()->void:
  if DirAccess.make_dir_recursive_absolute("user://saves")!=OK:
   return
@@ -809,9 +1023,6 @@ func confirm()->void:
   return
  if phase in ["title","won","lost"]:
   start_run()
- elif phase=="gate":
-  hero.hp=mini(hero.max_hp,hero.hp+33)
-  next_room()
 func keyboard()->Vector2:
  var x:=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
  var y:=float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
@@ -824,7 +1035,7 @@ func _input(e: InputEvent)->void:
  if e is InputEventKey and e.keycode==KEY_J and not e.echo:
   held_attack_key=e.pressed
  if e is InputEventKey and e.pressed and not e.echo:
-  var keys: Dictionary={KEY_J:"attack",KEY_K:"lift",KEY_L:"skill",KEY_I:"launch",KEY_O:"rush",KEY_P:"eddy",KEY_SPACE:"jump",KEY_SHIFT:"dodge",KEY_U:"ult"}
+  var keys: Dictionary={KEY_J:"attack",KEY_K:"lift",KEY_L:"skill",KEY_I:"launch",KEY_O:"rush",KEY_P:"eddy",KEY_Y:"chase",KEY_T:"break",KEY_SPACE:"jump",KEY_SHIFT:"dodge",KEY_U:"ult"}
   if e.keycode==KEY_ESCAPE and update_ui:
    update_ui=false
   elif e.keycode==KEY_U and phase=="title":
@@ -840,8 +1051,6 @@ func _input(e: InputEvent)->void:
    debug_boxes=not debug_boxes
   elif e.keycode==KEY_M:
    muted=not muted
-  elif e.keycode in [KEY_1,KEY_2,KEY_3]:
-   card(e.keycode-KEY_1)
  elif e is InputEventScreenTouch:
   touch(e.index,e.position,e.pressed)
  elif e is InputEventScreenDrag and e.index==stick_id:
@@ -873,11 +1082,6 @@ func touch(index: int,at: Vector2,down: bool)->void:
  if phase=="title" and Rect2(1030,37,203,54).has_point(at):
   show_updates()
   return
- if phase=="reward":
-  for i in 3:
-   if Rect2(216+i*289,335,264,167).has_point(at):
-    card(i)
-  return
  if phase!="fight":
   if Rect2(453,478,374,91).has_point(at):
    confirm()
@@ -887,7 +1091,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
   return
  var best_key:=""
  var best:=1.0
- for key in Pad:
+ for key in ([] if exit_open else Pad.keys()):
   var dist: float=at.distance_to(Pad[key])/(float(PadR[key])+7.0)
   if dist<best:
    best=dist
@@ -907,7 +1111,7 @@ func autoplay()->void:
    nearest=hero.p.distance_squared_to(m.p)
    target=m
  if target==null:
-  input_vec=Vector2.ZERO
+  input_vec=Vector2(1.0,clampf((EXIT_Y-hero.p.y)/37.0,-1.0,1.0)).limit_length() if exit_open else Vector2.ZERO
   return
  var d:=target.p-hero.p
  input_vec=Vector2(signf(d.x) if absf(d.x)>156 else 0, signf(d.y) if absf(d.y)>12 else 0).limit_length()
@@ -921,6 +1125,10 @@ func autoplay()->void:
    action="lift"
   elif tick%27==0 and hero.second_cd==0:
    action="skill"
+  elif target.z>8 and hero.chase_cd==0:
+   action="chase"
+  elif target.z>8 and hero.break_cd==0:
+   action="break"
   elif tick%63==0 and hero.eddy_cd==0:
    action="eddy"
   queue_action("jump" if target.move=="sweep" else action)
@@ -939,6 +1147,16 @@ func sound(seconds: float,hz0: float,hz1: float,noisy: float)->AudioStreamWAV:
  s.mix_rate=22050
  s.data=b
  return s
+func impact_heavy_sound()->AudioStreamWAV:
+ var stream:=sound(.33,102,39,.38)
+ var bytes:=stream.data
+ for i in bytes.size()/2:
+  var time:=float(i)/22050.0
+  var clang: float=(sin(TAU*937.0*time)*.65+sin(TAU*1579.0*time)*.35)*exp(-time*38.0)
+  bytes.encode_s16(i*2,clampi(bytes.decode_s16(i*2)+roundi(clang*6400.0),-32768,32767))
+ stream.data=bytes
+ return stream
+
 func play(key: String)->void:
  if muted or not audio.has(key) or DisplayServer.get_name()=="headless":
   return
@@ -946,6 +1164,7 @@ func play(key: String)->void:
  audio_cursor=(audio_cursor+1)%audio_players.size()
  p.stream=audio[key]
  p.volume_db=-12
+ p.pitch_scale=float(COMBAT_SPEED_PERCENT)/100.0 if phase=="fight" else 1.0
  p.play()
 func _draw()->void:
  if hero!=null:

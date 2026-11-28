@@ -35,6 +35,8 @@ func capture()->void:
  game.mobs[0].start("sweep")
  game.mobs[0].age=39
  await shot("warden-warning")
- game.phase="reward"
- await shot("upgrade")
+ for m in game.mobs:
+  m.hp=0
+ for n in 45: game.step(Vector2.ZERO)
+ await shot("exit-open")
  quit()

@@ -20,6 +20,8 @@ const MOVES := {
  "pike_dive":["plunge","heavy_fx",true],
  "pike_ult":["sweep","heavy_fx",false],
  "tide_dash":["thrust","rush_fx",false],
+ "sky_chase":["air_jab","thrust_fx",false],
+ "tide_break":["plunge","heavy_fx",false],
  "eddy_cast":["eddy_body","eddy",false],
  "ritual_cast":["sweep","ritual",false],
 }
@@ -70,23 +72,25 @@ static func sampled_frame(count: int,age: int,onset: int,duration: int,total: in
 
 static func link_tick(move: String,onset: int,duration: int,total: int) -> int:
  match move:
-  "pike1": return 17
-  "pike2": return 18
-  "pike3": return 23
-  "pikeair": return 23
+  "pike1": return 19
+  "pike2": return 22
+  "pike3": return 29
+  "pikeair": return 25
+  "sky_chase": return 31
+  "tide_break": return 43
  return maxi(onset+duration-1,total-7)
 
 static func pose_index(move: String, age: int, onset: int, duration: int, total: int) -> int:
 
  if move=="rapid_thrust":
-  var map: Array=[Vector2(0,0),Vector2(6,4),Vector2(13,10),Vector2(20,16),Vector2(33,22)]
+  var map: Array=[Vector2(0,0),Vector2(10,4),Vector2(17,10),Vector2(24,16),Vector2(41,22)]
   for i in range(1,map.size()):
    var right: Vector2=map[i]
    if age<=right.x:
     var left: Vector2=map[i-1]
     return roundi(lerpf(left.y,right.y,(age-left.x)/(right.x-left.x)))
   return 22
- var count:=23 if move in ["pikeair","pike_dive","eddy_cast"] else 17
+ var count:=23 if move in ["pikeair","pike_dive","sky_chase","tide_break","eddy_cast"] else 17
  var span:=total
  if move in ["pike1","pike2","pike3","pikeair"]:
   span=mini(total,link_tick(move,onset,duration,total)+1)
@@ -107,3 +111,10 @@ static func field_frame(kind: String, age: int) -> int:
 
 static func reach_scale(age: int, onset: int, duration: int) -> float:
  return lerpf(.78,1.0,clampf(float(age-onset+1)/maxi(1,mini(4,duration)),0,1))
+
+## One directional anticipation, extension, then return; never a repeating shake.
+static func accent(move: String,age: int,onset: int,active: int) -> float:
+ var t:=float(age-onset)
+ if t<0:
+  return -.81*smoothstep(-12.0,-2.0,t)*(1.0-smoothstep(-2.0,0.0,t))
+ return (1.0-smoothstep(0.0,float(active+8),t))
