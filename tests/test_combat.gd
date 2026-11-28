@@ -29,12 +29,62 @@ func finger(id: int,at: Vector2,down: bool)->void:
  e.position=at
  e.pressed=down
  s._input(e)
+func real_touch(index: int,at: Vector2,down: bool)->void:
+ var event:=InputEventScreenTouch.new()
+ event.index=index
+ event.position=root.get_final_transform()*at
+ event.pressed=down
+ Input.parse_input_event(event)
+ Input.flush_buffered_events()
+
+func update_touch_regression()->void:
+ var tag:="android-v9.8.7"
+ var url:="https://github.com/Catfish872/Turn_the_Tide/releases/download/"+tag+"/"
+ var candidate:={"status":"available","tag":tag,"version_name":"9.8.7","version_code":90807,"content_manifest":url+"content-manifest.json","content_signature":url+"content-manifest.sig"}
+ s.update_ui=true
+ s.update._set_state(candidate)
+ var old_mouse:=Input.emulate_mouse_from_touch
+ var old_touch:=Input.emulate_touch_from_mouse
+ Input.emulate_mouse_from_touch=true
+ Input.emulate_touch_from_mouse=false
+ s.set_process_input(true)
+ real_touch(0,Vector2(470,565),true)
+ real_touch(0,Vector2(470,565),false)
+ check(s.update.content_downloader.busy and s.update_state.diag.phase=="queued","one physical touch cannot immediately cancel update through its emulated mouse event")
+ s.update.cancel_download()
+ await process_frame
+ await process_frame
+ check(s.update_state.status=="download_error" and s.update_state.diag.code=="CANCELLED","cancel before deferred work cannot repaint a dead download")
+ s.update_ui=false
+ var m:=fixture(Vector2(484,512))
+ real_touch(0,s.Pad.attack,true)
+ real_touch(0,s.Pad.attack,false)
+ check(s.buffer.size()==1 and m.hp==200,"one touch enqueues one combat command")
+ Input.emulate_mouse_from_touch=false
+ Input.emulate_touch_from_mouse=true
+ s.buffer.clear()
+ var mouse:=InputEventMouseButton.new()
+ mouse.position=root.get_final_transform()*s.Pad.attack
+ mouse.button_index=MOUSE_BUTTON_LEFT
+ mouse.pressed=true
+ Input.parse_input_event(mouse)
+ Input.flush_buffered_events()
+ check(s.buffer.size()==1,"native mouse works without its emulated touch duplicate")
+ var up:=mouse.duplicate() as InputEventMouseButton
+ up.pressed=false
+ Input.parse_input_event(up)
+ Input.flush_buffered_events()
+ Input.emulate_mouse_from_touch=old_mouse
+ Input.emulate_touch_from_mouse=old_touch
+ s.set_process_input(false)
+
 func run()->void:
  s=Scene.instantiate()
  root.add_child(s)
  s.set_physics_process(false)
  s.set_process_input(false)
  check(s._ready_done,"first boot")
+ await update_touch_regression()
  var m:=fixture(Vector2(346,568))
  action("attack")
  advance(22)

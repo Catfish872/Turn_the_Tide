@@ -7,6 +7,13 @@ class SilentIndex extends Updates:
 	func _send_request(_url: String, _headers: PackedStringArray) -> Error:
 		return OK
 
+class NoDispatch extends Downloader:
+	func _request_deadline_ms(_destination: String) -> int:
+		return 110
+	func _fetch(_url: String, _limit: int, _destination: String = "") -> Dictionary:
+		await get_tree().create_timer(0.5).timeout
+		return {}
+
 class SilentTransport extends Downloader:
 	var mode := "manifest"
 	var first_request: HTTPRequest
@@ -94,7 +101,7 @@ func run() -> void:
 		var terminal := await _next_terminal(silent)
 		check(terminal.status == "download_error" and not silent.busy and silent._request == null, "error releases request and busy state: " + mode)
 		check(Time.get_ticks_msec() - started_at < 700, "bounded completion: " + mode)
-		check(states[0].message.contains("读取更新清单"), "manifest stage visible")
+		check(states.any(func(x):return x.message.contains("读取更新清单")), "manifest stage visible")
 		match mode:
 			"manifest", "start_error":
 				check(terminal.message.contains("更新清单"), "manifest failure is distinct")
@@ -143,5 +150,14 @@ func run() -> void:
 	check(bridge.diagnostic_report().contains("DEADLINE_NO_CALLBACK"),"report survives fresh updater instance")
 	bridge.queue_free()
 	index.queue_free()
+	var blocked := NoDispatch.new()
+	root.add_child(blocked)
+	blocked.begin(result)
+	var before_request := await _next_terminal(blocked)
+	check(not blocked.busy and before_request.diag.code=="DEADLINE_BEFORE_REQUEST","independent watchdog survives a coroutine blocked before any request")
+	check(before_request.diag.phase=="manifest" and before_request.diag.limit_ms==110 and not before_request.diag.request_started,"missing dispatch is visible in copied diagnostics")
+	await create_timer(.6).timeout
+	check(not blocked.busy,"late coroutine cannot reopen a completed operation")
+	blocked.queue_free()
 	print("CONTENT_DOWNLOADER %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

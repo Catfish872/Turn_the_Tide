@@ -330,6 +330,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 	d.result=result
 	d.http=response_code
 	d.rx=maxi(int(d.rx),body.size())
+	if int(d.rx)>int(d.expected):
+		d.expected=0
 	var next_state := evaluate_response(result,response_code,body,local_version)
 	if next_state.has("tag"):
 		d.tag=next_state.tag

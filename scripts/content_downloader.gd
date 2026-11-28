@@ -21,6 +21,7 @@ var _phase := ""
 var _tag := ""
 var _phase_started := 0
 var _watch_ms := 0
+var _request_dispatched := false
 var _last_sample := {}
 var _object_index := 0
 var _object_total := 0
@@ -31,12 +32,30 @@ static func trusted_asset(url: String, tag: String, name: String) -> bool:
 	pattern.compile("^android-v[0-9]+\\.[0-9]+\\.[0-9]+$")
 	return pattern.search(tag) != null and url == RELEASES + tag + "/" + name
 
+func _ready() -> void:
+	process_mode=Node.PROCESS_MODE_ALWAYS
+
 func _process(delta: float) -> void:
-	_progress_clock += delta
-	if _progress_clock < 0.3:
+	if not busy:
 		return
-	_progress_clock = 0.0
-	if busy:
+	# Start the deadline before any deferred/coroutine work. Landing here
+	# without an HTTPRequest is itself an actionable diagnostic.
+	if _watch_ms>0 and Time.get_ticks_msec()-_phase_started>=_watch_ms:
+		var d := _diagnostic()
+		_last_sample=d
+		_generation+=1
+		_cancelled=true
+		var code := "DEADLINE_BEFORE_REQUEST"
+		if _request!=null:
+			code="DEADLINE_NO_CALLBACK"
+			_release_request(_request)
+		elif _request_dispatched:
+			code="DEADLINE_AFTER_REQUEST"
+		_fail("下载等待超时，已完成的内容会保留。",code)
+		return
+	_progress_clock+=delta
+	if _progress_clock>=.3:
+		_progress_clock=0.0
 		_publish("downloading", _headline)
 
 func _diagnostic(code := "") -> Dictionary:
@@ -44,8 +63,14 @@ func _diagnostic(code := "") -> Dictionary:
 	if _request != null:
 		_last_sample=Diag.sample(_request,_phase_started,_watch_ms)
 		d=_last_sample.duplicate()
-	if not d.has("elapsed_ms"):
-		d.elapsed_ms=maxi(0,Time.get_ticks_msec()-_phase_started)
+	d.elapsed_ms=maxi(0,Time.get_ticks_msec()-_phase_started)
+	if _watch_ms>0:
+		d.limit_ms=_watch_ms
+		d.request_started=_request_dispatched
+		if not d.has("rx"):
+			d.rx=0
+	if int(d.get("expected",0))<int(d.get("rx",0)):
+		d.expected=0
 	d.phase=_phase
 	d.tag=_tag
 	d.object_index=_object_index
@@ -65,6 +90,12 @@ func _enter(phase: String, message: String) -> void:
 	_phase=phase
 	_phase_started=Time.get_ticks_msec()
 	_watch_ms=0
+	match phase:
+		"queued", "manifest", "signature":
+			_watch_ms=_request_deadline_ms("")
+		"object":
+			_watch_ms=OBJECT_DEADLINE_MS
+	_request_dispatched=false
 	_last_sample={}
 	_headline=message
 	_publish("downloading",message)
@@ -115,6 +146,7 @@ func _fetch(url: String, limit: int, destination: String = "") -> Dictionary:
 			completed.append_array([result, code, body]),
 		CONNECT_ONE_SHOT
 	)
+	_request_dispatched=true
 	var start_error := _start_request(request, url)
 	if start_error != OK:
 		_last_sample=Diag.sample(request,_phase_started,_watch_ms)
@@ -167,10 +199,14 @@ func begin(candidate: Dictionary) -> Error:
 	_object_index=0
 	_object_total=0
 	_generation += 1
-	_run.call_deferred(candidate, _generation)
+	var generation:=_generation
+	_enter("queued","正在准备更新请求……")
+	_run.call_deferred(candidate, generation)
 	return OK
 
 func _run(candidate: Dictionary, generation: int) -> void:
+	if generation!=_generation:
+		return
 	_enter("manifest","正在读取更新清单……")
 	var response: Dictionary = await _fetch(candidate.content_manifest, MANIFEST_LIMIT)
 	if generation != _generation:

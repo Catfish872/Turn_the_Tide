@@ -1,6 +1,6 @@
 extends RefCounted
 
-const PHASE := {"index":"检查版本","manifest":"读取清单","signature":"读取签名","verify":"验证签名与版本","platform":"检查平台","cache":"核对本机素材","object":"下载变化内容","hash":"校验文件","stage":"保存待更新版本","done":"等待重启"}
+const PHASE := {"queued":"准备请求","index":"检查版本","manifest":"读取清单","signature":"读取签名","verify":"验证签名与版本","platform":"检查平台","cache":"核对本机素材","object":"下载变化内容","hash":"校验文件","stage":"保存待更新版本","done":"等待重启"}
 const CONNECTION := ["未连接","解析域名","建立连接","连接失败","已连接","等待响应","接收数据","中断","TLS 握手失败"]
 const RESULT := {
 	HTTPRequest.RESULT_SUCCESS:"成功", HTTPRequest.RESULT_CHUNKED_BODY_SIZE_MISMATCH:"数据不完整",
@@ -55,6 +55,8 @@ static func lines(d: Dictionary) -> PackedStringArray:
 		detail=CONNECTION[connection]
 	if d.has("result"):
 		detail=result_label(int(d.result))
+	if d.has("request_started") and not d.request_started and detail.is_empty():
+		detail="请求尚未发出"
 	if int(d.get("http",0))>0:
 		detail+="   HTTP %d"%int(d.http)
 	if d.has("code"):
@@ -63,7 +65,7 @@ static func lines(d: Dictionary) -> PackedStringArray:
 
 static func safe_copy(d: Dictionary) -> Dictionary:
 	var row := {}
-	for k in ["phase","tag","code","elapsed_ms","limit_ms","rx","expected","connection","result","http","object_index","object_total","all_rx","all_total"]:
+	for k in ["phase","tag","code","elapsed_ms","limit_ms","rx","expected","connection","request_started","result","http","object_index","object_total","all_rx","all_total"]:
 		if d.has(k):
 			row[k]=d[k]
 	return row

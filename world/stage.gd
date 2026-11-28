@@ -530,6 +530,10 @@ func keyboard()->Vector2:
  var y:=float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
  return Vector2(x,y).limit_length()
 func _input(e: InputEvent)->void:
+ # This scene handles both native touch and mouse. Godot's emulated
+ # duplicate must never dispatch a second button press (download -> cancel).
+ if e.device==InputEvent.DEVICE_ID_EMULATION and (e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag):
+  return
  if e is InputEventKey and e.pressed and not e.echo:
   var keys: Dictionary={KEY_J:"attack",KEY_K:"lift",KEY_L:"skill",KEY_I:"launch",KEY_SPACE:"jump",KEY_SHIFT:"dodge",KEY_U:"ult"}
   if e.keycode==KEY_ESCAPE and update_ui:
