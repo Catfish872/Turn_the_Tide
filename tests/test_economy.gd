@@ -1,5 +1,6 @@
 extends SceneTree
 const P=preload("res://world/harbor_progress.gd")
+const LootFixture=preload("res://tests/loot_fixture.gd")
 const Level=preload("res://main.tscn")
 const UI=preload("res://world/harbor_menu.gd")
 const MAIN=["warehouse","watergate","hunt","marsh","altar","rail","forge","bridge","beacon","aerie","priory","cathedral","citadel"]
@@ -37,7 +38,7 @@ func run()->void:
   var result:Dictionary={}
   var milestone:=int(P.ROUTES[route].get("goal",0))
   for r in 10:
-   result=profile.complete(route,3,[])
+   result=LootFixture.recover_terminal(profile,route,3)
    if profile.level()>=milestone:break
   check(not result.is_empty(),"route unlocks through normal chain "+route)
   if route=="watergate": check(result.skills==["lift"],"level five results announce rapid thrust")
@@ -47,7 +48,7 @@ func run()->void:
  check(profile.state.gold>=729,"campaign without drops or side quests can afford both level-50 upgrades")
  check(profile.buy("veteran_spear").begins_with("已") and profile.buy("veteran_coat").begins_with("已"),"both level 50 blue pieces before first endgame run, no lotto or side content")
  var repeat:=profile.complete("citadel",1,[])
- check(repeat.gold==roundi(P.ROUTES.citadel.gold*.45),"transition allowance does not inflate repeat payouts")
+ check(repeat.gold==0 and repeat.iron==0 and repeat.loot_gear.is_empty(),"unopened cache cannot grant coins, iron, or gear on clear")
  var safe:Dictionary={}
  var risky:Dictionary={}
  var gold_safe:=0
@@ -95,14 +96,14 @@ func run()->void:
  check(stage.harbor_compare.is_empty(),"comparison modal closes on touch")
 
  for i in range(5):
-  profile.complete("abyss",1,[])
+  LootFixture.recover_terminal(profile,"abyss",1)
  check(not profile.state.owned.has("moon_spear") and profile.state.shard==35 and profile.buy("moon_spear").contains("不足"),"five unlucky clears preview near guarantee, not a hidden roll")
- profile.complete("abyss",1,[])
+ LootFixture.recover_terminal(profile,"abyss",1)
  check(profile.state.shard==42 and profile.buy("moon_spear").begins_with("已"),"six unlucky clears can exchange the epic")
  for i in range(6):
-  profile.complete("rift",1,[])
+  LootFixture.recover_terminal(profile,"rift",1)
  check(profile.state.crest==36 and profile.buy("rift_cuirass").begins_with("已") and profile.buy("rift_ring").begins_with("已") and profile.buy("rift_belt").contains("不足"),"two endgame pieces arrive before three")
- profile.complete("rift",1,[])
+ LootFixture.recover_terminal(profile,"rift",1)
  check(profile.buy("rift_belt").begins_with("已") and profile.set_pieces()==3,"seven deterministic clears supply the full three-piece set")
  before=profile.state.gold
  for i in range(6):

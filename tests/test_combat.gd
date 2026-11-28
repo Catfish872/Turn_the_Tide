@@ -545,7 +545,7 @@ func run()->void:
  advance(17)
  check(b.is_broken() and b.poise==0 and not b.super_armor() and b.z>0.0,"breaking hit stops boss attacks and launches normally")
  check(s.fx.filter(func(event):return event.kind=="boss_break").size()==1,"breaking hit spawns exactly one distinct visual")
- check(s.audio.has("boss_break") and s.audio.boss_break.get_length()>.4,"boss break has its own sound")
+ check(s.audio.has("boss_break") and s.audio.boss_break != s.audio.get("impact_heavy"),"boss break uses a distinct sound asset")
  s.damage_poise(b,99)
  check(s.fx.filter(func(event):return event.kind=="boss_break").size()==1,"hits during break cannot spawn another break visual")
  b.stagger=99

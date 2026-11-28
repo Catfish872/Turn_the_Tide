@@ -59,8 +59,10 @@ func run()->void:
  Front.update_runner(s)
  check(s.journey_captures==1,"routing a new messenger recovers one reward only")
  var gold0:int=s.harbor.state.gold
+ var recovered:Array=s.harbor.chest_loot("supply",4,5,0,false,true,0,[],0,false,s.journey_captures)
+ var standard:Array=s.harbor.chest_loot("supply",4,5,0,false,true,0,[])
  var result:Dictionary=s.harbor.complete("supply",4,[],false,s.journey_captures)
- check(result.captures==1 and s.harbor.state.gold==gold0+result.gold,"rewards are included in atomic settlement")
+ check(result.captures==1 and s.harbor.state.gold==gold0 and recovered[1].amount==standard[1].amount+34,"captured supply bonus lives in the chest; settlement grants no coins")
  s.start_adventure("tomb",4)
  s.area_tick=105
  Front.update(s)

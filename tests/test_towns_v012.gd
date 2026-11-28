@@ -37,7 +37,7 @@ func run_checks()->void:
   check(s.harbor_tab<0 and s.phase=="harbor","old direct tabs cannot bypass proximity")
  tap(Menu.STREET_GEAR.get_center())
  check(s.harbor_tab==3,"gear HUD opens equipment")
- tap(Menu.STREET_EXIT.get_center())
+ tap(Menu.Inventory.CLOSE.get_center())
  check(s.phase=="harbor" and s.harbor_tab<0,"panel back returns to same street")
  tap(Menu.STREET_STATS.get_center())
  check(s.stat_page==0,"stats HUD opens attributes")

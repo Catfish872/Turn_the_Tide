@@ -43,6 +43,27 @@ const CARGO := {
  "opal":{"name":"旧王冠坠饰","price":316,"size":Vector2i(1,1),"rarity":4},
  "astrolabe":{"name":"星渡仪","price":438,"size":Vector2i(2,2),"rarity":5}
 }
+const CARGO_NOTES := {
+ "seal":"印面上还能看出旧王的徽记。",
+ "silver":"藏在夹层里的银币已经发黑。",
+ "relic":"炉沿的金箔剥落了一角。",
+ "stone":"底部刻着港务所的验讫号。",
+ "thread":"粗线蜡封，是修补帆布的旧料。",
+ "plate":"商栈用来交割的整块精铁。",
+ "compass":"外壳已经磨花，里面的针还能转。",
+ "mandate":"背面留着西岸关口的旧火漆。",
+ "chalice":"杯底刻着斐恩家族的名字。",
+ "truce":"铸印上仍能辨认两方的纹章。",
+ "opal":"从旧王冠上脱落的坠饰。",
+ "astrolabe":"刻度仍然清晰，黄铜盘转动顺畅。"
+}
+const RESOURCE_NOTES := {
+ "coin":"港口与各地商人通用的钱币。",
+ "material":"铁匠打造和强化装备时用的材料。",
+ "ticket":"在当地入口开启深渊挑战。",
+ "shard":"可在终局锻造处兑换长夜之誓。",
+ "crest":"可在终局锻造处兑换异界装备。"
+}
 const OPEN_CACHE:=[["stone",18],["thread",16],["plate",21],["compass",16],["mandate",12],["silver",7],["seal",6],["relic",4]]
 const CLOSED_CACHE:=[["plate",9],["compass",10],["mandate",14],["silver",16],["seal",16],["relic",14],["chalice",12],["truce",5],["opal",3],["astrolabe",1]]
 
@@ -418,85 +439,66 @@ static func abyss_loot_roll(route:String,seed_value:int)->int:
  rng.seed=seed_value^int(route.hash())^2647113
  return rng.randi_range(0,99)
 
-func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0,difficulty:=0,abyss_nonce:=0)->Dictionary:
+func complete(route: String,seed_value: int,bag: Array,_detour:=false,captures:=0,difficulty:=0,abyss_nonce:=0)->Dictionary:
  if not eligible(route):
   return {}
- var spec: Dictionary=ROUTES[route]
+ var spec:Dictionary=ROUTES[route]
  var region:=int(spec.get("region",0))
  var tier_index:=clampi(difficulty,0,2)
- var abyss_reward:Dictionary={}
  var reservation:Dictionary=state.get("abyssEntry",{})
  if abyss_nonce>0 and (int(reservation.get("nonce",0))!=abyss_nonce or reservation.get("route","")!=route or int(reservation.get("seed",-1))!=seed_value or int(reservation.get("rank",-1))!=tier_index):
   return {}
- var first:=not cleared(route)
- var gold:=clear_gold(route,tier_index)
- var iron:=int(spec.iron) if first else mini(2,int(spec.iron))
- iron+=tier_index
- if detour:
-  gold+=35
-  iron+=2
- var recovered:=clampi(captures,0,5) if route=="supply" else 0
- gold+=recovered*34
  var xp:=clear_xp(route,tier_index)
  var before_level:=level()
  var next:=state.duplicate(true)
+ if abyss_nonce>0:next.erase("abyssEntry")
  var tickets:Dictionary=next.get("abyssTickets",{})
  var ticket_reward:=0
- if abyss_nonce>0:
-  var special:String=Catalog.REGIONAL_DROPS[region]
-  var unique_found:bool=not next.owned.has(special) and abyss_loot_roll(route,seed_value)<int(Catalog.REGIONAL_ODDS[tier_index])
-  if unique_found:next.owned.append(special)
-  var abyss_gold:=20+6*region+7*tier_index
-  var abyss_iron:=2+tier_index
-  gold+=abyss_gold
-  iron+=abyss_iron
-  abyss_reward={"item":special if unique_found else "","gold":abyss_gold,"iron":abyss_iron}
-  next.erase("abyssEntry")
- elif abyss_route_supported(route) and abyss_tickets(region)<9 and (first or (int(state.clears.get(route,0))+1)%3==0):
-  tickets[str(region)]=abyss_tickets(region)+1
-  ticket_reward=1
- if not tickets.is_empty():next["abyssTickets"]=tickets
- var dropped:=""
- if route=="watergate" and first:
-  dropped="warden_clasp"
- elif route=="wolf_den" and first:
-  dropped="trapper_band"
- elif route=="abyss" and posmod(seed_value,[14,10,7][tier_index])==0 and not next.owned.has("moon_spear"):
-  dropped="moon_spear"
- elif route=="rift" and posmod(seed_value,[6,4,3][tier_index])==0 and not next.owned.has("rift_ring"):
-  dropped="rift_ring"
- elif route!="salvage" and posmod(seed_value,[8,6,4][tier_index])==0 and not next.owned.has("brass_ring"):
-  dropped="brass_ring"
- if dropped!="":
-  if next.owned.has(dropped):dropped=""
-  else:next.owned.append(dropped)
  var fragment_recovered:Array[String]=[]
+ var fragments:Dictionary=next.get("fragments",{})
  var cargo_count:=0
  var loot_gear:Array[String]=[]
+ var dropped:=""
+ var abyss_item:=""
+ var abyss_iron:=0
  var loot_iron:=0
- var fragments:Dictionary=next.get("fragments",{})
+ var shards:=0
+ var crests:=0
  for entry in bag:
   var key:String=entry.get("key","")
   var kind:String=entry.get("kind","cargo")
-  if kind=="gear" and ITEMS.has(key) and not next.owned.has(key):
-   next.owned.append(key)
-   loot_gear.append(key)
-  elif kind=="material":
-   loot_iron+=clampi(int(entry.get("amount",0)),0,20)
-  if kind=="cargo" and valid_cargo_key(key):
-   next.cargo[key]=int(next.cargo.get(key,0))+1
-   cargo_count+=1
+  var amount:=clampi(int(entry.get("amount",0)),0,30)
+  match kind:
+   "gear":
+    if ITEMS.has(key) and not next.owned.has(key):
+     next.owned.append(key)
+     loot_gear.append(key)
+     if abyss_nonce>0 and key==Catalog.REGIONAL_DROPS[region]:
+      abyss_item=key
+     elif dropped.is_empty() or int(ITEMS[key].rarity)>int(ITEMS[dropped].rarity):
+      dropped=key
+   "material":
+    loot_iron+=amount
+    if abyss_nonce>0 and entry.get("from_abyss",false):abyss_iron+=amount
+   "ticket":
+    if abyss_nonce==0 and abyss_route_supported(route) and abyss_tickets(region)<9 and ticket_reward==0:
+     tickets[str(region)]=abyss_tickets(region)+1
+     ticket_reward=1
+   "shard":shards+=amount
+   "crest":crests+=amount
+   "cargo":
+    if valid_cargo_key(key):
+     next.cargo[key]=int(next.cargo.get(key,0))+1
+     cargo_count+=1
   var fragment:String=entry.get("fragment","")
   if fragment==route and Journal.FRAGMENTS.has(fragment) and not fragments.has(fragment):
    fragments[fragment]=true
    fragment_recovered.append(fragment)
  next["fragments"]=fragments
- var shards:=7 if route=="abyss" else (10 if route=="ordeal" else 0)
- var crests:=6 if route=="rift" else (4 if route=="ordeal" else 0)
+ if not tickets.is_empty():next["abyssTickets"]=tickets
  next.shard=int(next.shard)+shards
  next.crest=int(next.crest)+crests
- next.gold=int(next.gold)+gold
- next.iron=int(next.iron)+iron+loot_iron
+ next.iron=int(next.iron)+loot_iron
  next.xp=int(next.xp)+xp
  next.clears[route]=int(next.clears.get(route,0))+1
  if not commit(next):
@@ -506,17 +508,44 @@ func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0
  for key in SKILL_LEVELS:
   if before_level<int(SKILL_LEVELS[key]) and after_level>=int(SKILL_LEVELS[key]):
    skills.append(key)
- return {"gold":gold,"iron":iron+loot_iron,"xp":xp,"loot_gear":loot_gear,"difficulty":tier_index,"drop":dropped,"cargo":cargo_count,"fragments":fragment_recovered,"shard":shards,"crest":crests,"captures":recovered,"skills":skills,"abyss_reward":abyss_reward,"abyss_ticket":ticket_reward}
+ var abyss_reward:Dictionary={"item":abyss_item,"iron":abyss_iron} if abyss_nonce>0 else {}
+ return {"gold":0,"iron":loot_iron,"xp":xp,"loot_gear":loot_gear,"difficulty":tier_index,"drop":dropped,"cargo":cargo_count,"fragments":fragment_recovered,"shard":shards,"crest":crests,"captures":clampi(captures,0,5) if route=="supply" else 0,"skills":skills,"abyss_reward":abyss_reward,"abyss_ticket":ticket_reward}
 
 func sell_cargo()->int:
- var gross:=0
- var next:=state.duplicate(true)
+ var selection:Dictionary={}
  for key in state.cargo:
-  gross+=int(cargo_info(key).price)*int(state.cargo[key])
- if gross==0:
-  return 0
+  if int(state.cargo[key])>0:selection["cargo:"+key]=int(state.cargo[key])
+ return sell_inventory(selection)
+
+## Quote and commit the exact same set. A stale stack or worn item rejects the
+## entire transaction, including any unrelated gear or collectible in the set.
+func inventory_sale_quote(selection:Dictionary)->int:
+ var gross:=0
+ for token in selection:
+  if not token is String or not whole(selection[token]) or int(selection[token])<1:return 0
+  var key:String=token.get_slice(":",1)
+  var amount:=int(selection[token])
+  if token=="gear:"+key:
+   if amount!=1 or not ITEMS.has(key) or not state.owned.has(key) or state.equipped.values().has(key):return 0
+   gross+=gear_sale_price(key)
+  elif token=="cargo:"+key:
+   if not valid_cargo_key(key) or amount>int(state.cargo.get(key,0)):return 0
+   gross+=int(cargo_info(key).price)*amount
+  else:return 0
+ return gross
+
+func sell_inventory(selection:Dictionary)->int:
+ var gross:=inventory_sale_quote(selection)
+ if gross==0:return 0
+ var next:=state.duplicate(true)
+ for token in selection:
+  var key:String=token.get_slice(":",1)
+  if token.begins_with("gear:"):
+   next.owned.erase(key)
+  else:
+   next.cargo[key]=int(next.cargo[key])-int(selection[token])
+   if next.cargo[key]<=0:next.cargo.erase(key)
  next.gold=int(next.gold)+gross
- next.cargo={}
  return gross if commit(next) else -1
 
 func reclaim_iron()->String:
@@ -586,13 +615,7 @@ static func gear_sale_price(key:String)->int:
  return maxi(roundi(float(item.get("price",0))*.30),8+lv*2+int(item.rarity)*9)
 
 func sell_gear(key:String)->int:
- if not state.owned.has(key) or state.equipped.values().has(key):
-  return 0
- var next:=state.duplicate(true)
- var price:=gear_sale_price(key)
- next.owned.erase(key)
- next.gold=int(next.gold)+price
- return price if commit(next) else -1
+ return sell_inventory({"gear:"+key:1})
 
 func collect_coins(amount:int)->bool:
  if amount<1:return false
@@ -603,7 +626,7 @@ func collect_coins(amount:int)->bool:
 static func chest_drop_odds(difficulty:int)->int:
  return roundi(20*float(Catalog.tier(difficulty).drop))
 
-func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:bool,boss:bool,difficulty:int,bag:Array)->Array:
+func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:bool,boss:bool,difficulty:int,bag:Array,abyss_nonce:=0,detour:=false,captures:=0)->Array:
  var spec:Dictionary=ROUTES[route]
  var lv:int=spec.level
  var rank:=clampi(difficulty,0,2)
@@ -612,13 +635,18 @@ func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:
  var out:Array=[]
  var cargo:=cache_item(seed_value,room_index,chest_index,risk or boss,rank)
  var cargo_value:=cargo_info(cargo_key(cargo,lv))
- out.append({"key":cargo_key(cargo,lv),"name":cargo_value.name,"icon":cargo,"kind":"cargo","rarity":cargo_value.rarity,"size":cargo_value.size,"value":cargo_value.price})
+ out.append({"key":cargo_key(cargo,lv),"name":cargo_value.name,"icon":cargo,"kind":"cargo","rarity":cargo_value.rarity,"size":cargo_value.size,"value":cargo_value.price,"description":CARGO_NOTES[cargo]})
  if boss or rng.randi_range(0,99)<[44,62,80][rank]:
   var coins:=roundi((rng.randi_range(8,16)+lv*.64)*float(Catalog.tier(rank).gold)*(2.25 if boss else 1.0))
-  out.append({"key":"coins","name":"散落金币","kind":"coin","rarity":1,"size":Vector2i.ONE,"amount":coins,"value":coins})
+  if boss:
+   coins+=clear_gold(route,rank)+(35 if detour else 0)
+   if route=="supply":coins+=clampi(captures,0,5)*34
+  out.append(resource_loot("coins","金币","coin",coins,1,"coins",coins))
  if boss or rng.randi_range(0,99)<[32,48,64][rank]:
   var amount:=1+int(boss or rank==2)
-  out.append({"key":"iron","name":"精铁","kind":"material","icon":"plate","rarity":1,"size":Vector2i.ONE,"amount":amount,"value":0})
+  if boss:
+   amount+=(int(spec.iron) if not cleared(route) else mini(2,int(spec.iron)))+rank+(2 if detour else 0)
+  out.append(resource_loot("iron","精铁","material",amount,1,"iron"))
  if rng.randi_range(0,99)<(chest_drop_odds(rank)+15 if boss else chest_drop_odds(rank)):
   var candidates:Array[String]=[]
   for key in ITEMS:
@@ -633,9 +661,51 @@ func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:
   candidates.sort()
   if not candidates.is_empty():
    var key:String=candidates[rng.randi_range(0,candidates.size()-1)]
-   var item:Dictionary=ITEMS[key]
-   var size:=Vector2i(2,1) if item.slot=="weapon" else (Vector2i(2,2) if item.slot in ["coat","trousers"] else Vector2i.ONE)
-   out.append({"key":key,"name":item.name,"kind":"gear","slot":item.slot,"rarity":item.rarity,"size":size,"value":gear_sale_price(key)})
+   out.append(gear_loot(key))
+ if boss:
+  var unique:=boss_gear(route,seed_value,rank)
+  if not unique.is_empty() and not state.owned.has(unique) and not bag.any(func(e):return e.get("key","")==unique):
+   if not out.any(func(e):return e.key==unique):out.append(gear_loot(unique))
+  var region:=int(spec.get("region",0))
+  if abyss_nonce==0 and abyss_route_supported(route) and abyss_tickets(region)<9 and (not cleared(route) or (int(state.clears.get(route,0))+1)%3==0):
+   out.append(resource_loot("challenge_ticket","地区深渊挑战书","ticket",1,2,"mandate"))
+  if route in ["abyss","ordeal"]:
+   out.append(resource_loot("abyss_shard","深渊碎片","shard",roundi(float(7 if route=="abyss" else 10)*[1.0,1.6,2.2][rank]),3,"opal"))
+  if route in ["rift","ordeal"]:
+   out.append(resource_loot("rift_crest","异界徽记","crest",roundi(float(6 if route=="rift" else 4)*[1.0,1.6,2.2][rank]),3,"truce"))
  if Journal.FRAGMENTS.has(route) and not state.get("fragments",{}).has(route) and not boss and out.size()<5:
   out.append({"key":"","name":"手记残页","kind":"fragment","fragment":route,"rarity":0,"size":Vector2i.ONE,"value":0})
+ return out
+
+
+static func resource_loot(key:String,label:String,kind:String,amount:int,rarity:int,icon:String,value:=0)->Dictionary:
+ return {"key":key,"name":label,"kind":kind,"rarity":rarity,"size":Vector2i.ONE,"amount":amount,"icon":icon,"value":value,"description":RESOURCE_NOTES.get(kind,"")}
+
+static func gear_loot(key:String)->Dictionary:
+ var item:Dictionary=ITEMS[key]
+ var size:=Vector2i(2,1) if item.slot=="weapon" else (Vector2i(2,2) if item.slot in ["coat","trousers"] else Vector2i.ONE)
+ var fields:PackedStringArray=[]
+ if int(item.get("atk",0))>0:fields.append("基础攻击 +%d"%roundi(float(item.atk)*4.5))
+ if int(item.get("hp",0))>0:fields.append("生命 +%d"%int(item.hp))
+ if int(item.get("guard",0))>0:fields.append("减伤 +%d"%int(item.guard))
+ var details:="%d 级 · %s"%[int(item.get("level",1)),item_category(key)]
+ if not fields.is_empty():details+="\n"+"  ·  ".join(fields)
+ return {"key":key,"name":item.name,"kind":"gear","slot":item.slot,"rarity":item.rarity,"size":size,"value":gear_sale_price(key),"description":details}
+
+func boss_gear(route:String,seed_value:int,rank:int)->String:
+ if route=="watergate":return "warden_clasp"
+ if route=="wolf_den":return "trapper_band"
+ if route=="abyss" and posmod(seed_value,[14,8,5][rank])==0:return "moon_spear"
+ if route=="rift" and posmod(seed_value,[6,4,2][rank])==0:return "rift_ring"
+ return ""
+
+func abyss_chest_loot(route:String,seed_value:int,difficulty:int,bag:Array)->Array:
+ var rank:=clampi(difficulty,0,2)
+ var region:=int(ROUTES[route].get("region",0))
+ var gold:=roundi((20+6*region)*float(Catalog.tier(rank).gold))
+ var out:Array=[resource_loot("coins","金币","coin",gold,1,"coins",gold),resource_loot("iron","精铁","material",2+rank,1,"iron")]
+ for item in out:item["from_abyss"]=true
+ var key:String=Catalog.REGIONAL_DROPS[region]
+ if not state.owned.has(key) and not bag.any(func(e):return e.get("key","")==key) and abyss_loot_roll(route,seed_value)<int(Catalog.REGIONAL_ODDS[rank]):
+  out.append(gear_loot(key))
  return out

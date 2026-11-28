@@ -1,62 +1,103 @@
 extends RefCounted
-## Dual pane search: hidden finds reserve their exact cells; only inspected objects can move.
+## Extraction modal adapted from Void Rift's extraction_view / inventory_grid.
 const Grid=preload("res://world/loot_grid.gd")
 const Progress=preload("res://world/harbor_progress.gd")
+const GearArt=preload("res://world/gear_art.gd")
 const HUD=preload("res://world/battle_hud.gd")
-const CLOSE:=Rect2(1015,127,112,45)
-const SORT:=Rect2(847,563,156,48)
-const TAKE_ALL:=Rect2(236,563,216,48)
-const SOURCE_ORIGIN:=Vector2(183,252)
-const BAG_ORIGIN:=Vector2(668,204)
-const STRIDE:=44
-const HUES:=[Color("#e9dcc9"),Color("#80cbdd"),Color("#bba0ed"),Color("#e994b8"),Color("#ffc275"),Color("#ff8269")]
-const SEARCH_BASE:=23
-static var satchel:Texture2D
+const CLOSE:=Rect2(1146,54,65,44)
+const AUTO:=Rect2(78,104,153,42)
+const TAKE_ALL:=Rect2(82,448,147,42)
+const SORT:=Rect2(425,600,142,42)
+const MOVE:=Rect2(900,462,156,43)
+const ROTATE:=Rect2(900,462,115,43)
+const CANCEL_MOVE:=Rect2(1025,462,157,43)
+const PICK:=Rect2(900,407,156,45)
+const SOURCE_ORIGIN:=Vector2(82,190)
+const BAG_ORIGIN:=Vector2(425,190)
+const STRIDE:=49
+const HUES:=[Color("9ca7b5"),Color("74bc9a"),Color("68ade8"),Color("bc8be8"),Color("efc774"),Color("ed7884")]
+const CYAN:=Color("9ce4e3")
+const RARITIES:=["普通","优良","稀有","史诗","传说","至臻"]
+const SEARCH_SECONDS:=[0.45,0.65,0.95,1.35,2.0,2.8]
+const DWELL_SECONDS:=0.38
+const FLIGHT_SECONDS:=0.28
+const FLIGHT_FADE:=0.10
+const SORT_SECONDS:=0.25
+const REVEAL_SECONDS:=0.55
+const ARRIVAL_SECONDS:=0.65
+static var textures:Dictionary={}
+
+static func state(s)->Dictionary:
+ if not s.has_meta("loot_panel"):reset(s)
+ return s.get_meta("loot_panel")
+
+static func reset(s)->void:
+ s.set_meta("loot_panel",{"selected":{},"manual":false,"flights":[],"moves":{},"arrivals":{},"history":[],"status":"","status_color":HUD.BONE,"placement":{}})
 
 static func rect_at(origin:Vector2,box:Rect2i)->Rect2:
- return Rect2(origin+Vector2(box.position)*STRIDE,Vector2(box.size)*STRIDE-Vector2.ONE*2.0)
+ return Rect2(origin+Vector2(box.position)*STRIDE+Vector2(2,2),Vector2(box.size)*STRIDE-Vector2(4,4))
 
 static func duration(entry:Dictionary)->int:
- # Read paced by occupied volume, not rarity: the cover doesn't spoil the find.
- return SEARCH_BASE+clampi(Grid.area(entry)-1,0,7)*4
+ return roundi(SEARCH_SECONDS[tier_of(entry)]*60.0)
 
-static func next_id(entries:Array)->int:
- var chosen:=-1
- var best:=1<<30
- for entry in entries:
-  if bool(entry.get("discovered",false)):continue
-  var r:Rect2i=entry.rect
-  var order:=r.position.y*Grid.SOURCE_SIZE.x+r.position.x
-  if order<best:
-   best=order
-   chosen=int(entry.id)
- return chosen
+static func tier_of(entry:Dictionary)->int:
+ return clampi(int(entry.get("rarity",0)),0,5)
 
-static func tick(s)->void:
+static func identity(entry:Dictionary)->String:
+ return str(entry.get("_panel_uid",""))
+
+static func tick(s,dt:float=1.0/60.0)->void:
+ var st:=state(s)
+ for flight in st.flights:
+  flight.elapsed+=dt
+  if float(flight.elapsed)>=FLIGHT_SECONDS and not flight.landed:
+   flight.landed=true
+   st.arrivals[flight.uid]=ARRIVAL_SECONDS
+ st.flights=st.flights.filter(func(f):return f.elapsed<FLIGHT_SECONDS+FLIGHT_FADE)
+ for field in ["arrivals","moves"]:
+  var animation:Dictionary=st[field]
+  for uid in animation.keys():
+   if field=="arrivals":
+    animation[uid]-=dt
+    if animation[uid]<=0:animation.erase(uid)
+   else:
+    animation[uid].elapsed+=dt
+    if animation[uid].elapsed>=SORT_SECONDS:animation.erase(uid)
  if not s.loot_shows_source:return
+ if not st.placement.is_empty():return
+ var pending: Array[int]=[]
+ var searching:=false
  for entry in s.loot_source:
-  var flash:=int(entry.get("reveal_flash",0))
-  if flash>0:entry["reveal_flash"]=flash-1
- if s.loot_reveal_id<0:
-  var id:=next_id(s.loot_source)
-  if id<0:return
-  for entry in s.loot_source:
-   if int(entry.id)==id:
-    s.loot_reveal_id=id
-    s.loot_reveal_left=duration(entry)
-    return
- s.loot_reveal_left=maxi(0,s.loot_reveal_left-1)
- if s.loot_reveal_left>0:return
- for entry in s.loot_source:
-  if int(entry.id)!=int(s.loot_reveal_id):continue
-  if not bool(entry.get("discovered",false)):
-   entry["discovered"]=true
-   entry["reveal_flash"]=12
-   var tier:=int(entry.get("rarity",0))
-   var cue:="extract_red" if tier>=5 else ("extract_gold" if tier>=4 else ("extract_purple" if tier>=2 else "extract_common"))
-   s.play(cue)
-  break
- s.loot_reveal_id=-1
+  var remaining:=maxf(0.0,float(entry.get("reveal_flash",0))-dt)
+  entry.reveal_flash=remaining
+  if entry.get("discovered",false):
+   if entry.has("auto_dwell"):
+    entry.auto_dwell-=dt
+    if entry.auto_dwell<=0.0:
+     entry.erase("auto_dwell")
+     if bool(s.get_meta("loot_auto",false)):pending.append(int(entry.id))
+   continue
+  if searching:continue
+  searching=true
+  s.loot_reveal_id=int(entry.id)
+  var length:float=SEARCH_SECONDS[tier_of(entry)]
+  entry.scan_elapsed=minf(length,float(entry.get("scan_elapsed",0.0))+minf(0.05,dt))
+  s.loot_reveal_left=ceili((length-float(entry.scan_elapsed))*60.0-0.00001)
+  if length-float(entry.scan_elapsed)>0.00001:continue
+  entry.discovered=true
+  entry.reveal_flash=REVEAL_SECONDS
+  if bool(s.get_meta("loot_auto",false)):entry.auto_dwell=DWELL_SECONDS
+  s.loot_reveal_id=-1
+  var tier:=tier_of(entry)
+  st.status="发现 · "+label_for(entry)
+  st.status_color=HUES[tier]
+  s.play("extract_red" if tier==5 else ("extract_gold" if tier==4 else ("extract_purple" if tier==3 else "extract_common")))
+  if not st.manual:st.selected={"scope":"source","id":int(entry.id)}
+ if s.has_method("stop_scan_audio"):
+  var active:bool=searching and s.loot_reveal_id>=0
+  if active and DisplayServer.get_name()!="headless" and not s.muted and is_instance_valid(s.scanner) and s.scanner.stream!=null and not s.scanner.playing:s.scanner.play()
+  elif not searching or s.muted:s.stop_scan_audio()
+ for id in pending:collect(s,id,false)
 
 static func eligible_ids(entries:Array)->Array[int]:
  var picks:Array=[]
@@ -65,17 +106,81 @@ static func eligible_ids(entries:Array)->Array[int]:
  picks.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
   var ac:bool=str(a.get("kind","cargo")) in ["coin","fragment"]
   var bc:bool=str(b.get("kind","cargo")) in ["coin","fragment"]
-  if ac!=bc:return ac  # Currency immediately frees its source cell and takes no bag space.
+  if ac!=bc:return ac
   var av:=int(a.get("value",0))*Grid.area(b)
   var bv:=int(b.get("value",0))*Grid.area(a)
   if av!=bv:return av>bv
-  var ar:=int(a.get("rarity",0))
-  var br:=int(b.get("rarity",0))
-  if ar!=br:return ar>br
+  if tier_of(a)!=tier_of(b):return tier_of(a)>tier_of(b)
   return int(a.id)<int(b.id))
  var ids:Array[int]=[]
  for entry in picks:ids.append(int(entry.id))
  return ids
+
+static func ensure_bag_ids(s)->void:
+ for row in s.loot_bag:
+  if not identity(row).is_empty():continue
+  var n:=int(s.get_meta("loot_uid_counter",0))+1
+  s.set_meta("loot_uid_counter",n)
+  row["_panel_uid"]=str(n)
+
+static func bag_rect(st:Dictionary,row:Dictionary)->Rect2:
+ var target:=rect_at(BAG_ORIGIN,row.rect)
+ var uid:=identity(row)
+ if not st.moves.has(uid):return target
+ var move:Dictionary=st.moves[uid]
+ var t:=clampf(float(move.elapsed)/SORT_SECONDS,0.0,1.0)
+ t=1.0-pow(1.0-t,3)
+ var origin:Rect2=move.from
+ return Rect2(origin.position.lerp(target.position,t),origin.size.lerp(target.size,t))
+
+static func bag_positions(s)->Dictionary:
+ ensure_bag_ids(s)
+ var prior:Dictionary={}
+ var st:=state(s)
+ for row in s.loot_bag:prior[identity(row)]=bag_rect(st,row)
+ return prior
+
+static func start_sort(s,prior:Dictionary)->void:
+ var st:=state(s)
+ for row in s.loot_bag:
+  var uid:=identity(row)
+  if prior.has(uid) and prior[uid]!=rect_at(BAG_ORIGIN,row.rect):
+   st.moves[uid]={"from":prior[uid],"elapsed":0.0}
+
+static func collect(s,id:int,manual:bool,target:=Rect2i())->bool:
+ var source:Dictionary={}
+ for row in s.loot_source:
+  if int(row.id)==id:
+   source=row
+   break
+ if source.is_empty() or not source.get("discovered",false):return false
+ var prior:=bag_positions(s)
+ var st:=state(s)
+ var n:=int(s.get_meta("loot_uid_counter",0))+1
+ s.set_meta("loot_uid_counter",n)
+ var uid:=str(n)
+ source["_panel_uid"]=uid
+ if target.has_area():
+  if not s.take_loot(id,target):return false
+ elif not s.take_loot(id):return false
+ start_sort(s,prior)
+ var origin:=rect_at(SOURCE_ORIGIN,source.rect)
+ for row in s.loot_bag:
+  if identity(row)!=uid:continue
+  var side:=minf(52.0,minf(origin.size.x,origin.size.y))
+  st.flights.append({"uid":uid,"from":origin.get_center(),"to":rect_at(BAG_ORIGIN,row.rect).get_center(),"side":side,"entry":source.duplicate(true),"elapsed":0.0,"landed":false})
+  if manual or not st.manual:st.selected={"scope":"bag","id":uid}
+  break
+ if st.selected.get("scope","")=="source" and int(st.selected.get("id",-1))==id:
+  st.selected={}
+  st.manual=false
+ if st.history.size()>=5:
+  st.history.pop_front()
+  if st.selected.get("scope","")=="history":
+   var previous:=int(st.selected.get("id",-1))
+   st.selected={} if previous<=0 else {"scope":"history","id":previous-1}
+ st.history.append(source.duplicate(true))
+ return true
 
 static func label_for(entry:Dictionary)->String:
  var key:String=str(entry.get("key",""))
@@ -84,197 +189,274 @@ static func label_for(entry:Dictionary)->String:
  if Progress.ITEMS.has(key):return str(Progress.ITEMS[key].name)
  return {"coin":"金币","material":"材料","fragment":"手记残页"}.get(str(entry.get("kind","cargo")),"物资")
 
+
+static func selected_source(s,st:Dictionary)->Dictionary:
+ if not s.loot_shows_source or st.selected.get("scope","")!="source":return {}
+ for row in s.loot_source:
+  if int(row.id)==int(st.selected.get("id",-1)) and row.get("discovered",false):return row
+ return {}
+
+static func uses_bag(obj:Dictionary)->bool:
+ return str(obj.get("kind","")) not in ["coin","fragment"]
+
+static func selected_bag(s,st:Dictionary)->Dictionary:
+ ensure_bag_ids(s)
+ if st.selected.get("scope","")!="bag":return {}
+ for row in s.loot_bag:
+  if identity(row)==str(st.selected.get("id","")):return row
+ return {}
+
+static func has_bag_point(at:Vector2)->bool:
+ return Rect2(BAG_ORIGIN,Vector2(Grid.BAG_SIZE)*STRIDE).has_point(at)
+
+static func placement_valid(bag:Array,target:Rect2i,uid:String)->bool:
+ if not Rect2i(Vector2i.ZERO,Grid.BAG_SIZE).encloses(target):return false
+ return not bag.any(func(row):return identity(row)!=uid and row.rect.intersects(target))
+
 static func touch(s,at:Vector2)->void:
+ var st:=state(s)
  if CLOSE.has_point(at):
   s.close_loot()
   return
+ if not st.placement.is_empty():
+  if CANCEL_MOVE.has_point(at):
+   st.placement={}
+   return
+  if ROTATE.has_point(at):
+   var old:Rect2i=st.placement.rect
+   old.size=Vector2i(old.size.y,old.size.x)
+   st.placement.rect=old
+   return
+  if has_bag_point(at):
+   var source:bool=st.placement.is_source
+   var obj:=selected_source(s,st) if source else selected_bag(s,st)
+   if obj.is_empty():
+    st.placement={}
+    return
+   var target:Rect2i=st.placement.rect
+   target.position=Vector2i((at-BAG_ORIGIN)/STRIDE)
+   st.placement.rect=target
+   if placement_valid(s.loot_bag,target,"" if source else identity(obj)):
+    if source:
+     if collect(s,int(obj.id),true,target):st.placement={}
+     return
+    var prior:=bag_positions(s)
+    Grid._set_rect(obj,target)
+    st.placement={}
+    start_sort(s,prior)
+   return
+  st.placement={}
+ if MOVE.has_point(at):
+  var source:bool=st.selected.get("scope","")=="source"
+  var obj:=selected_source(s,st) if source else selected_bag(s,st)
+  if not obj.is_empty() and (not source or uses_bag(obj)):
+   var starting:Rect2i=obj.rect
+   if source:starting.position=Vector2i.ZERO
+   st.placement={"rect":starting,"is_source":source}
+   if s.has_method("stop_scan_audio"):s.stop_scan_audio()
+   return
+ if s.loot_shows_source and AUTO.has_point(at):
+  s.set_meta("loot_auto",not bool(s.get_meta("loot_auto",false)))
+  return
  if SORT.has_point(at):
-  s.loot_message="行囊已整理" if Grid.sort_bag(s.loot_bag) else "当前排布已保留"
+  var prior:=bag_positions(s)
+  if Grid.sort_bag(s.loot_bag):start_sort(s,prior)
   return
  if s.loot_shows_source:
   if TAKE_ALL.has_point(at):
-   var ids:=eligible_ids(s.loot_source)
-   if ids.is_empty():
-    s.loot_message="等待逐格搜查" if not s.loot_source.is_empty() else "已取完"
-    return
-   var count:=0
-   for id in ids:
-    if s.take_loot(id):count+=1
-   if count==ids.size():
-    s.loot_message="已收取 %d 项物资"%count
-   else:
-    s.loot_message="收取 %d 项，%d 项仍留在容器"%[count,ids.size()-count]
+   for id in eligible_ids(s.loot_source):collect(s,id,false)
+   return
+  if PICK.has_point(at) and st.selected.get("scope","")=="source":
+   collect(s,int(st.selected.get("id",-1)),true)
    return
   for entry in s.loot_source:
    if not rect_at(SOURCE_ORIGIN,entry.rect).has_point(at):continue
-   if not bool(entry.get("discovered",false)):
-    s.loot_message="这件物资尚未搜明"
-    return
-   s.loot_selected=int(entry.id)
-   s.take_loot(s.loot_selected)
+   if not entry.get("discovered",false):return
+   st.manual=true
+   st.selected={"scope":"source","id":int(entry.id)}
+   return
+ ensure_bag_ids(s)
+ for i in st.history.size():
+  if history_rect(i).has_point(at):
+   st.manual=true
+   st.selected={"scope":"history","id":i}
    return
  for entry in s.loot_bag:
-  if rect_at(BAG_ORIGIN,entry.rect).has_point(at):
-   var dims:=Grid.size_of(entry)
-   s.loot_message="%s  ·  %d × %d 格"%[label_for(entry),dims.x,dims.y]
+  if bag_rect(st,entry).has_point(at):
+   st.manual=true
+   st.selected={"scope":"bag","id":identity(entry)}
    return
 
-static func frame(s,r:Rect2,ink:Color,line:Color)->void:
- HUD.bevel(s,r,12,ink,line,1.15)
- HUD.bevel(s,r.grow(-5),9,Color.TRANSPARENT,Color(line,.34),.9)
+static func history_rect(i:int)->Rect2:
+ return Rect2(425+i*35,650,28,28)
 
 static func grid(s,origin:Vector2,extents:Vector2i)->void:
- var outer:=Rect2(origin-Vector2(8,8),Vector2(extents)*STRIDE+Vector2(14,14))
- frame(s,outer,Color("#100f16"),Color("#7d624a"))
  for y in extents.y:
   for x in extents.x:
-   var r:=rect_at(origin,Rect2i(x,y,1,1))
-   s.draw_rect(r,Color("#1a2630") if (x+y)%2==0 else Color("#18232c"))
-   s.draw_rect(r,Color("#674f41"),false,.8)
-   s.draw_line(r.position+Vector2(3,2),r.position+Vector2(39,2),Color("#805f453e"),.95,true)
+   var r:=Rect2(origin+Vector2(x,y)*STRIDE+Vector2.ONE,Vector2.ONE*(STRIDE-2))
+   s.draw_rect(r,Color("101c29"))
+   s.draw_rect(r,Color("263747"),false,1)
 
-static func coin_icon(s,r:Rect2,amount:int)->void:
- var pos:=r.get_center()-Vector2(0,4)
- var radius:=minf(11.5,r.size.y*.28)
- s.draw_circle(pos+Vector2(2,2),radius,Color("#2d1816"),true,-1,true)
- s.draw_circle(pos,radius,Color("#dda95d"),true,-1,true)
- s.draw_arc(pos,radius-2.0,0,TAU,24,Color("#754522"),1.25,true)
- HUD.badge(s,pos,maxf(3.5,radius*.48),Color("#a16f30"),Color("#fde5ac"))
- if amount>=0:
-  HUD.write(s,Vector2(r.position.x,r.end.y-3),str(amount),10,HUD.GOLD,r.size.x,HORIZONTAL_ALIGNMENT_CENTER,2)
+static func icon(s,ui:Script,r:Rect2,entry:Dictionary,color:Color=Color.WHITE)->void:
+ var key:=str(entry.get("key",""))
+ var kind:=str(entry.get("kind","cargo"))
+ var atlas_key:=str(entry.get("icon","mandate" if kind=="fragment" else key))
+ var asset: String={"coin":"coin","shard":"crest","crest":"crest"}.get(kind,"")
+ if kind=="material" or atlas_key=="iron":asset="iron"
+ if not asset.is_empty():
+  if not textures.has(asset):textures[asset]=load("res://assets/salvage/%s.png"%asset)
+  var tex:Texture2D=textures[asset]
+  if tex!=null:
+   s.draw_texture_rect(tex,r,false,color)
+   return
+ if kind=="gear":
+  var slot:=str(entry.get("slot",""))
+  if slot.is_empty():slot=str(Progress.ITEMS.get(key,{}).get("slot","weapon"))
+  if GearArt.draw(s,key,r,color):return
+  var path:="res://assets/equipment/%s.svg"%slot
+  if not textures.has(path):textures[path]=load(path) if ResourceLoader.exists(path) else null
+  var gear_texture:Texture2D=textures[path]
+  if gear_texture!=null:s.draw_texture_rect(gear_texture,r,false,color)
+  else:s.draw_circle(r.get_center(),5,Color(HUES[tier_of(entry)],color.a))
+ elif not ui.cache_icon(s,atlas_key,r,color):
+  s.draw_circle(r.get_center(),5,Color(HUES[tier_of(entry)],color.a))
 
-static func embedded_item(s,ui:Script,r:Rect2,entry:Dictionary)->void:
- var key:String=str(entry.get("key",""))
- var kind:String=str(entry.get("kind","cargo"))
- var tier:=clampi(int(entry.get("rarity",Progress.CARGO.get(key,{}).get("rarity",0))),0,HUES.size()-1)
- var tint:Color=HUES[tier]
- if kind=="coin":tint=HUD.GOLD
- HUD.bevel(s,r,5,Color("#20242c").lerp(tint,.20),tint,1.35)
- var flash:=clampf(float(entry.get("reveal_flash",0))/12.0,0.0,1.0)
- if flash>0.0:
-  HUD.bevel(s,r.grow(3),6,Color(tint,.16*flash),Color(tint,.79*flash),2.2)
-  s.draw_line(r.position+Vector2(4,3),Vector2(r.end.x-4,r.position.y+3),Color("#fff6da",.85*flash),2.2,true)
- var icon_r:=r.grow(-4.0)
- match kind:
-  "coin":
-   coin_icon(s,icon_r,int(entry.get("amount",0)))
-  "gear":
-   if Progress.ITEMS.has(key):
-    var item:Dictionary=Progress.ITEMS[key]
-    var extent:=minf(icon_r.size.x,icon_r.size.y)
-    ui.gear_icon(s,item.slot,Rect2(icon_r.get_center()-Vector2.ONE*extent*.5,Vector2.ONE*extent),int(item.rarity),key)
-  "fragment":
-   var paper:=Rect2(icon_r.get_center()-Vector2(7,11),Vector2(14,22))
-   s.draw_rect(paper,Color("#d9b889"))
-   s.draw_rect(paper,Color("#856049"),false,1.0)
-   for i in 3:
-    s.draw_line(paper.position+Vector2(3,5+i*5),paper.position+Vector2(11,5+i*5),Color("#8c5544"),1.0,true)
-  "material":
-   if not ui.cache_icon(s,str(entry.get("icon",key)),icon_r):
-    ui.cache_icon(s,"plate",icon_r)
-   if int(entry.get("amount",1))>1:
-    HUD.write(s,r.end-Vector2(22,5),"×%d"%int(entry.amount),12,HUD.IVORY)
-  _:
-   ui.cache_icon(s,str(entry.get("icon",key)),icon_r)
+static func cell_item(s,ui:Script,r:Rect2,entry:Dictionary,selected:bool,unknown:bool,ratio:float,arrival:float=0.0)->void:
+ var color:Color=HUES[0 if unknown else tier_of(entry)]
+ s.draw_rect(r,color.darkened(0.86))
+ s.draw_rect(r,Color.WHITE if selected else color.darkened(0.35),false,2 if selected else 1)
+ if unknown:
+  var c:=r.get_center()
+  s.draw_arc(c,7,0,TAU,24,Color("5e7182"),1.5,true)
+  s.draw_line(c+Vector2(5,5),c+Vector2(10,10),Color("5e7182"),2,true)
+ else:
+  s.draw_rect(Rect2(r.position,Vector2(3,r.size.y)),color)
+  var icon_rect:=r.grow(-5)
+  if r.size.y>=70:icon_rect.size.y-=17
+  var side:=minf(icon_rect.size.x,icon_rect.size.y)
+  icon(s,ui,Rect2(icon_rect.get_center()-Vector2.ONE*side/2,Vector2.ONE*side),entry)
+  if r.size.y>=70:
+   s.draw_rect(Rect2(r.position.x,r.end.y-18,r.size.x,18),Color(0.025,0.04,0.065,0.85))
+   HUD.write(s,Vector2(r.position.x+4,r.end.y-5),label_for(entry),11,color.lightened(0.2),r.size.x-8)
+ if unknown and ratio>=0:
+  for stripe in range(-int(r.size.y),int(r.size.x),12):
+   var a:=Vector2(r.position.x+maxi(0,stripe),r.position.y+maxi(0,-stripe))
+   var extent:=minf(r.end.x-a.x,r.end.y-a.y)
+   s.draw_line(a,a+Vector2(extent,extent),Color(0.4,0.7,0.75,0.16),1,true)
+  var y:=r.position.y+r.size.y*ratio
+  s.draw_rect(Rect2(r.position,Vector2(r.size.x,r.size.y*ratio)),Color(0.35,0.85,0.9,0.10))
+  s.draw_line(Vector2(r.position.x,y),Vector2(r.end.x,y),Color("9ce4e3"),2,true)
+ if not unknown and float(entry.get("reveal_flash",0.0))>0.0:
+  var power:=float(entry.reveal_flash)/REVEAL_SECONDS
+  s.draw_rect(r,Color(color,power*0.28))
+  s.draw_rect(r.grow(1),Color(color,power),false,2)
+ if arrival>0:
+  var power:=arrival/ARRIVAL_SECONDS
+  s.draw_rect(r,Color(color,power*0.18))
+  s.draw_rect(r.grow(2+4*(1-power)),Color(color,power),false,2)
+  for y in int(entry.rect.size.y):
+   for x in int(entry.rect.size.x):
+    var pos:=r.position+Vector2(x,y)*STRIDE-Vector2.ONE
+    s.draw_rect(Rect2(pos,Vector2.ONE*(STRIDE-2)),Color(color,power*0.6),false,1)
 
-static func cover(s,r:Rect2,progress:float)->void:
- var active:=progress>=0.0
- var edge:=Color("#d7b681") if active else Color("#746c68")
- HUD.bevel(s,r,5,Color("#30313bcc"),edge,1.28)
- var center:=r.get_center()
- HUD.write(s,Vector2(r.position.x,center.y-1),"? ",17,HUD.GOLD if active else HUD.BONE,r.size.x,HORIZONTAL_ALIGNMENT_CENTER,2)
- if active:
-  var y:=r.position.y+clampf(progress,0.0,1.0)*maxf(0.0,r.size.y-5.0)
-  s.draw_line(Vector2(r.position.x+4,y),Vector2(r.end.x-4,y),Color("#f6d490ab"),2.0,true)
-  s.draw_rect(Rect2(r.position+Vector2(4,r.size.y-6),Vector2(r.size.x-8,3)),Color("#0c1118"))
-  s.draw_rect(Rect2(r.position+Vector2(4,r.size.y-6),Vector2((r.size.x-8)*progress,3)),HUD.GOLD)
-  HUD.write(s,Vector2(r.position.x,center.y+12),"%d%%"%floori(progress*100.0),10,HUD.IVORY,r.size.x,HORIZONTAL_ALIGNMENT_CENTER,2)
-
-static func focus_item(entries:Array,selected:int=-1)->Dictionary:
- var latest:Dictionary={}
- var max_order:=-1
- for entry in entries:
-  if not bool(entry.get("discovered",false)):continue
-  if int(entry.id)==selected:return entry
-  var r:Rect2i=entry.rect
-  var order:=r.position.y*Grid.SOURCE_SIZE.x+r.position.x
-  if order>max_order:
-   max_order=order
-   latest=entry
- return latest
-
-static func detail(s,ui:Script,entry:Dictionary)->void:
- var shell:=Rect2(429,252,163,215)
- frame(s,shell,Color("#23202a"),Color("#8f7457"))
- HUD.write(s,Vector2(444,282),"已辨认",16,HUD.BONE)
+static func detail(s,ui:Script,st:Dictionary)->void:
+ var selected:Dictionary=st.selected
+ var entry:Dictionary={}
+ var scope:=str(selected.get("scope",""))
+ var id:Variant=selected.get("id",-1)
+ if scope=="history" and int(id)<st.history.size():entry=st.history[int(id)]
+ elif scope=="source" or scope=="bag":
+  for row in s.loot_source if scope=="source" else s.loot_bag:
+   if (scope=="source" and int(row.id)==int(id)) or (scope=="bag" and identity(row)==str(id)):
+    entry=row
+    break
  if entry.is_empty():
-  HUD.write(s,Vector2(444,346),"物资已收齐" if s.loot_source.is_empty() else "等待搜查",19,HUD.BONE)
+  HUD.write(s,Vector2(900,230),"点选物资查看详情",15,HUD.BONE)
   return
- var kind:String=str(entry.get("kind","cargo"))
- var tier:=clampi(int(entry.get("rarity",0)),0,HUES.size()-1)
- var tint:Color=HUES[tier]
- if kind=="coin":tint=HUD.GOLD
- var box:=Rect2(445,297,60,60)
- embedded_item(s,ui,box,entry)
- HUD.write(s,Vector2(443,389),label_for(entry),18,tint,143)
- var size:=Grid.size_of(entry)
- HUD.write(s,Vector2(443,420),"%d × %d 格"%[size.x,size.y],16,HUD.BONE)
- var last:String="金币 +%d"%int(entry.get("amount",0)) if kind=="coin" else ("通关后记入手记" if kind=="fragment" else "参考估值  %d"%int(entry.get("value",0)))
- HUD.write(s,Vector2(443,448),last,15,HUD.BONE)
-
-static func bag_summary(s)->Vector2i:
- var used:=0
- var worth:=0
- for entry in s.loot_bag:
-  used+=Grid.area(entry)
-  worth+=int(entry.get("value",Progress.CARGO.get(str(entry.get("key","")),{}).get("price",0)))
- return Vector2i(used,worth)
+ var rarity:=tier_of(entry)
+ var tint:Color=HUES[rarity]
+ icon(s,ui,Rect2(900,202,53,53),entry)
+ HUD.write(s,Vector2(966,225),label_for(entry),21,tint,205)
+ HUD.write(s,Vector2(966,249),RARITIES[rarity],15,tint)
+ var span:=Grid.size_of(entry)
+ HUD.write(s,Vector2(900,293),"%d × %d 格"%[span.x,span.y],16,HUD.BONE)
+ var kind:=str(entry.get("kind","cargo"))
+ if kind=="coin":
+  HUD.write(s,Vector2(900,321),"金币 +%d"%int(entry.get("amount",0)),16,HUD.GOLD)
+ elif kind=="fragment":
+  HUD.write(s,Vector2(900,321),"通关后记入手记",16,HUD.BONE)
+ elif kind in ["material","shard","crest","ticket"]:
+  HUD.write(s,Vector2(900,321),"数量 ×%d"%int(entry.get("amount",1)),16,HUD.GOLD)
+ else:
+  HUD.write(s,Vector2(900,321),"价值 %d 金币"%int(entry.get("value",0)),16,HUD.GOLD)
+ var desc:=str(entry.get("description",""))
+ for i in desc.split("\n",false).size():
+  HUD.write(s,Vector2(900,365+i*23),desc.get_slice("\n",i),14,HUD.BONE,286)
+ if scope in ["source","bag"]:
+  if st.placement.is_empty():
+   if scope=="source":
+    ui.action(s,PICK,"收下",true,true)
+    if uses_bag(entry):ui.action(s,MOVE,"指定位置收下")
+   else:ui.action(s,MOVE,"移动 / 旋转")
+  else:
+   HUD.write(s,Vector2(900,442),"点选目标格放置",15,CYAN)
+   ui.action(s,ROTATE,"旋转")
+   ui.action(s,CANCEL_MOVE,"取消移动")
+ elif scope=="history":HUD.write(s,Vector2(900,400),"金币已入账" if kind=="coin" else ("已收下" if kind=="fragment" else "已收入背包"),15,CYAN)
 
 static func paint(s,ui:Script)->void:
+ var st:=state(s)
  s.draw_rect(Rect2(0,0,1280,720),Color("#070a13e2"))
- frame(s,Rect2(122,108,1036,520),Color("#151b24f8"),Color("#ac875b"))
- s.draw_line(Vector2(619,193),Vector2(619,599),Color("#6a503f"),1.0,true)
- HUD.write(s,Vector2(155,156),"搜刮物资" if s.loot_shows_source else "随身行囊",31,HUD.IVORY)
- HUD.write(s,Vector2(333,154),"逐格辨认   ·   点击拾取" if s.loot_shows_source else "物资清点   ·   通关带回",17,HUD.BONE)
- ui.action(s,CLOSE,"返回")
- HUD.write(s,Vector2(668,182),"行囊",24,HUD.IVORY)
- var totals:=bag_summary(s)
- HUD.write(s,Vector2(756,182),"%d / 56 格"%totals.x,17,HUD.BONE)
- grid(s,BAG_ORIGIN,Grid.BAG_SIZE)
- for entry in s.loot_bag:
-  embedded_item(s,ui,rect_at(BAG_ORIGIN,entry.rect),entry)
- ui.action(s,SORT,"整理行囊",not s.loot_bag.is_empty())
- HUD.write(s,Vector2(1016,224),"估值",17,HUD.BONE)
- HUD.write(s,Vector2(1016,258),str(totals.y),25,HUD.GOLD)
- HUD.write(s,Vector2(1016,291),"金币",15,HUD.BONE)
- HUD.write(s,Vector2(1016,335),"手记",17,HUD.BONE)
- HUD.write(s,Vector2(1016,367),str(s.journey_fragments.size()),25,HUD.GOLD)
+ HUD.bevel(s,Rect2(58,43,1170,643),12,Color("#111b27"),Color("#685735"),1.1)
+ HUD.write(s,Vector2(81,85),"深渊奖匣" if s.loot_shows_source and s.abyss_cache() else ("首领奖匣" if s.loot_shows_source and s.boss_cache() else ("搜寻物资" if s.loot_shows_source else "背包")),22,HUD.GOLD)
+ ui.action(s,CLOSE,"×")
  if s.loot_shows_source:
-  var found:=eligible_ids(s.loot_source)
-  HUD.write(s,Vector2(183,227),"首领奖匣" if s.boss_cache() else "来源容器",24,HUD.IVORY)
-  HUD.write(s,Vector2(320,227),"已辨认 %d"%found.size(),17,HUD.BONE)
+  var auto:=bool(s.get_meta("loot_auto",false))
+  ui.action(s,AUTO,"自动收下  ✓" if auto else "自动收下",true,auto)
+  var unknown:bool=s.loot_source.any(func(row):return not row.get("discovered",false))
+  var line:String=st.status if unknown and not str(st.status).is_empty() else ("搜索中…" if unknown else ("已取空" if s.loot_source.is_empty() else "已搜完 · 仍有物资"))
+  HUD.write(s,Vector2(245,132),line,15,st.status_color,545)
+  HUD.write(s,Vector2(82,176),"容器",18,CYAN)
   grid(s,SOURCE_ORIGIN,Grid.SOURCE_SIZE)
-  for entry in s.loot_source:
-   var r:=rect_at(SOURCE_ORIGIN,entry.rect)
-   if bool(entry.get("discovered",false)):
-    embedded_item(s,ui,r,entry)
-   else:
-    var progress:float=clampf(1.0-float(s.loot_reveal_left)/duration(entry),0.0,1.0) if int(entry.id)==int(s.loot_reveal_id) else -1.0
-    cover(s,r,progress)
-  detail(s,ui,focus_item(s.loot_source,s.loot_selected))
-  if s.loot_source.is_empty():
-   HUD.write(s,SOURCE_ORIGIN+Vector2(0,115),"已取完",20,HUD.BONE,Grid.SOURCE_SIZE.x*STRIDE,HORIZONTAL_ALIGNMENT_CENTER)
-  ui.action(s,TAKE_ALL,"收取已辨认物资",not found.is_empty(),not found.is_empty())
-  HUD.write(s,Vector2(174,511),"金币拾取后直接入账，不占行囊。",16,HUD.BONE)
-  var rule:Dictionary=Progress.Catalog.tier(s.journey_difficulty)
-  var gear_chance:int=Progress.chest_drop_odds(s.journey_difficulty)+(15 if s.boss_cache() else 0)
-  HUD.write(s,Vector2(174,539),"%s  ·  金币系数 %.2f 倍  ·  装备判定 %d%%"%[rule.name,rule.gold,gear_chance],16,HUD.GOLD)
- else:
-  if satchel==null:
-   satchel=load("res://assets/salvage/cutout_satchel.webp")
-  if satchel!=null:
-   var dims:=Vector2(satchel.get_size())*minf(280.0/satchel.get_width(),192.0/satchel.get_height())
-   s.draw_texture_rect(satchel,Rect2(Vector2(361,352)-dims*.5,dims),false)
-  HUD.write(s,Vector2(206,512),"通关后收藏品和装备才会带回。",21,HUD.IVORY)
+  var progress:=0.0
+  for row in s.loot_source:
+   var unrevealed:=not bool(row.get("discovered",false))
+   var active:=unrevealed and int(row.id)==int(s.loot_reveal_id)
+   if active:progress=clampf(float(row.get("scan_elapsed",0.0))/SEARCH_SECONDS[tier_of(row)],0.0,1.0)
+   var selected:bool=st.selected.get("scope","")=="source" and int(st.selected.get("id",-1))==int(row.id)
+   cell_item(s,ui,rect_at(SOURCE_ORIGIN,row.rect),row,selected,unrevealed,progress if active else -1.0)
+  ui.action(s,TAKE_ALL,"收下全部",not eligible_ids(s.loot_source).is_empty(),true)
+  s.draw_rect(Rect2(82,499,Grid.SOURCE_SIZE.x*STRIDE,3),Color("263747"))
+  s.draw_rect(Rect2(82,499,Grid.SOURCE_SIZE.x*STRIDE*progress,3),Color("9ce4e3"))
+ var total:=0
+ var value:=0
+ for row in s.loot_bag:
+  total+=Grid.area(row)
+  value+=int(row.get("value",0))
+ HUD.write(s,Vector2(425,176),"背包 %d / %d 格 · %d 金币"%[total,Grid.BAG_SIZE.x*Grid.BAG_SIZE.y,value],18,HUD.GOLD)
+ grid(s,BAG_ORIGIN,Grid.BAG_SIZE)
+ for row in s.loot_bag:
+  var uid:=identity(row)
+  if st.flights.any(func(f):return f.uid==uid and not f.landed):continue
+  var selected:bool=st.selected.get("scope","")=="bag" and str(st.selected.get("id",""))==uid
+  cell_item(s,ui,bag_rect(st,row),row,selected,false,-1.0,float(st.arrivals.get(uid,0.0)))
+ if not st.placement.is_empty():
+  var target:Rect2i=st.placement.rect
+  var preview:=Rect2(BAG_ORIGIN+Vector2(target.position)*STRIDE+Vector2.ONE,Vector2(target.size)*STRIDE-Vector2.ONE*2)
+  var tint:=Color("8be6ee") if placement_valid(s.loot_bag,target,"" if st.placement.is_source else str(st.selected.get("id",""))) else Color("e98c8a")
+  s.draw_rect(preview,Color(tint,.2))
+  s.draw_rect(preview,tint,false,2)
+ ui.action(s,SORT,"整理",not s.loot_bag.is_empty())
+ for i in st.history.size():icon(s,ui,history_rect(i),st.history[i])
+ HUD.write(s,Vector2(900,176),"物资详情",18,CYAN)
+ s.draw_line(Vector2(880,155),Vector2(880,655),Color("263747"),1,true)
+ detail(s,ui,st)
+ for f in st.flights:
+  var linear:=clampf(float(f.elapsed)/FLIGHT_SECONDS,0.0,1.0)
+  var cubic:=4.0*linear*linear*linear if linear<0.5 else 1.0-pow(-2.0*linear+2.0,3.0)/2.0
+  var top_left:Vector2=f.from.lerp(f.to,cubic)-Vector2.ONE*float(f.side)/2.0
+  var side:=float(f.side)*lerpf(1.0,0.8,linear)
+  var alpha:=1.0-clampf((float(f.elapsed)-FLIGHT_SECONDS)/FLIGHT_FADE,0.0,1.0)
+  icon(s,ui,Rect2(top_left,Vector2.ONE*side),f.entry,Color(1,1,1,alpha))
  if not s.loot_message.is_empty():
-  HUD.write(s,Vector2(465,593),s.loot_message,16,HUD.GOLD,370,HORIZONTAL_ALIGNMENT_LEFT,2)
+  HUD.write(s,Vector2(900,645),s.loot_message,15,HUD.GOLD,298)

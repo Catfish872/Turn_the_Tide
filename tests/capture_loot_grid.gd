@@ -34,19 +34,20 @@ func sample()->void:
  age+=1
  match age:
   16:press(stage.HarborMenu.SEARCH_BUTTON.get_center())
-  95:assert(stage.loot_overlay and stage.loot_shows_source)
-  232:
+  17:assert(stage.loot_overlay and stage.loot_shows_source)
+  460:
    assert(not stage.loot_source.is_empty() and stage.loot_source.all(func(s):return s.discovered))
    for row in stage.loot_source:
     if row.kind=="coin":
      press(SearchUI.rect_at(SearchUI.SOURCE_ORIGIN,row.rect).get_center())
+     press(SearchUI.PICK.get_center())
      break
    assert(int(stage.harbor.state.gold)>wallet and stage.loot_bag.size()==bag_count)
-  272:
+  480:
    press(SearchUI.TAKE_ALL.get_center())
    assert(stage.loot_bag.size()>bag_count and stage.loot_source.is_empty())
-  314:press(SearchUI.SORT.get_center())
-  372:
+  520:press(SearchUI.SORT.get_center())
+  572:
    press(SearchUI.CLOSE.get_center())
    assert(not stage.loot_overlay and not stage.loot_has_source)
    stage.queue_free()

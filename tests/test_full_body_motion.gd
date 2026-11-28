@@ -2,113 +2,140 @@ extends SceneTree
 const Level=preload("res://main.tscn")
 const Motion=preload("res://world/solo_motion.gd")
 const Fighter=preload("res://world/fighter.gd")
-const Gait=preload("res://world/hero_ground_gait.gd")
-var checks:=0
+var count:=0
 var failures:=0
 
 func _initialize()->void:
  call_deferred("run")
 
-func check(ok:bool,message:String)->void:
- checks+=1
+func check(ok:bool,label:String)->void:
+ count+=1
  if not ok:
   failures+=1
-  printerr("FAIL: ",message)
+  printerr("FAIL: ",label)
 
-func sole_transform(g:Gait,index:int,alpha:float)->Transform2D:
- var pin:=g.foot(index,alpha)
- var factor:float=(1.09+(pin.y-510.0)*.00062)*208.0/256.0
- return Motion.hero_rig_boot(pin,factor,g.bearing(index,alpha))
+func exercise(s,face:int)->void:
+ s.start_run()
+ s.mobs.clear()
+ var foe=s.add_mob("raider",Vector2(605,428),200)
+ foe.wait=9000
+ foe.lock=9000
+ s.hero.face=face
+ s.hero.p=Vector2(220 if face==1 else 1060,512)
+ s.hero.snapshot()
+ var seen:Dictionary={}
+ var wraps:=0
+ var previous:=-1.0
+ var last_origin:=Vector2.ZERO
+ var biggest_reverse:=0.0
+ for frame in 124:
+  s.step(Vector2(face,0))
+  var travel:float=s.hero.visual_run_distance(1.0)
+  if travel<Motion.RUN_ENTRY_DISTANCE:continue
+  var phase:=Motion.hero_run_phase(travel-Motion.RUN_ENTRY_DISTANCE)
+  var index:=Motion.hero_run_index(phase)
+  var origin:Vector2=s.hero.p+Vector2(Motion.hero_run_pivot(phase,index)*Motion.RUN_NOMINAL_SCALE*face,0)
+  if previous>=0.0:
+   biggest_reverse=maxf(biggest_reverse,float(face)*(last_origin.x-origin.x))
+   if phase<previous:wraps+=1
+  previous=phase
+  last_origin=origin
+  seen[index]=true
+ check(seen.size()==24 and wraps>=2,"two complete exposed loops in facing %d"%face)
+ check(biggest_reverse<.001,"no backward visual-root jump through seam in facing %d"%face)
+ check(is_equal_approx(s.hero.locomotion.x,366.0*face),"ground speed stays unchanged in facing %d"%face)
+ for frame in 10:s.step(Vector2.ZERO)
+ check(s.hero.locomotion==Vector2.ZERO and s.hero.visual_run_distance(1.0)==0.0,"release resets pose origin")
+ s.step(Vector2(face,0))
+ check(s.hero.visual_run_distance(1.0)<Motion.RUN_ENTRY_DISTANCE,"restart uses the entry cels before the cyclic strip")
+
+func diagonal_after_long_travel(s,depth:int)->void:
+ s.start_run()
+ s.mobs.clear()
+ var foe=s.add_mob("raider",Vector2(1100,520),200)
+ foe.wait=9000
+ foe.lock=9000
+ s.hero.p=Vector2(220,438 if depth==1 else 576)
+ s.hero.gait_travel=30000.0
+ s.hero.run_distance_origin=500.0
+ s.hero.walk_weight=1.0
+ s.hero.snapshot()
+ var start_y:float=s.hero.p.y
+ var okay:=true
+ for frame in 42:
+  var was:float=s.hero.visual_run_distance(1.0)
+  s.step(Vector2(1.0,depth).normalized())
+  var now:float=s.hero.visual_run_distance(1.0)
+  var a:=Motion.hero_run_phase(was-Motion.RUN_ENTRY_DISTANCE)
+  var b:=Motion.hero_run_phase(now-Motion.RUN_ENTRY_DISTANCE)
+  var advance:=fposmod(b-a,Motion.RUN_PERIOD)
+  var expected:float=(now-was)/Motion.RUN_NOMINAL_SCALE
+  okay=okay and absf(expected-advance)<.001 and advance<6.0
+ check(okay and float(depth)*(s.hero.p.y-start_y)>60.0,"far/near diagonal advances every visual exposure monotonically after extended travel")
 
 func run()->void:
+ Motion.load_packs()
  var cells:Dictionary={}
+ var content:Dictionary={}
+ var atlas_image:Image=null
+ var clean:=true
+ for i in 24:
+  var tex:=Motion.clip_frame("run_polearm",i) as AtlasTexture
+  if tex==null:continue
+  cells[tex.region.position]=true
+  if atlas_image==null:atlas_image=tex.atlas.get_image()
+  if atlas_image==null:continue
+  var cel:=atlas_image.get_region(Rect2i(tex.region))
+  content[hash(cel.get_data())]=true
+  var silhouette:=cel.get_used_rect()
+  clean=clean and silhouette.size.y>190 and silhouette.position.x>0 and silhouette.end.x<cel.get_width()
+ check(cells.size()==24,"24 full-body run atlas regions loaded")
+ check(content.size()==24 and clean,"24 distinct uncut complete silhouettes, including both borders of the spear")
+ var registration:=Motion.RUN_ART_RECT.position+Motion.RUN_ART_PADDING*Motion.RUN_ART_SCALE
+ check(registration.is_equal_approx(Vector2(-190.0,-239.0)*Motion.RUN_ART_SCALE),"new blade padding leaves every existing body and foot at its prior projection")
+ var entry:Dictionary={}
+ var entry_inside:=true
  for i in 4:
-  var art:=Motion.clip_frame("hero_ground_rig",i)
-  if art!=null:
-   cells[art.get("region").position]=true
- check(cells.size()==4,"runtime atlas has torso+hands+spear, thigh, shin, boot")
- # A single rigid transform preserves the distances and alignment of the art landmarks.
- var shaft:=[Vector2(59,118),Vector2(130,116),Vector2(191,113),Vector2(276,104)]
- var rigid:=true
- for face in [-1,1]:
-  for weight in [0.0,.15,.55,1.0]:
-   for lift in [-27.0,0.0,27.0]:
-    var torso:=Motion.hero_rig_torso(Vector2(540,430),.887,face,weight,lift)
-    for i in range(1,shaft.size()):
-     var expected:float=shaft[0].distance_to(shaft[i])*.887
-     var measured:float=(torso*shaft[0]).distance_to(torso*shaft[i])
-     rigid=rigid and absf(measured-expected)<.001
- check(rigid,"hand, shaft and tip spacing is rigid at any weight and either facing")
-
+  var tex:=Motion.clip_frame("run_polearm_entry",i) as AtlasTexture
+  if tex==null:continue
+  entry[tex.region.position]=true
+  var image:=tex.atlas.get_image()
+  if image==null:
+   entry_inside=false
+   continue
+  var bounds:=image.get_region(Rect2i(tex.region)).get_used_rect()
+  entry_inside=entry_inside and bounds.position.x>5 and bounds.position.y>5 and bounds.end.x<int(tex.region.size.x)-5
+ check(entry.size()==4 and entry_inside,"4 intact grip changes with uncropped blade clearance")
+ var exact:=true
+ for i in 24:
+  var phase:float=Motion.RUN_SITES[i]
+  exact=exact and Motion.hero_run_index(phase)==i and Motion.hero_run_pivot(phase,i)==0.0
+ check(exact,"all cel registrations select exact their own exposure")
+ var pre:=Motion.RUN_PERIOD-.0001
+ var end:=Motion.hero_run_phase(Motion.RUN_PERIOD*Motion.RUN_NOMINAL_SCALE)
+ check(Motion.hero_run_index(pre)==23 and Motion.hero_run_index(end)==0,"both ends cross exactly once into the next lead plant")
+ check(Motion.hero_run_pivot(pre,23)==0.0 and Motion.hero_run_pivot(end,0)==0.0,"loop boundary returns to the same body registration")
+ var maximum_drift:=0.0
+ for point in range(ceilf(Motion.RUN_PERIOD*20.0)):
+  var phase:=float(point)/20.0
+  var index:=Motion.hero_run_index(phase)
+  if index in [10,11,21,22,23]:continue
+  var drift:float=phase-Motion.RUN_SITES[index]+Motion.hero_run_pivot(phase,index)
+  maximum_drift=maxf(maximum_drift,absf(drift))
+ check(maximum_drift<9.5,"distance sampling stays close to measured support-sole registration")
  var s=Level.instantiate()
  root.add_child(s)
  s.set_physics_process(false)
- s.start_run()
- s.mobs.clear()
- var idle=s.add_mob("raider",Vector2(1170,450),200)
- idle.lock=9000
- idle.wait=9000
- var g:Gait=s.hero.ground_gait
- var start:=g.feet.duplicate()
- s.step(Vector2.ZERO)
- check(g.ready and g.feet==start,"first ground frame already uses the run rig's idle contacts")
-
- var old_face:int=s.hero.face
- var flips:=0
- var handoffs:=Vector2i.ZERO
- var max_foot_step:=0.0
- var max_pin_error:=0.0
- var max_grounded_footprint_error:=0.0
- var prior_support:int=g.support
- var wrong_direction:=false
- var diagonal_pin:=false
- for i in 141:
-  var aim:=Vector2.ZERO
-  if i<53:aim=Vector2.RIGHT
-  elif i<98:aim=Vector2.LEFT
-  elif i<122:aim=Vector2(.70,-.70)
-  var points:=g.feet.duplicate()
-  var old_support:=g.support
-  var old_footprint:=sole_transform(g,old_support,1.0)
-  s.step(aim)
-  if s.hero.face!=old_face:
-   flips+=1
-   old_face=s.hero.face
-  var held:=old_support
-  if g.feet[held]!=points[held]:
-   held=1-held
-  max_pin_error=maxf(max_pin_error,g.feet[held].distance_to(points[held]))
-  var stationary:=g.foot(held,.37)
-  max_pin_error=maxf(max_pin_error,stationary.distance_to(points[held]))
-  if held==old_support:
-   var current_footprint:=sole_transform(g,held,.37)
-   max_grounded_footprint_error=maxf(max_grounded_footprint_error,(current_footprint*Vector2(227,235)).distance_to(old_footprint*Vector2(227,235)))
-   diagonal_pin=diagonal_pin or (i>106 and i<118 and g.ready)
-  if g.support!=prior_support:
-   if i<53:handoffs.x+=1
-   elif i<98:handoffs.y+=1
-   prior_support=g.support
-  for foot in 2:
-   max_foot_step=maxf(max_foot_step,g.feet[foot].distance_to(points[foot]))
-   var delta:float=g.feet[foot].x-points[foot].x
-   if (i<53 and delta<-.002) or (i>=63 and i<98 and delta>.002):
-    wrong_direction=true
- check(g.feet[0].distance_to(start[0])>24.0 and handoffs.x>=3 and handoffs.y>=2,"both contacts cycle through real player movement in both directions")
- check(max_pin_error<.001 and diagonal_pin,"planted sole stays pinned at full and interpolated samples while steering")
- check(max_grounded_footprint_error<.001,"entire support boot keeps its world-facing transform")
- check(max_foot_step<32.0 and not wrong_direction,"plant swap and loop closure have bounded swing with no backwards jump")
- check(flips>=2 and g.mode==Gait.REST and g.heights==Vector2.ZERO,"turns and release settle without leaving a foot in the air")
- check(s.hero.locomotion==Vector2.ZERO,"ground rig does not change movement braking")
- s.hero.p=Vector2(250,525)
- s.hero.snapshot()
- check(g.ready and g.feet[0].distance_to(s.hero.p)<26.0 and g.feet[1].distance_to(s.hero.p)<26.0,"room's new root clears previous visual contacts")
-
- check(Motion.MOVES.pikeheavy[0]=="ground_sweep","heavy attack still uses ground sweep art")
+ exercise(s,1)
+ exercise(s,-1)
+ diagonal_after_long_travel(s,1)
+ diagonal_after_long_travel(s,-1)
+ check(Motion.MOVES.pikeheavy[0]=="ground_sweep","sweep art unchanged")
  check(Fighter.Action.pikeheavy[0]==16 and Motion.pose_index("pikeheavy",16,16,12,49)==12,"sweep impact remains on authored pose")
- check(Motion.pose_index("pikeheavy",44,16,12,49)==20,"sweep recovery remains on final pose")
- check(Motion.clip_frame("ground_sweep",20)!=null,"sweep final pose is present")
- check(not Motion.armor_contours("ground_sweep",12).is_empty(),"sweep armor outline remains attached")
- print("FULL_BODY_MOTION ",checks," checks; ",failures," failures; max pin drift=",max_pin_error," px; max swing per tick=",max_foot_step," px; handoffs=",handoffs)
+ check(Motion.pose_index("pikeheavy",44,16,12,49)==20,"sweep recovery stays on authored pose")
+ check(Motion.clip_frame("ground_sweep",20)!=null,"sweep recovery present")
+ check(not Motion.armor_contours("ground_sweep",12).is_empty(),"armor outline stays attached")
+ print("FULL_BODY_MOTION ",count," checks; ",failures," failures; worst support sampling residual=",maximum_drift)
  s.queue_free()
  await process_frame
  quit(1 if failures else 0)

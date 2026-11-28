@@ -61,10 +61,13 @@ func run()->void:
  s.harbor_tab=1
  var wallet:int=s.harbor.state.gold
  var shown_price:int=P.CARGO.astrolabe.price
- s.touch(5,Vector2(190,535),true)
+ var inv=UI.Inventory
+ for point in [UI.TRADER_INVENTORY.get_center(),inv.grid_rect(0).get_center(),inv.SELL_ONE.get_center(),inv.SALE_CONFIRM.get_center()]:
+  s.touch(5,point,true)
+  s.touch(5,point,false)
  var sold:=P.new(path)
- check(sold.state.gold-wallet==shown_price and s.harbor_notice.contains(str(shown_price)) and sold.state.cargo.is_empty(),"merchant touch credits shown cargo price and consumes it")
- s.touch(5,Vector2(190,535),true)
+ check(sold.state.gold-wallet==shown_price and inv.state(s).notice.contains(str(shown_price)) and sold.state.cargo.is_empty(),"merchant inventory credits shown cargo price after confirming")
+ s.touch(5,inv.SALE_CONFIRM.get_center(),true)
  check(P.new(path).state.gold==sold.state.gold,"repeating sale cannot pay again")
  s.queue_free()
  await process_frame

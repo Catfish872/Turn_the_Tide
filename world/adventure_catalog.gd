@@ -4,8 +4,8 @@ const XP_SCALE:=6 # Legacy save conversion only.
 const ENEMY_HP_SCALE:=1.5
 const DIFFICULTIES:=[
  {"name":"普通","hp":1,"damage":1.0,"xp":1.0,"gold":1.0,"drop":1.0,"recovery":1.0,"pace":1.0},
- {"name":"冒险级","hp":2,"damage":1.18,"xp":1.5,"gold":1.35,"drop":1.5,"recovery":.86,"pace":1.08},
- {"name":"王者级","hp":3,"damage":1.38,"xp":2.0,"gold":1.7,"drop":2.0,"recovery":.73,"pace":1.16}]
+ {"name":"冒险级","hp":2,"damage":1.18,"xp":1.8,"gold":1.8,"drop":1.8,"recovery":.86,"pace":1.08},
+ {"name":"王者级","hp":3,"damage":1.38,"xp":3.0,"gold":3.0,"drop":2.8,"recovery":.73,"pace":1.16}]
 const BOSSES:={
  "warehouse":"走私头目","watergate":"铜冠","salvage":"封仓巡卫","hunt":"棘牙哨长","marsh":"沼泽铁颚",
  "altar":"白鹿守灵","wolf_den":"荆棘猎王","rail":"断轨监工","forge":"赤炉巨匠","furnace":"封炉守卫",
@@ -13,16 +13,20 @@ const BOSSES:={
  "cathedral":"无钟主祭","citadel":"王旗守将","supply":"辎重指挥官","tomb":"古王残影","rift":"裂界守将",
  "abyss":"深渊看门人","ordeal":"破界审判官"}
 
-# Unlisted bosses keep their authored warden action sets (e.g. the wolf, drake or bell priest).
+# Promote only routes which had no warden encounter in 0.1.12.
 const BOSS_ARCHETYPES:={
- "warehouse":"raider","watergate":"guard","salvage":"guard","hunt":"raider",
+ "warehouse":"raider","salvage":"guard","hunt":"raider",
  "marsh":"crusher","altar":"guard","rail":"crusher","forge":"crusher",
  "bridge":"guard","beacon":"sentry","avalanche":"crusher","priory":"sentry",
- "supply":"crusher","tomb":"guard","rift":"crusher"
+ "supply":"crusher"
 }
 
 static func tier(difficulty:int)->Dictionary:
  return DIFFICULTIES[clampi(difficulty,0,DIFFICULTIES.size()-1)]
+static func rank_extra_enemies(normal_count:int,difficulty:int)->int:
+ if difficulty==1:return ceili(float(normal_count)*.5)
+ return normal_count if difficulty==2 else 0
+
 const REGION_NAMES := ["灰鹭港","荆棘林地","赤铁山脉","苍白山口","圣烛领","断旗平原","终局"]
 const REGION_LEVELS := [1,5,15,25,35,45,50]
 # id, visible name, entry level, required clear, first-clear level, visual/room ids, encounter pattern.
@@ -94,7 +98,7 @@ const REGIONAL_REWARDS:={
  "abyss_abbey_chain":{"name":"失辉念珠","slot":"necklace","rarity":3,"level":35,"hp":34,"guard":3,"price":0},
  "abyss_banner_greaves":{"name":"折旗护腿","slot":"trousers","rarity":3,"level":45,"hp":41,"guard":3,"price":0}
 }
-const REGIONAL_ODDS:=[28,40,55]
+const REGIONAL_ODDS:=[28,46,68]
 const UNLOCK_RECIPE:={"dock_tunic":"watergate","trail_ring":"hunt","rail_belt":"rail","beacon_bracelet":"bridge","oath_shoulder":"priory","forge_boots":"rail","trapper_band":"hunt","monk_chain":"aerie","front_legs":"cathedral"}
 const ELITES:=["hunt","forge","aerie","bell","siege","tomb","rift","abyss","ordeal"]
 

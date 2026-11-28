@@ -17,7 +17,6 @@ const Abbey=preload("res://world/abbey_rework.gd")
 const Snow=preload("res://world/snow_rework.gd")
 const Forge=preload("res://world/forge_rework.gd")
 const LootGrid=preload("res://world/loot_grid.gd")
-const SEARCH_TICKS=43
 var harbor: Harbor
 var harbor_tab:=0
 var harbor_region:=0
@@ -25,9 +24,7 @@ var town_route:=""
 var town_difficulty:=0
 var town_abyss:=false
 var harbor_compare:=""
-var harbor_sale_offer:=""
 var harbor_commissions:=false
-var harbor_owned_page:=0
 var harbor_recipe_page:=0
 var harbor_owned:=false
 var harbor_notice:=""
@@ -42,7 +39,6 @@ var journey_fragment_notice:=""
 var journal_page:=-1
 var journal_selection:=""
 var journey_search_index:=0
-var journey_search_ticks:=0
 var journey_loot_notice:=""
 var journey_loot_key:=""
 var journey_loot_notice_ticks:=0
@@ -183,11 +179,17 @@ var exit_open:=false
 var echoes: Array[Fighter]=[]
 var bolts: Array[Dictionary]=[]
 var exit_fade:=0
+const AudioCredits=preload("res://world/audio_credits.gd")
+const GameAudio=preload("res://world/game_audio.gd")
+const SOUND_BUTTON:=Rect2(1209,15,57,52)
+var soundtrack:GameAudio
+var audio_credit_open:=false
+var audio_credit_group:=0
+var audio_credit_page:=0
+var audio_credit_cache:Dictionary={}
 var audio={}
 var muted:=false
 var time_alive:=0.0
-var audio_cursor:=0
-var noise_rng:=RandomNumberGenerator.new()
 var audio_players: Array[AudioStreamPlayer]=[]
 var scanner: AudioStreamPlayer
 var demo:=false
@@ -199,26 +201,15 @@ var update_state: Dictionary={}
 var best_run:=0
 
 func _ready() -> void:
- for i in 5:
-  var p:=AudioStreamPlayer.new()
-  add_child(p)
-  audio_players.append(p)
- scanner=AudioStreamPlayer.new()
- scanner.volume_db=-19
- add_child(scanner)
- if ResourceLoader.exists("res://assets/audio/extraction/search.mp3"):
-  scanner.stream=load("res://assets/audio/extraction/search.mp3")
+ soundtrack=GameAudio.new()
+ soundtrack.name="Soundtrack"
+ add_child(soundtrack)
+ audio_players=soundtrack.voices
+ scanner=soundtrack.scanner
+ audio=soundtrack.effects
  harbor=Harbor.new()
  harbor_region=clampi(int(harbor.state.get("lastTown",0)),0,6)
  if harbor.level()<Harbor.Catalog.REGION_LEVELS[harbor_region]:harbor_region=0
- noise_rng.seed=41232
- audio={"swing":sound(.13,230,70,.32),"hit":sound(.14,108,52,.46),"air":sound(.27,425,855,.30),"boss":sound(.35,105,40,.4),"good":sound(.58,570,745,.06),"bell":sound(.48,1240,870,.03),"surge":sound(.31,460,85,.36),"pike":sound(.23,680,199,.26),
- "impact_light":sound(.107,860,236,.56), "impact_guard":sound(.17,1130,695,.32),
- "impact_heavy":impact_heavy_sound(), "windup":sound(.27,220,110,.30), "boss_break":break_sound(),"loot_blue":sound(.28,540,946,.02),"loot_rare":sound(.52,770,1380,.025)}
- for key in ["common","purple","gold","red"]:
-  var path: String="res://assets/audio/extraction/%s.mp3"%key
-  if ResourceLoader.exists(path):
-   audio["extract_"+key]=load(path)
  demo="--showcase" in OS.get_cmdline_user_args()
  start_run()
  if not demo:
@@ -364,7 +355,6 @@ func start_run(route: String="",difficulty: int=0,abyss_nonce:int=0,abyss_room:i
  area_warning=0
  area_hit_life=0
  journey_search_index=0
- journey_search_ticks=0
  journey_loot_notice=""
  journey_loot_notice_ticks=0
  journey_loot_key=""
@@ -534,11 +524,14 @@ func spawn_adventure_wave()->void:
 func add_rank_reinforcements(threat:float,art_id:int)->void:
  if journey_difficulty==0:
   return
- # Keep the authored boss formation. King adds one escort only to otherwise solo bosses.
- var terminal:=room==route_length()
- var recruits:=journey_difficulty if not terminal else int(journey_difficulty==2 and mobs.size()==1)
+ # Scale the small enemies, not the unique boss. Keep at least one escort on King.
+ var regulars:=0
+ for mob in mobs:
+  if not mob.is_boss():regulars+=1
+ var recruits:=Harbor.Catalog.rank_extra_enemies(regulars,journey_difficulty)
+ if room==route_length() and journey_difficulty==2 and regulars==0:recruits=1
  for index in range(recruits):
-  var anchors:=[Vector2(810,423),Vector2(827,590),Vector2(1066,423),Vector2(1054,590),Vector2(615,508)]
+  var anchors:=[Vector2(810,423),Vector2(827,590),Vector2(1066,423),Vector2(1054,590),Vector2(615,508),Vector2(1145,503),Vector2(680,423),Vector2(679,590),Vector2(951,509)]
   var offset:=posmod(journey_seed+room+index,anchors.size())
   var at:=Vector2.ZERO
   var best_clearance:=-1.0
@@ -551,9 +544,9 @@ func add_rank_reinforcements(threat:float,art_id:int)->void:
     best_clearance=clearance
     at=candidate
   # A short lag separates their first attack from the original formation.
-  var kind:="guard" if index==1 and room>1 else "raider"
+  var kind:="guard" if index%2==1 and room>1 else "raider"
   var recruit:=add_mob(kind,at,roundi((245.0 if kind=="guard" else 198.0)*threat))
-  recruit.wait+=enemy_wait(25+index*18)
+  recruit.wait+=enemy_wait(25+index*14)
   if art_id>=8:
    recruit.adventure_art=art_id
 
@@ -583,13 +576,16 @@ func clear_combat_input()->void:
 func _notification(what: int)->void:
  if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT]:
   clear_combat_input()
+ if is_instance_valid(soundtrack):
+  if what==NOTIFICATION_APPLICATION_PAUSED:soundtrack.set_suspended(true)
+  elif what==NOTIFICATION_APPLICATION_RESUMED:soundtrack.set_suspended(false)
 func _physics_process(delta: float) -> void:
  if phase=="journey_clear": journey_result_ticks+=1
  input_vec=keyboard()
  if stick_id!=-999:
   input_vec=stick_now
  if loot_overlay:
-  HarborMenu.Salvage.tick_grid(self)
+  HarborMenu.Salvage.tick_grid(self,delta)
   return
  if journal_page>=0 or (phase=="harbor" and stat_page>=0):
   return
@@ -599,10 +595,12 @@ func _physics_process(delta: float) -> void:
   move_free_player(input_vec,true,true)
   update_face(hero,input_vec.x)
   hero.update_walk_weight()
+  soundtrack.step_foley(hero,harbor_region,true,"",true)
   return
  if phase=="fight" and not exit_open:
   time_alive+=delta
  advance_combat_clock(input_vec)
+ if hero!=null:soundtrack.step_foley(hero,harbor_region,phase=="fight" and exit_fade==0 and hitstop==0,journey_route)
 
 ## The fixed 60-Hz simulation stays unchanged. An integer phase accumulator
 ## paces only the fight, including enemy AI, movement, cooldowns and effects.
@@ -619,8 +617,12 @@ func advance_combat_clock(input_motion: Vector2) -> void:
   autoplay()
  step(input_vec if demo else input_motion)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
  room_plates.poll()
+ if soundtrack.silent!=muted:soundtrack.set_muted(muted)
+ var abyss:=phase=="fight" and (is_abyss_room() or (journey_route=="abyss" and room==route_length()))
+ var boss:=phase=="fight" and room==route_length()
+ soundtrack.sync(GameAudio.track_for(phase,harbor_region,boss,abyss),delta)
  if not is_physics_processing():
   render_fraction=1.0
  elif phase=="fight":
@@ -714,7 +716,7 @@ func step(motion: Vector2) -> void:
   if transition==39:
    if is_abyss_room():
     journey_abyss_defeated=true
-    journey_loot_notice="渊门行刑者已击败，通关后结算深渊战利品"
+    journey_loot_notice="深渊奖匣出现了"
     journey_loot_key=""
     journey_loot_notice_ticks=115
    elif boss_cache():
@@ -734,9 +736,7 @@ func step(motion: Vector2) -> void:
     snow_props.sweep=false
     snow_props.rings.clear()
    bolts.clear()
- if exit_open and journey_search_ticks>0:
-  update_search()
- if exit_open and journey_search_ticks==0 and motion.x>.26 and hero.p.x>=EXIT_X and absf(hero.p.y-EXIT_Y)<=EXIT_LANE and hero.z<2.0 and hero.move=="":
+ if exit_open and motion.x>.26 and hero.p.x>=EXIT_X and absf(hero.p.y-EXIT_Y)<=EXIT_LANE and hero.z<2.0 and hero.move=="":
   begin_room_transition()
 
 func begin_room_transition()->void:
@@ -758,10 +758,8 @@ func finish_run() -> void:
   journey_result=harbor.complete(journey_route,journey_seed,recovered,journey_detour,journey_captures,journey_difficulty,journey_abyss_nonce)
   phase="journey_retry" if journey_result.is_empty() else "journey_clear"
   if not journey_result.is_empty():
+   journey_result["gold"]=journey_coin_total
    journey_result["coin_pickups"]=journey_coin_total
-   var special:Dictionary=journey_result.get("abyss_reward",{})
-   var rare:bool=journey_result.get("drop","")=="moon_spear" or not str(special.get("item","")).is_empty()
-   play("extract_red" if rare and audio.has("extract_red") else "good")
   return
  phase="won"
  var seconds:=maxi(1,roundi(time_alive))
@@ -777,12 +775,19 @@ func reward_dodge() -> void:
  fx.append({"kind":"halo","p":hero.p,"life":22,"slot":hero.slot,"width":84})
  play("bell")
 
-func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:String="physical",element:String="",environment:bool=false) -> void:
- damage=maxi(1,roundi(float(damage)*Harbor.incoming_scale(journey_route)*float(Harbor.Catalog.tier(journey_difficulty).damage))-journey_guard)
+func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:String="physical",element:String="",environment:bool=false,regular_enemy:bool=false) -> void:
+ var high_rank_mob:=regular_enemy and not journey_route.is_empty() and journey_difficulty>0
+ var mob_scale:float=[1.0,1.30,1.60][journey_difficulty] if high_rank_mob else 1.0
+ var impact:=roundi(float(damage)*Harbor.incoming_scale(journey_route)*float(Harbor.Catalog.tier(journey_difficulty).damage)*mob_scale)
+ var flat_guard:=mini(journey_guard,floori(float(impact)*.48)) if high_rank_mob else journey_guard
+ damage=maxi(1,impact-flat_guard)
  var stats:=live_character_stats()
  if stat_rng.randf()<float(stats.evasion):return
  damage=Stats.incoming(stats,float(damage),damage_type,element,environment)
+ if high_rank_mob:
+  damage=maxi(damage,roundi(hero.max_hp*(.025 if journey_difficulty==1 else .0375)))
  hero.hp=maxi(0,hero.hp-damage)
+ if phase=="fight":play("player_hurt")
  if hero.hp>0 and hero.hp*100<=hero.max_hp*30 and not hero.low_guard_used and bool(stats._traits.get("once_guard",false)):
   hero.low_guard_used=true
   hero.add_stat_buff("low_health_guard",{"physical_defense":50.0,"magical_defense":50.0},8*Stats.TICKS_PER_SECOND)
@@ -830,7 +835,7 @@ func advance_bolts() -> void:
   if overlap and not exit_open:
    if not hero.invulnerable():
     var prior_hp:=hero.hp
-    hurt_hero(10,int(b.face),false,0.0,"magical" if bool(b.get("ember",false)) else "physical","fire" if bool(b.get("ember",false)) else "")
+    hurt_hero(10,int(b.face),false,0.0,"magical" if bool(b.get("ember",false)) else "physical","fire" if bool(b.get("ember",false)) else "",false,bool(b.get("regular",true)))
     hero.impact_face=int(b.face)
     hitstop=maxi(hitstop,4)
     rumble=maxf(rumble,4.0)
@@ -908,7 +913,7 @@ func advance(f: Fighter) -> void:
   for lane in f.shot_lanes():
    var y:=f.p.y+lane
    if y>=MIN_Y-20.0 and y<=MAX_Y+20.0:
-    bolts.append({"p":Vector2(f.p.x+f.face*(Abbey.EMBER_REACH if ember else 28.0),y),"face":f.face,"life":68,"ember":ember})
+    bolts.append({"p":Vector2(f.p.x+f.face*(Abbey.EMBER_REACH if ember else 28.0),y),"face":f.face,"life":68,"ember":ember,"regular":not f.is_boss()})
   play("bell" if ember else "pike")
  if f.move=="abyss_lance" and f.stat_action_advanced and f.age==int(Fighter.Action.abyss_lance[0]):
   rumble=maxf(rumble,7.0)
@@ -916,7 +921,7 @@ func advance(f: Fighter) -> void:
  if f.move=="warden_bell" and f.stat_action_advanced and f.age==47:
   fx.append({"kind":"land","p":f.p,"life":20,"face":f.face,"strength":3,"width":302})
   rumble=maxf(rumble,8.5)
-  play("boss_break")
+  play("boss_slam")
  var frost_dive:=f.move=="warden_sky" and journey_route=="aerie"
  if f.move=="warden_sky":
   if frost_dive:
@@ -965,6 +970,7 @@ func advance(f: Fighter) -> void:
    f.vz=-410.0
   if f.age>=18 and f.age<=33:
    f.p.x+=float(f.face)*8.8
+ if f.move=="tide_dash" and f.stat_action_advanced and f.age==5:play("skill_dash")
  if f.move=="warden_charge" and f.age>=28 and f.age<45:
   f.p.x+=float(f.face)*(14.0- (f.age-28)*.28)
  if f.move=="warden_stomp" and f.stat_action_advanced and f.age==38:
@@ -1002,6 +1008,7 @@ func advance(f: Fighter) -> void:
   if f.z>=182.9:
    f.vz=minf(0.0,f.vz)
   if f.z==0.0:
+   if f==hero and f.flight_age>5:play("land")
    f.vz=0.0
    f.flight_age=0
    f.airborne_hits=0
@@ -1199,10 +1206,10 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
    f.vz=clampf(f.vz,-118,118)
    f.follow_float=0
   f.start("dodge")
+  play("dodge")
   f.dodge_reward=false
   f.dodge_cd=DODGE_CD
   fx.append({"p":f.p,"life":17,"kind":"dust","face":f.face})
-  play("air")
   return true
  if a=="jump" and on_ground and (free or recover):
   f.vz=438
@@ -1211,12 +1218,14 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   if absf(motion.x)>.24:
    f.face=1 if motion.x>0 else -1
   fx.append({"p":f.p,"life":12,"kind":"dust","face":f.face})
+  play("jump")
   return true
  if a=="jump" and f.move in ["lift","spear_lift"] and f.age>=int(Fighter.Action[f.move][0])+1 and not f.hit_ids.is_empty() and f.z<1:
   var previous_target:=f.aim_id
   f.vz=474
   f.start("")
   f.aim_id=previous_target
+  play("jump")
   return true
  if a=="attack":
   var chain: Array=CHAINS[f.slot]
@@ -1319,7 +1328,7 @@ func update_casts(f: Fighter)->void:
  if ritual:
   rumble=maxf(rumble,6.0)
   flash=.22
- play("bell")
+ play("skill_ultimate" if ritual else "skill_eddy")
 
 func advance_fields() -> void:
  for i in range(fields.size()-1,-1,-1):
@@ -1533,7 +1542,7 @@ func begin_player(move: String,motion: Vector2) -> void:
  hero.start(move)
  if target!=null:
   hero.aim_id=target.id
- play(str({"spear_lift":"air","pikeheavy":"surge","pike_dive":"pike","tide_dash":"pike","eddy_cast":"bell","ritual_cast":"surge","sky_chase":"air","tide_break":"windup"}.get(move,"swing")))
+ play(move if move in ["spear_lift","pikeheavy","pike_dive","tide_dash","eddy_cast","ritual_cast","sky_chase","tide_break"] else ("repeated_thrust" if move=="rapid_thrust" else ("air" if move in AIR else "swing")))
  record("move",hero,null)
 
 func damage_poise(f: Fighter,amount: int) -> void:
@@ -1625,7 +1634,7 @@ func drive_enemy(e: Fighter) -> void:
    e.locomotion=Vector2.ZERO
    e.boss_pattern+=1
    e.start(intent)
-   play("boss")
+   play("boss_warn")
    return
  if e.promoted_boss and e.wait<=0:
   var intent:=promoted_boss_intent(e,d)
@@ -1634,6 +1643,7 @@ func drive_enemy(e: Fighter) -> void:
    e.locomotion=Vector2.ZERO
    e.boss_pattern+=1
    e.start(intent)
+   play("boss_warn")
    return
  if e.type=="sentry":
   if not e.promoted_boss and e.wait<=0 and absf(d.y)<28.0 and absf(d.x)<555.0:
@@ -1669,7 +1679,7 @@ func drive_enemy(e: Fighter) -> void:
    e.face=1 if d.x>=0 else -1
    e.locomotion=Vector2.ZERO
    e.start(counter)
-   play("boss" if e.type=="warden" else "pike")
+   play("shield_cast" if e.type=="guard" else ("boss" if e.type=="warden" else "pike"))
    return
  if e.type not in ["crusher","warden"] and e.wait<=0 and absf(d.y)<32.0 and absf(d.x)<82.0:
   e.locomotion=Vector2.ZERO
@@ -1715,7 +1725,7 @@ func hit(source: Fighter,target: Fighter) -> void:
    recoil_face=int(signf(hero.p.x-source.p.x))
   var prior_hp:=target.hp
   var incoming_element:String="ice" if source.adventure_art==10 else ("dark" if source.move=="abyss_lance" else ("light" if source.adventure_art==11 else ""))
-  hurt_hero(damage,recoil_face,heavy,260.0 if source.move=="sweep" else 0.0,"magical" if source.move in ["abyss_lance","warden_bell"] else "physical",incoming_element)
+  hurt_hero(damage,recoil_face,heavy,260.0 if source.move=="sweep" else 0.0,"magical" if source.move in ["abyss_lance","warden_bell"] else "physical",incoming_element,false,not source.is_boss())
   if target.hp<prior_hp and source.adventure_art==12 and heavy:hero.apply_debuff("bleed",3*Stats.TICKS_PER_SECOND,2.0)
   contact(source,target,prior_hp-target.hp,3 if heavy else 2,false,true)
   target.impact_face=recoil_face
@@ -1936,8 +1946,10 @@ func confirm()->void:
  if update_ui:
   return
  if phase=="journey_retry":
+  play("ui_confirm")
   finish_run()
  elif phase in ["title","journey_clear","journey_lost","won","lost"]:
+  play("ui_confirm")
   enter_harbor()
 func keyboard()->Vector2:
  var x:=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
@@ -1954,6 +1966,11 @@ func _input(e: InputEvent)->void:
   held_attack_key=e.pressed
  if e is InputEventKey and e.pressed and not e.echo:
   var keys: Dictionary={KEY_J:"attack",KEY_K:"lift",KEY_L:"skill",KEY_I:"launch",KEY_O:"rush",KEY_P:"eddy",KEY_Y:"chase",KEY_T:"break",KEY_SPACE:"jump",KEY_SHIFT:"dodge",KEY_U:"ult"}
+  if audio_credit_open and e.keycode!=KEY_M:
+   if e.keycode==KEY_ESCAPE:
+    audio_credit_open=false
+    play("ui_cancel")
+   return
   if e.keycode==KEY_ESCAPE and update_ui:
    update_ui=false
   elif e.keycode==KEY_ESCAPE and loot_overlay:
@@ -1968,8 +1985,7 @@ func _input(e: InputEvent)->void:
    if journal_page>=0: journal_page=-1
    elif not harbor_compare.is_empty():
     harbor_compare=""
-    harbor_sale_offer=""
-   elif harbor_owned: harbor_owned=false
+   elif harbor_owned or harbor_tab==3: HarborMenu.Inventory.close(self)
    elif harbor_commissions: harbor_commissions=false
    elif harbor_tab>=0: harbor_tab=-1
    else: leave_harbor()
@@ -2025,11 +2041,8 @@ func steer(at: Vector2)->void:
  stick_now=offset.normalized()*amplitude
 func toggle_sound()->void:
  muted=not muted
- if not muted:
-  return
- stop_scan_audio()
- for voice in audio_players:
-  voice.stop()
+ soundtrack.set_muted(muted)
+ if not muted:play("ui_click")
 
 func skill_at(at: Vector2)->String:
  var best_key:=""
@@ -2058,6 +2071,9 @@ func touch(index: int,at: Vector2,down: bool)->void:
   return
  if not get_viewport_rect().has_point(at):
   return
+ if audio_credit_open:
+  AudioCredits.touch(self,at)
+  return
  if update_ui:
   if Rect2(823,535,107,60).has_point(at):
    update_ui=false
@@ -2067,17 +2083,30 @@ func touch(index: int,at: Vector2,down: bool)->void:
    DisplayServer.clipboard_set(update.diagnostic_report())
    report_copied=true
   return
+ if phase=="title" and AudioCredits.OPEN.has_point(at):
+  audio_credit_open=true
+  play("ui_click")
+  return
+ if phase in ["title","harbor"] and SOUND_BUTTON.has_point(at):
+  toggle_sound()
+  return
  if not supply_menu and not loot_overlay and journal_page<0 and phase in ["harbor","fight"] and StatsPanel.touch(self,at):
+  play("ui_click")
   return
  if phase=="title" and Rect2(1030,37,203,54).has_point(at):
+  play("ui_click")
   show_updates()
   return
  if phase=="harbor":
   if supply_menu:
+   var prior:=town_sound_state()
    Supply.menu_touch(self,at)
+   if town_sound_state()!=prior:play("ui_click")
    return
   if journal_page>=0:
+   var prior:=town_sound_state()
    HarborMenu.Salvage.journal_touch(self,at)
+   if town_sound_state()!=prior:play("ui_click")
    return
   if harbor_tab<0 and HarborMenu.nearest_station(self)==4 and HarborMenu.TownNavigation.MAP_SIGN.has_point(at):
    HarborMenu.interact(self,4)
@@ -2085,7 +2114,11 @@ func touch(index: int,at: Vector2,down: bool)->void:
   if harbor_tab<0 and at.x<205 and at.y>440 and stick_id==-999:
    begin_move_stick(index,at)
    return
+  var prior:=town_sound_state()
   HarborMenu.touch_town(self,at)
+  if town_sound_state()!=prior:
+   var confirmed:=phase=="fight" or int(prior[12])!=int(harbor.state.gold)
+   play("ui_confirm" if confirmed else ("ui_cancel" if harbor_tab<0 or (bool(prior[1]) and not harbor_owned) else "ui_click"))
   return
  if phase!="fight":
   if Rect2(453,478,374,91).has_point(at):
@@ -2103,9 +2136,11 @@ func touch(index: int,at: Vector2,down: bool)->void:
    return
   if HarborMenu.RETURN_BUTTON.has_point(at):
    if retreat_armed:
+    play("ui_confirm")
     stop_scan_audio()
     phase="journey_lost"
    else:
+    play("ui_click")
     retreat_armed=true
    return
   retreat_armed=false
@@ -2121,13 +2156,13 @@ func touch(index: int,at: Vector2,down: bool)->void:
   if HarborMenu.BAG_BUTTON.has_point(at):
    open_loot(false)
    return
-  if journey_route=="salvage" and HarborMenu.EXIT_BUTTON.has_point(at) and exit_open and journey_search_ticks==0:
+  if journey_route=="salvage" and HarborMenu.EXIT_BUTTON.has_point(at) and exit_open:
    finish_run()
    return
   if HarborMenu.SEARCH_BUTTON.has_point(at) and exit_open and journey_search_index<search_count() and near_search():
    begin_search()
    return
- if Rect2(1206,19,44,43).has_point(at):
+ if SOUND_BUTTON.has_point(at):
   toggle_sound()
   return
  if not journey_route.is_empty():
@@ -2141,6 +2176,10 @@ func touch(index: int,at: Vector2,down: bool)->void:
   touch_pad[index]=best_key
  elif at.x<205 and at.y>420 and stick_id==-999:
   begin_move_stick(index,at)
+func town_sound_state()->Array:
+ var inv:Dictionary=get_meta("town_inventory",{})
+ return [harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{}))]
+
 func has_detour()->bool:
  return journey_abyss_nonce==0 and not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
 
@@ -2198,7 +2237,8 @@ func adventure_mechanics()->void:
   area_radius=139.0 if area_pattern in ["abyss","ordeal","aerie"] else 103.0
 
 func search_count()->int:
- if journey_route.is_empty() or is_abyss_room():return 0
+ if journey_route.is_empty():return 0
+ if is_abyss_room():return int(abyss_cache())
  # The historical route id survives in existing saves; standard runs use
  # a cargo box in the first side room and a discretionary sealed cache later.
  if boss_cache():return 1
@@ -2211,18 +2251,21 @@ func search_count()->int:
 func boss_cache()->bool:
  return not journey_route.is_empty() and room==route_length() and not is_abyss_room()
 
+func abyss_cache()->bool:
+ return is_abyss_room() and journey_abyss_defeated
+
 func risky_search()->bool:
  return search_risky_at(journey_search_index)
 
 func search_risky_at(index:int)->bool:
- if boss_cache():return false
+ if boss_cache() or abyss_cache():return false
  if journey_route=="salvage":
   return room>=2 and index==search_count()-1
  return route_length()>=4 and room==route_length()-1
 
 func search_point(index:int=-1)->Vector2:
  var slot:=journey_search_index if index<0 else index
- if boss_cache():return Vector2(1021,548)
+ if boss_cache() or abyss_cache():return Vector2(1021,548)
  if journey_route=="salvage":
   return Vector2(765.0+153.0*slot,497.0-65.0*slot)
  return Vector2(871,548) if search_risky_at(slot) else Vector2(777,462)
@@ -2231,45 +2274,29 @@ func near_search()->bool:
  return hero.p.distance_to(search_point())<103.0 and hero.z<4.0 and hero.move==""
 
 func begin_search()->void:
- if journey_route.is_empty() or not exit_open or exit_fade>0 or journey_search_ticks>0 or journey_search_index>=search_count() or not near_search():
+ if journey_route.is_empty() or not exit_open or exit_fade>0 or loot_overlay or journey_search_index>=search_count() or not near_search():
   return
  if loot_has_source:
   open_loot(true)
   return
- journey_search_ticks=SEARCH_TICKS
- if scanner.stream!=null and not muted and DisplayServer.get_name()!="headless":
-  scanner.play()
- else:
-  play("bell")
+ var risk:=risky_search()
+ var entries:Array=harbor.abyss_chest_loot(journey_route,journey_seed,journey_difficulty,loot_bag) if abyss_cache() else harbor.chest_loot(journey_route,journey_seed,room,journey_search_index,risk,boss_cache(),journey_difficulty,loot_bag,journey_abyss_nonce,journey_detour,journey_captures)
+ var notes:Dictionary=harbor.state.get("fragments",{})
+ var can_take_note:=not notes.has(journey_route) and not journey_fragments.has(journey_route)
+ if not can_take_note:entries=entries.filter(func(e):return e.kind!="fragment")
+ for i in entries.size():
+  entries[i]["id"]=room*1000+journey_search_index*40+i
+  entries[i]["discovered"]=false
+ loot_source=LootGrid.pack(entries,LootGrid.SOURCE_SIZE)
+ if loot_source.is_empty():return
+ loot_has_source=true
+ loot_ambush_pending=risk
+ open_loot(true)
 
 func stop_scan_audio()->void:
  if is_instance_valid(scanner):
   scanner.stream_paused=false
   scanner.stop()
-
-func update_search()->void:
- if journey_search_ticks<=0:
-  return
- if not near_search():
-  journey_search_ticks=0
-  stop_scan_audio()
-  return
- journey_search_ticks-=1
- if journey_search_ticks>0:
-  return
- stop_scan_audio()
- var risk:=risky_search()
- var entries:=harbor.chest_loot(journey_route,journey_seed,room,journey_search_index,risk,boss_cache(),journey_difficulty,loot_bag)
- var notes:Dictionary=harbor.state.get("fragments",{})
- var can_take_note:=not notes.has(journey_route) and not journey_fragments.has(journey_route)
- if not can_take_note:entries=entries.filter(func(e):return e.kind!="fragment")
- for i in entries.size():
-  entries[i]["id"]=i
-  entries[i]["discovered"]=false
- loot_source=LootGrid.pack(entries,LootGrid.SOURCE_SIZE)
- loot_has_source=not loot_source.is_empty()
- loot_ambush_pending=risk
- open_loot(true)
 
 func reset_loot_source()->void:
  loot_source.clear()
@@ -2288,9 +2315,10 @@ func open_loot(source:bool)->void:
  loot_reveal_left=0
  loot_message=""
  clear_combat_input()
- scanner.stream_paused=true
+ HarborMenu.Salvage.reset_grid(self,source)
+ play("ui_click")
 
-func take_loot(id:int)->bool:
+func take_loot(id:int,target:=Rect2i())->bool:
  if not loot_shows_source:return false
  for index in loot_source.size():
   var row:Dictionary=loot_source[index]
@@ -2307,18 +2335,33 @@ func take_loot(id:int)->bool:
     if not journey_fragments.has(fragment):journey_fragments.append(fragment)
     loot_message="收好手记残页"
    _:
-    if not LootGrid.auto_place(loot_bag,row):
+    if not store_in_bag(row,target):
      loot_message="行囊空间不足，物品仍在箱中"
      return false
     loot_message="放入行囊：%s"%str(row.name)
   loot_source.remove_at(index)
+  play("ui_confirm")
   loot_selected=-1
   return true
  return false
 
+func store_in_bag(row:Dictionary,target:Rect2i)->bool:
+ if not target.has_area():
+  return LootGrid.auto_place(loot_bag,row)
+ var dims:Vector2i=LootGrid.size_of(row)
+ if target.size!=dims and target.size!=Vector2i(dims.y,dims.x):return false
+ if not Rect2i(Vector2i.ZERO,LootGrid.BAG_SIZE).encloses(target) or loot_bag.any(func(e):return e.rect.intersects(target)):
+  return false
+ var placed:=row.duplicate(true)
+ placed["rect"]=target
+ placed["size"]=target.size
+ loot_bag.append(placed)
+ return true
+
 func close_loot()->void:
  loot_overlay=false
- scanner.stream_paused=false
+ stop_scan_audio()
+ play("ui_cancel")
  if not loot_shows_source:return
  loot_shows_source=false
  var trigger:=loot_ambush_pending
@@ -2364,64 +2407,18 @@ func autoplay()->void:
   elif not journey_route.is_empty() and hero.lift_cd==0 and tick%18==0:
    action="launch"
   queue_action("jump" if target.move=="sweep" else action)
-func sound(seconds: float,hz0: float,hz1: float,noisy: float)->AudioStreamWAV:
- var b:=PackedByteArray()
- b.resize(roundi(22050.0*seconds)*2)
- var angle:=0.0
- for i in b.size()/2:
-  var p:=i/(22050.0*seconds)
-  angle+=TAU*lerpf(hz0,hz1,p)/22050.0
-  var envelope:=minf(1,p*180)*pow(1-p,2.8)
-  var v:=sin(angle)*.67+sin(angle*2.03)*.22+noise_rng.randf_range(-noisy,noisy)
-  b.encode_s16(i*2,roundi(v*envelope*16000))
- var s:=AudioStreamWAV.new()
- s.format=AudioStreamWAV.FORMAT_16_BITS
- s.mix_rate=22050
- s.data=b
- return s
-func impact_heavy_sound()->AudioStreamWAV:
- var stream:=sound(.33,102,39,.38)
- var bytes:=stream.data
- for i in bytes.size()/2:
-  var time:=float(i)/22050.0
-  var clang: float=(sin(TAU*937.0*time)*.65+sin(TAU*1579.0*time)*.35)*exp(-time*38.0)
-  bytes.encode_s16(i*2,clampi(bytes.decode_s16(i*2)+roundi(clang*6400.0),-32768,32767))
- stream.data=bytes
- return stream
-
-func break_sound() -> AudioStreamWAV:
- var rate:=22050
- var samples:=PackedByteArray()
- samples.resize(roundi(.46*rate)*2)
- for i in samples.size()/2:
-  var t:=float(i)/rate
-  var low:=sin(TAU*(103.0*t-53.0*t*t))*exp(-13.0*t)
-  var fracture:=noise_rng.randf_range(-1.0,1.0)*exp(-42.0*t)
-  var bell: float=sin(TAU*853.0*t)+.28*sin(TAU*1281.0*t)
-  var reply:=0.0
-  if t>.06:
-   var u:=t-.06
-   reply=sin(TAU*1146.0*u)*exp(-10.0*u)*minf(u*150.0,1.0)
-  var sample: float=(.43*low+.30*fracture+.22*bell*exp(-11.0*t)+.18*reply)*minf(t*640.0,1.0)
-  samples.encode_s16(i*2,roundi(clampf(sample,-1.0,1.0)*32767.0))
- var wav:=AudioStreamWAV.new()
- wav.format=AudioStreamWAV.FORMAT_16_BITS
- wav.mix_rate=rate
- wav.data=samples
- return wav
-
 func play(key: String)->void:
- if muted or not audio.has(key) or DisplayServer.get_name()=="headless":
-  return
- var p:=audio_players[audio_cursor]
- audio_cursor=(audio_cursor+1)%audio_players.size()
- p.stream=audio[key]
- p.volume_db=-12
- p.pitch_scale=float(COMBAT_SPEED_PERCENT)/100.0 if phase=="fight" else 1.0
- p.play()
+ if not muted and is_instance_valid(soundtrack):soundtrack.play(key)
+
 func _draw()->void:
  if hero!=null:
   Painter.paint(self)
+  if phase in ["title","harbor"] and not update_ui:
+   ForgedUI.button(self,FontR,SOUND_BUTTON,"",true,not muted)
+   Painter.sound_icon(self,SOUND_BUTTON.get_center())
+  if phase=="title" and not update_ui:
+   HarborMenu.action(self,AudioCredits.OPEN,"音乐与音效署名")
+  if audio_credit_open:AudioCredits.draw(self)
   if supply_menu and phase=="harbor":
    Supply.menu(self)
   elif stat_page>=0 and phase in ["harbor","fight"] and not update_ui and not loot_overlay:

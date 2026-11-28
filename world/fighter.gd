@@ -1,6 +1,5 @@
 extends RefCounted
 const Stats=preload("res://world/character_stats.gd")
-const HeroGroundGait=preload("res://world/hero_ground_gait.gd")
 const Motion=preload("res://world/solo_motion.gd")
 const RAPID_IMPACTS := [
  [10,3,43,322,65,-14,100,22,0],
@@ -74,7 +73,9 @@ var prev_age := 0
 var locomotion := Vector2.ZERO
 var gait_travel := 0.0
 var prev_gait := 0.0
-var ground_gait: HeroGroundGait
+# A visual phase origin only; gameplay keeps its existing cumulative travel.
+var run_distance_origin := 0.0
+var run_visual_face := 1
 var walk_weight := 0.0
 var prev_walk_weight := 0.0
 var walking_lean:=0.0
@@ -167,12 +168,7 @@ func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
  hp_seen=health
  hp_trail=float(health)
  face=1 if kind=="hero" else -1
- if kind=="hero":
-  ground_gait=HeroGroundGait.new()
-  ground_gait.reset(pt,face)
 func snapshot() -> void:
- if ground_gait!=null and ground_gait.ready and p.distance_squared_to(ground_gait.last_root)>28.0*28.0:
-  ground_gait.reset(p,face)
  prev_p=p
  prev_z=z
  prev_move=move
@@ -196,11 +192,15 @@ func update_walk_weight() -> void:
  var goal:=smoothstep(.03,.72,speed_norm) if walking else 0.0
  walk_weight=move_toward(walk_weight,goal,.23 if walking else .16)
  walking_lean=lerpf(walking_lean,clampf(locomotion.x/366.0,-1.0,1.0)*.057 if walking else 0.0,.26)
- if ground_gait!=null:
-  if move.is_empty() and z<.5 and vz<=0.0 and (ground_gait.ready or ground>=5):
-   ground_gait.tick(p,gait_travel>prev_gait,face)
-  else:
-   ground_gait.ready=false
+ if type=="hero":
+  if move!="" or z>.5 or vz>0.0 or walk_weight<=.08:
+   run_distance_origin=gait_travel
+  elif prev_walk_weight<=.08 or run_visual_face!=face:
+   run_distance_origin=prev_gait
+  run_visual_face=face
+
+func visual_run_distance(alpha: float) -> float:
+ return maxf(0.0,lerpf(prev_gait,gait_travel,alpha)-run_distance_origin)
 
 func invulnerable() -> bool:
  return inv>0 or (move=="dodge" and age<DODGE_I)

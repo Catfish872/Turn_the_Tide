@@ -173,9 +173,9 @@ static func gate(s)->void:
  var rooms_text: String=str(min_rooms) if min_rooms==max_rooms else "%d–%d"%[min_rooms,max_rooms]
  var xp:int=s.harbor.clear_xp(id,s.town_difficulty)
  var gold:int=s.harbor.clear_gold(id,s.town_difficulty)
- var rank_note:String="  ·  小怪 +%d"%s.town_difficulty if s.town_difficulty>0 else ""
+ var rank_note:String=["","  ·  小怪 +50%","  ·  小怪 ×2"][s.town_difficulty]
  u.display(s,Vector2(847,324),"%s 个房间  ·  敌人生命 ×%d%s"%[rooms_text,int(tier.hp),rank_note],17,HUD.BONE)
- u.display(s,Vector2(847,359),"通关经验 %d  ·  金币 %d"%[xp,gold],20,HUD.IVORY)
+ u.display(s,Vector2(847,359),"经验 %d  ·  奖匣金币至少 %d"%[xp,gold],20,HUD.IVORY)
  u.display(s,Vector2(847,395),"装备抽取  货箱 %d%%  ·  首领奖匣 %d%%"%[Progress.chest_drop_odds(s.town_difficulty),Progress.chest_drop_odds(s.town_difficulty)+15],16,HUD.BONE)
  if supports_abyss:
   s.draw_line(Vector2(846,411),Vector2(1171,411),Color("#66516c"),1,true)

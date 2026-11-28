@@ -80,8 +80,8 @@ func run()->void:
  s.advance(alpha)
  check(alpha.banner_issued and s.mobs.size()==count+2,"reaching howl's impact frame calls exactly two wolves")
  check(s.warden_intent(alpha,Vector2(-210,0))=="alpha_bite","call cannot be repeated")
- var reward: Dictionary=s.harbor.complete("wolf_den",9,[])
- check(reward.drop=="trapper_band" and s.harbor.state.owned.has("trapper_band"),"first kill provides the advertised side-dungeon reward")
+ var reward: Dictionary=preload("res://tests/loot_fixture.gd").recover_terminal(s.harbor,"wolf_den",9)
+ check(reward.drop=="trapper_band" and s.harbor.state.owned.has("trapper_band"),"the first reward is claimed from a chest, not on leaving")
  check(s.harbor.complete("wolf_den",9,[]).drop!="trapper_band","side reward does not duplicate")
  s.queue_free()
  await process_frame

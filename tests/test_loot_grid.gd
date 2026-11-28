@@ -3,6 +3,7 @@ const Grid=preload("res://world/loot_grid.gd")
 const SearchUI=preload("res://world/loot_panel.gd")
 
 class Probe:
+ extends RefCounted
  var loot_shows_source:=true
  var loot_reveal_id:=-1
  var loot_reveal_left:=0
@@ -16,12 +17,16 @@ class Probe:
  var closed:=false
  func play(cue:String)->void:sounds.append(cue)
  func close_loot()->void:closed=true
- func take_loot(id:int)->bool:
+ func take_loot(id:int,target:=Rect2i())->bool:
   for i in loot_source.size():
    var row:Dictionary=loot_source[i]
    if int(row.id)!=id or not bool(row.discovered):continue
    if row.kind=="coin":
     cash+=int(row.amount)
+   elif target.has_area():
+    var moved:=row.duplicate(true)
+    Grid._set_rect(moved,target)
+    loot_bag.append(moved)
    elif not Grid.auto_place(loot_bag,row):
     return false
    accepted.append(id)
@@ -61,25 +66,57 @@ func run()->void:
  probe.loot_source=packed
  var initial_coin_cell:Rect2i=probe.loot_source[1].rect
  SearchUI.touch(probe,SearchUI.TAKE_ALL.get_center())
- assert(probe.accepted.is_empty() and "逐格" in probe.loot_message)
- var first_id:=SearchUI.next_id(probe.loot_source)
+ assert(probe.accepted.is_empty())
+ for ticks in [27,39,57,81,120,168]:
+  assert(SearchUI.duration({"rarity":[27,39,57,81,120,168].find(ticks)})==ticks)
+ for n in 26:SearchUI.tick(probe)
+ assert(probe.loot_reveal_id==10 and probe.loot_reveal_left==1 and probe.sounds.is_empty())
+ SearchUI.reset(probe) # Closing / reopening does not reset the item's scan.
  SearchUI.tick(probe)
- assert(probe.loot_reveal_id==first_id and probe.loot_reveal_left==SearchUI.duration(probe.loot_source[0]))
+ assert(probe.loot_source[0].discovered and probe.loot_source[0].reveal_flash==SearchUI.REVEAL_SECONDS)
+ assert(probe.sounds==["extract_common"])
  SearchUI.touch(probe,SearchUI.rect_at(SearchUI.SOURCE_ORIGIN,probe.loot_source[0].rect).get_center())
- assert(probe.accepted.is_empty() and "尚未" in probe.loot_message)
- for i in SearchUI.duration(probe.loot_source[0]):SearchUI.tick(probe)
- assert(probe.loot_source[0].discovered and probe.loot_source[0].reveal_flash==12)
- assert(probe.sounds==["extract_common"] and SearchUI.eligible_ids(probe.loot_source)==[10])
- SearchUI.touch(probe,SearchUI.TAKE_ALL.get_center())
+ assert(probe.accepted.is_empty() and SearchUI.state(probe).selected.scope=="source")
+ SearchUI.touch(probe,SearchUI.PICK.get_center())
+ var ui:=SearchUI.state(probe)
  assert(probe.accepted==[10] and probe.loot_source[0].rect==initial_coin_cell and probe.cash==0)
- for i in 140:SearchUI.tick(probe)
+ assert(ui.selected.scope=="bag" and ui.flights.size()==1 and not ui.flights[0].landed)
+ for n in 17:SearchUI.tick(probe)
+ assert(ui.flights[0].landed and ui.arrivals.has(ui.flights[0].uid))
+ for n in 240:SearchUI.tick(probe)
  assert(probe.sounds==["extract_common","extract_common","extract_red","extract_common"])
  assert(SearchUI.eligible_ids(probe.loot_source)==[11,12,13])
  SearchUI.touch(probe,SearchUI.rect_at(SearchUI.SOURCE_ORIGIN,initial_coin_cell).get_center())
- assert(probe.cash==16 and probe.loot_bag.size()==1 and probe.loot_source.size()==2)
+ assert(probe.cash==0)
+ SearchUI.touch(probe,SearchUI.PICK.get_center())
+ assert(probe.cash==16 and probe.loot_bag.size()==1 and probe.loot_source.size()==2 and ui.flights.is_empty())
  SearchUI.touch(probe,SearchUI.TAKE_ALL.get_center())
  assert(probe.accepted==[10,11,12,13] and probe.loot_source.is_empty() and probe.loot_bag.size()==3)
+ for n in 23:SearchUI.tick(probe)
+ SearchUI.touch(probe,SearchUI.rect_at(SearchUI.BAG_ORIGIN,probe.loot_bag[0].rect).get_center())
+ assert(ui.selected.scope=="bag")
+ SearchUI.touch(probe,SearchUI.MOVE.get_center())
+ SearchUI.touch(probe,SearchUI.ROTATE.get_center())
+ SearchUI.touch(probe,SearchUI.BAG_ORIGIN+Vector2(5.5,4.5)*SearchUI.STRIDE)
+ assert(probe.loot_bag[0].rect==Rect2i(5,4,1,2) and ui.moves.size()==1)
  SearchUI.touch(probe,SearchUI.CLOSE.get_center())
  assert(probe.closed)
- print("LOOT GRID: reserved footprints, auto-rotation, repack capacity, no eviction, timed reads, per-tier cue, coin accounting and take-all priority PASS")
+ var precise:=Probe.new()
+ precise.loot_source=Grid.pack([item(1,"cargo",Vector2i(1,2),1)])
+ precise.loot_source[0].discovered=true
+ SearchUI.touch(precise,SearchUI.rect_at(SearchUI.SOURCE_ORIGIN,precise.loot_source[0].rect).get_center())
+ SearchUI.touch(precise,SearchUI.MOVE.get_center())
+ SearchUI.touch(precise,SearchUI.ROTATE.get_center())
+ SearchUI.touch(precise,SearchUI.BAG_ORIGIN+Vector2(6.5,7.5)*SearchUI.STRIDE)
+ assert(precise.accepted.is_empty()) # Rotated item would extend beyond the right edge.
+ SearchUI.touch(precise,SearchUI.BAG_ORIGIN+Vector2(5.5,7.5)*SearchUI.STRIDE)
+ assert(precise.accepted==[1] and precise.loot_bag[0].rect==Rect2i(5,7,2,1))
+ var auto_probe:=Probe.new()
+ auto_probe.loot_source=Grid.pack([item(1,"cargo",Vector2i.ONE,1),item(2,"cargo",Vector2i.ONE,1)])
+ SearchUI.touch(auto_probe,SearchUI.AUTO.get_center())
+ for n in 49:SearchUI.tick(auto_probe)
+ assert(auto_probe.accepted.is_empty() and auto_probe.loot_source[0].discovered)
+ SearchUI.tick(auto_probe)
+ assert(auto_probe.accepted==[1] and auto_probe.loot_reveal_id==2)
+ print("LOOT GRID: exact Void timings, overlapping scans, resume, fixed detail selection, transfer and arrival, coin accounting, move and rotate PASS")
  quit(0)

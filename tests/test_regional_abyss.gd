@@ -13,7 +13,7 @@ func run()->void:
  s.start_adventure(NormalMap,8,0,true)
  check(s.journey_abyss_nonce==0,"no ticket means no challenge")
  check(s.harbor.buy("dock_spear").begins_with("已") and s.harbor.buy("watch_coat").begins_with("已"),"early challenge test uses ordinary starting equipment")
- var normal:Dictionary=s.harbor.complete(NormalMap,5,[])
+ var normal:Dictionary=LootFixture.recover_terminal(s.harbor,NormalMap,5)
  check(normal.abyss_ticket==1 and normal.abyss_reward.is_empty() and s.harbor.abyss_tickets(0)==1,"ordinary first clear earns a regional ticket without any special rewards")
  var owned_seed:=0
  while P.abyss_loot_roll(NormalMap,owned_seed)>=int(P.Catalog.REGIONAL_ODDS[0]):owned_seed+=1
@@ -31,8 +31,14 @@ func run()->void:
  var saw_special:=false
  var saw_hazard:=false
  var saw_terminal:=false
+ var looted_special:=false
  for i in range(10800):
   if s.phase!="fight":break
+  if s.abyss_cache() and s.exit_open and s.journey_search_index==0:
+   var gold:int=s.harbor.state.gold
+   check(not s.harbor.state.owned.has(P.Catalog.REGIONAL_DROPS[0]),"defeat alone does not award a regional item")
+   looted_special=LootFixture.search_all(s)
+   check(looted_special and s.harbor.state.gold>gold and not s.harbor.state.owned.has(P.Catalog.REGIONAL_DROPS[0]),"regional coins bank on pickup; gear is carried before extraction")
   s.autoplay()
   dodge_logic()
   s.step(s.input_vec)
@@ -40,7 +46,7 @@ func run()->void:
    saw_special=true
    saw_hazard=saw_hazard or s.area_warning>0
   if s.room==goal_index and s.mobs.any(func(e):return e.is_boss() and s.foe_name(e)==P.Catalog.BOSSES[NormalMap]):saw_terminal=true
- check(saw_special and saw_hazard and saw_terminal,"real run sees distinct attack, named elite and original named boss")
+ check(saw_special and saw_hazard and saw_terminal and looted_special,"real run sees distinct attack, named elite and original named boss")
  check(s.phase=="journey_clear" and s.journey_result.get("abyss_reward",{}).get("item","")==P.Catalog.REGIONAL_DROPS[0],"real run earns its seeded regional equipment")
  check(s.harbor.state.owned.has(P.Catalog.REGIONAL_DROPS[0]) and not s.harbor.state.has("abyssEntry"),"special loot and consumed challenge reservation both committed")
  var settled:String=JSON.stringify(s.harbor.state)

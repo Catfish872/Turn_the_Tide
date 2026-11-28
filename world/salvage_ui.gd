@@ -15,9 +15,7 @@ static var chest_atlas:Texture2D
 
 static func chest_state(s,index:int)->int:
  if index<s.journey_search_index or (index==s.journey_search_index and s.loot_has_source):return 2
- if index!=s.journey_search_index or s.journey_search_ticks==0:return 0
- var progress:=1.0-float(s.journey_search_ticks)/float(s.SEARCH_TICKS)
- return 1 if progress>.62 else 0
+ return 0
 
 static func chest(s,at:Vector2,kind:int,state:int,extent:float,glow:=0.0,tween:=0.0)->void:
  if chest_atlas==null:
@@ -55,14 +53,8 @@ static func draw_prop(s,prop:Dictionary)->void:
  var state:=chest_state(s,index)
  var pulse:=.75+.25*sin(float(s.tick)*.095)
  var ready:bool=index==s.journey_search_index and s.exit_open
- var tween:=0.0
- if state==1:
-  var progress:=1.0-float(s.journey_search_ticks)/float(s.SEARCH_TICKS)
-  tween=clampf(smoothstep(.62,.76,progress),.01,1.0)
- elif state==2 and index==s.journey_search_index-1 and s.journey_loot_notice_ticks>REVEAL_TICKS-7:
-  tween=clampf(smoothstep(0.0,7.0,float(REVEAL_TICKS-s.journey_loot_notice_ticks)),.01,1.0)
- chest(s,point,1 if s.boss_cache() or s.search_risky_at(index) else 0,state,108.0,pulse if ready else 0.0,tween)
- if ready and s.journey_search_ticks==0:
+ chest(s,point,1 if s.boss_cache() or s.abyss_cache() or s.search_risky_at(index) else 0,state,108.0,pulse if ready else 0.0)
+ if ready:
   var dh:=sin(float(s.tick)*.095)*3.0
   var p:=point+Vector2(0,-79+dh)
   s.draw_colored_polygon(PackedVector2Array([p+Vector2(0,7),p+Vector2(-6,-1),p-Vector2(0,7),p+Vector2(6,-1)]),Color("#ffe0a8",pulse))
@@ -132,8 +124,11 @@ static func bag(s,ui:Script)->void:
 static func grid_touch(s,at:Vector2)->void:
  LootPanel.touch(s,at)
 
-static func tick_grid(s)->void:
- LootPanel.tick(s)
+static func reset_grid(s,_source:bool)->void:
+ LootPanel.reset(s)
+
+static func tick_grid(s,dt:float=1.0/60.0)->void:
+ LootPanel.tick(s,dt)
 
 static func journal_ids(region:int)->Array[String]:
  var out:Array[String]=[]

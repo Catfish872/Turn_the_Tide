@@ -21,17 +21,17 @@ const KEYS:=BASE_KEYS+EXPANSION_KEYS
 static var atlas:Texture2D
 static var expansion:Texture2D
 
-static func draw(s,key:String,r:Rect2)->bool:
+static func draw(s,key:String,r:Rect2,tint:Color=Color.WHITE)->bool:
  var extra:=EXPANSION_KEYS.find(key)
  if extra>=0:
   if expansion==null and ResourceLoader.exists(EXPANSION_PATH):expansion=load(EXPANSION_PATH)
   if expansion==null:return false
-  s.draw_texture_rect_region(expansion,r,Rect2((extra%4)*SIZE,(extra/4)*SIZE,SIZE,SIZE),Color.WHITE,false,true)
+  s.draw_texture_rect_region(expansion,r,Rect2((extra%4)*SIZE,(extra/4)*SIZE,SIZE,SIZE),tint,false,true)
   return true
  var index:=BASE_KEYS.find(key)
  if index<0 or not ResourceLoader.exists(PATH):return false
  if atlas==null:atlas=load(PATH)
  if atlas==null:return false
  var src:=Rect2((index%8)*SIZE,(index/8)*SIZE,SIZE,SIZE)
- s.draw_texture_rect_region(atlas,r,src,Color.WHITE,false,true)
+ s.draw_texture_rect_region(atlas,r,src,tint,false,true)
  return true

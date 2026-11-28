@@ -1,6 +1,6 @@
 extends RefCounted
 ## Inventory geometry. Contents are never evicted or partially moved when fitting fails.
-const SOURCE_SIZE:=Vector2i(5,5)
+const SOURCE_SIZE:=Vector2i(6,5)
 const BAG_SIZE:=Vector2i(7,8)
 
 static func size_of(entry:Dictionary)->Vector2i:

@@ -2,6 +2,7 @@ extends SceneTree
 const Level=preload("res://main.tscn")
 const P=preload("res://world/harbor_progress.gd")
 const UI=preload("res://world/harbor_menu.gd")
+const LootFixture=preload("res://tests/loot_fixture.gd")
 const F=preload("res://world/fighter.gd")
 var s
 var failures:=PackedStringArray()
@@ -60,6 +61,8 @@ func play_route(route: String,seed_value: int,difficulty: int=0)->bool:
  for _i in range(12800):
   if s.phase!="fight":
    break
+  if s.exit_open and s.boss_cache() and s.journey_search_index==0:
+   LootFixture.search_all(s)
   s.autoplay()
   dodge_logic()
   s.step(s.input_vec)
@@ -87,8 +90,8 @@ func run()->void:
  tap(Vector2(640,516))
  s.hero.p=UI.STREET_NPC[1]
  tap(UI.station_hit(1).get_center())
- tap(UI.row_rect(0).get_center())
- tap(UI.row_rect(3).get_center())
+ tap(UI.row_action(UI.row_rect(0)).get_center())
+ tap(UI.row_action(UI.row_rect(3)).get_center())
  check(s.harbor.state.gold==24 and s.harbor.stat("atk")==4 and s.harbor.stat("hp")==24,"initial wallet covers both transition items")
  var reopened:=P.new(save_path)
  check(not reopened.blocked and JSON.stringify(reopened.state)==JSON.stringify(s.harbor.state),"merchant persists after reload")
@@ -111,7 +114,7 @@ func run()->void:
   # First clear of each route runs live; test replays use the same reward contract.
   for n in range(10):
    if s.harbor.level()>=LEVELS[i]:break
-   s.harbor.complete(route,3,[])
+   LootFixture.recover_terminal(s.harbor,route,3)
   check(s.harbor.level()==LEVELS[i],"repeated clears reach intended campaign level "+str(LEVELS[i]))
  if s.harbor.level()==50:
   check(s.action_unlocked("ult") and s.harbor.eligible("rift") and s.harbor.eligible("abyss"),"left progression and open both endgame routes")
@@ -140,7 +143,7 @@ func run()->void:
   var low_ticks: int=s.tick
   check(s.harbor.commit(poor_profile),"benchmark restores pretrial progression")
   for i in 5:
-   check(not s.harbor.complete("rift",12,[]).is_empty(),"rift currency grows on every full clear")
+   check(not LootFixture.recover_terminal(s.harbor,"rift",12).is_empty(),"rift currency grows on every full clear")
   for key in ["rift_cuirass","rift_ring","rift_belt"]:
    check(s.harbor.buy(key).begins_with("已"),"targeted set exchange "+key)
   s.harbor.equip("moon_spear")
@@ -157,7 +160,7 @@ func run()->void:
   print("POWER_GATE starter_success=",low_cleared," starter_ticks=",low_ticks," formed_ticks=",s.tick)
   var set_save: Dictionary=s.harbor.state.duplicate(true)
   for i in 7:
-   s.harbor.complete("rift",13,[])
+   LootFixture.recover_terminal(s.harbor,"rift",13)
   for key in ["bulwark_coat","bulwark_ring","bulwark_belt"]:
    check(s.harbor.buy(key).begins_with("已"),"alternative generalist set exchange "+key)
   check(s.harbor.set_pieces()==0 and s.harbor.set_pieces("bulwark")==3 and s.harbor.stat("guard")>=12,"generalist defense replaces specialist bonuses")
@@ -185,10 +188,8 @@ func run()->void:
  s.hero.p=s.search_point()
  s.hero.snapshot()
  tap(UI.SEARCH_BUTTON.get_center())
- check(s.journey_search_ticks>0,"search starts through touch in range")
- for i in s.SEARCH_TICKS+1:
-  s.step(Vector2.ZERO)
- for i in 300:UI.Salvage.tick_grid(s)
+ check(s.loot_overlay and s.loot_shows_source,"chest opens on same touch in range")
+ for i in 1200:UI.Salvage.tick_grid(s)
  for entry in s.loot_source.duplicate():
   if entry.kind=="cargo":s.take_loot(entry.id)
  s.close_loot()
@@ -196,7 +197,8 @@ func run()->void:
  var key: String=s.loot_bag[0].key
  tap(UI.EXIT_BUTTON.get_center())
  check(s.phase=="journey_clear" and s.harbor.state.cargo[key]>0,"cargo only credits profile on extraction")
- var price: int=P.CARGO[key].price
+ var price:=0
+ for item in s.harbor.state.cargo:price+=int(P.cargo_info(item).price)*int(s.harbor.state.cargo[item])
  check(s.harbor.sell_cargo()==price and s.harbor.state.cargo.is_empty(),"merchant liquidates at displayed price")
  s.start_adventure("salvage",1)
  P.bag_place(s.loot_bag,"relic")

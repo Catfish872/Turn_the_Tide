@@ -12,6 +12,8 @@ func check(ok:bool,why:String)->void:
   failures+=1
   printerr("FAIL: ",why)
 
+const ORIGINAL_BOSS_ROUTES:=["watergate","wolf_den","furnace","aerie","cathedral","citadel","tomb","rift","abyss","ordeal"]
+
 func run()->void:
  var s=Level.instantiate()
  root.add_child(s)
@@ -33,8 +35,8 @@ func run()->void:
    check(s.journey_route==route and s.journey_difficulty==tier and s.route_length()>=4,"long route and rank applied: "+route)
    check(not s.mobs.any(func(m):return m.is_boss()),"fight opens before terminal boss: "+route)
    if tier==0:standard_pack=s.mobs.size()
-   check(s.mobs.size()==standard_pack+tier,"rank adds one/two enemies to opening pack: "+route)
-   for a in range(s.mobs.size()-tier,s.mobs.size()):
+   check(s.mobs.size()==standard_pack+P.Catalog.rank_extra_enemies(standard_pack,tier),"rank adds 50%/100% enemies to opening pack: "+route)
+   for a in range(standard_pack,s.mobs.size()):
     for b in range(a):
      check(s.mobs[a].p.distance_to(s.mobs[b].p)>60.0,"reinforcements do not stack with the initial pack: "+route)
    if route=="warehouse":
@@ -50,6 +52,9 @@ func run()->void:
     standard_wait=boss.wait
     var archetype:String=P.Catalog.BOSS_ARCHETYPES.get(route,"warden")
     check(boss.type==archetype and boss.promoted_boss==(archetype!="warden"),"terminal model/action archetype: "+route)
+    check((boss.type=="warden")==ORIGINAL_BOSS_ROUTES.has(route),"only previously boss-less routes receive promotions: "+route)
+    if route=="watergate":
+     check(s.foe_name(boss)=="铜冠" and s.warden_intent(boss,Vector2(-320,0))=="warden_charge" and s.warden_intent(boss,Vector2(-110,65))=="warden_stomp","Copper Crown retains its original model and distinct attack set")
     check(s.hud_enemy()==boss and boss.super_armor(),"non-warden bosses keep HUD priority and resistance: "+route)
     if boss.promoted_boss:
      boss.boss_pattern=1
@@ -67,7 +72,9 @@ func run()->void:
     standard_hp=bosses[0].max_hp
    else:
     check(bosses[0].max_hp==standard_hp*(tier+1) and bosses[0].wait<standard_wait,"exact health multiplier and higher attack frequency: "+route)
-   check(s.mobs.size()==standard_terminal_pack+int(tier==2 and standard_terminal_pack==1),"only bare terminal bosses gain one King escort: "+route)
+   var extra_escorts:=P.Catalog.rank_extra_enemies(standard_terminal_pack-1,tier)
+   if standard_terminal_pack==1 and tier==2:extra_escorts=1
+   check(s.mobs.size()==standard_terminal_pack+extra_escorts,"terminal escort group scales without duplicating the boss: "+route)
    if route=="warehouse":
     check(bosses[0].max_hp==285*(tier+1),"warehouse terminal boss old HP 190 rises 50 percent at every rank")
    var base_hp:int=s.hero.hp
@@ -76,7 +83,7 @@ func run()->void:
  for tier in range(3):
   var profile:=P.new("")
   check(not profile.eligible("watergate") and profile.level()==1,"fresh record")
-  var combat_count: int=[6,4,3][tier]
+  var combat_count: int=[6,4,2][tier]
   for i in range(combat_count):
    var outcome:=profile.complete("warehouse",3,[],false,0,tier)
    check(outcome.xp==roundi(P.ROUTES.warehouse.xp*float(P.Catalog.tier(tier).xp)) and profile.eligible("watergate")== (i==combat_count-1),"measured port unlock pace and repeat XP")

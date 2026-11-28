@@ -768,6 +768,7 @@ static func person(s,f)->void:
   if hero and f.slot!=0:
    light=TINTS[f.slot].lerp(Color.WHITE,.35)
   s.draw_set_transform(p,0,Vector2(scale*f.face,scale))
+  armor_texture_edge(s,f,frame,Rect2(-171,-171,342,342),light.a)
   s.draw_texture_rect(frame,Rect2(-171,-171,342,342),false,light)
   s.draw_set_transform(Vector2.ZERO)
  if not hero and f.basic_guard>0:
@@ -806,9 +807,7 @@ static func draw_thornhound(s,f,light: Color)->bool:
  var bounds:=Rect2(Vector2(-110,-132)*size,Vector2(219,146)*size)
  for dir in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
   s.draw_texture_rect(tex,Rect2(bounds.position+dir*1.5,bounds.size),false,Color(.055,.039,.063,.76))
- if f.forest_alpha and f.super_armor():
-  for dir in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN,Vector2.UP]:
-   s.draw_texture_rect(tex,Rect2(bounds.position+dir*2.1,bounds.size),false,Color(1.3,1.07,.63,.43))
+ armor_texture_edge(s,f,tex,bounds)
  s.draw_texture_rect(tex,bounds,false,light*Color(1.10,1.07,1.03,1.0))
  s.draw_set_transform(camera_offset(s))
  return true
@@ -824,9 +823,7 @@ static func draw_abyss_duelist(s,f,light: Color)->bool:
  var box_at:=Rect2(-168,-226,336,249)
  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN,Vector2.UP]:
   s.draw_texture_rect(tex,Rect2(box_at.position+side*2.0,box_at.size),false,Color(.04,.03,.07,.8))
- if f.super_armor():
-  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN,Vector2.UP]:
-   s.draw_texture_rect(tex,Rect2(box_at.position+side*2.15,box_at.size),false,Color(1.33,1.01,.61,.38))
+ armor_texture_edge(s,f,tex,box_at)
  s.draw_texture_rect(tex,box_at,false,light)
  s.draw_set_transform(camera_offset(s))
  return true
@@ -842,9 +839,7 @@ static func draw_chapel_caster(s,f,light:Color)->bool:
  s.draw_set_transform(p+Vector2(0,gait_shift*1.7),0.0,Vector2(-f.face,1.0))
  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
   s.draw_texture_rect(tex,Rect2(box.position+side*1.6,box.size),false,Color(.038,.029,.064,.81))
- if f.super_armor():
-  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
-   s.draw_texture_rect(tex,Rect2(box.position+side*1.85,box.size),false,Color(1.20,.90,.54,.37))
+ armor_texture_edge(s,f,tex,box)
  s.draw_texture_rect(tex,box,false,light)
  s.draw_set_transform(camera_offset(s))
  return true
@@ -862,6 +857,7 @@ static func draw_stone_gargoyle(s,f,light:Color)->bool:
  s.draw_set_transform(p,0.0,Vector2(-f.face,1.0))
  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
   s.draw_texture_rect(tex,Rect2(box.position+side*1.5,box.size),false,Color(.04,.055,.11,.82))
+ armor_texture_edge(s,f,tex,box)
  s.draw_texture_rect(tex,box,false,light*Color(1.10,1.10,1.10,1.0))
  s.draw_set_transform(camera_offset(s))
  return true
@@ -877,9 +873,7 @@ static func draw_frost_dragon(s,f,light:Color)->bool:
  s.draw_set_transform(p+Vector2(0,step*.85),0.0,Vector2(-f.face,1.0))
  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
   s.draw_texture_rect(tex,Rect2(box.position+side*2.0,box.size),false,Color(.04,.055,.11,.79))
- if f.super_armor():
-  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
-   s.draw_texture_rect(tex,Rect2(box.position+side*2.1,box.size),false,Color(1.28,1.05,.54,.44))
+ armor_texture_edge(s,f,tex,box)
  s.draw_texture_rect(tex,box,false,light)
  s.draw_set_transform(camera_offset(s))
  return true
@@ -921,15 +915,21 @@ static func draw_adventure_foe(s,f,light: Color)->bool:
  var bounds:=Rect2(-width*.52,-height,width,height)
  for direction in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
   s.draw_texture_rect(art,Rect2(bounds.position+direction*1.5,bounds.size),false,Color(.055,.039,.068,.75))
- if f.super_armor():
-  for i in range(8):
-   s.draw_texture_rect(art,Rect2(bounds.position+Vector2.from_angle(i*TAU/8.0)*1.7,bounds.size),false,Color(1.35,1.08,.65,.31))
+ armor_texture_edge(s,f,art,bounds)
  var body_light:=light
  if code==8 and light==Color.WHITE:
   body_light=Color(1.13,1.10,1.06)
  s.draw_texture_rect(art,bounds,false,body_light)
  s.draw_set_transform(camera_offset(s))
  return true
+
+static func armor_texture_edge(s,f,tex:Texture2D,destination:Rect2,opacity:=1.0)->void:
+ if f.hp<=0 or f.echo_actor or not f.super_armor():
+  return
+ for i in range(8):
+  var offset:=Vector2.from_angle(i*TAU/8.0)
+  s.draw_texture_rect(tex,Rect2(destination.position+offset*3.0,destination.size),false,Color("#b57b33",.18*opacity))
+  s.draw_texture_rect(tex,Rect2(destination.position+offset*1.7,destination.size),false,Color("#f6d38d",.54*opacity))
 
 static func armor_edge(s,f,key: String,pose: int,destination: Rect2,opacity:=1.0)->void:
  if f.hp<=0 or f.echo_actor or not f.super_armor():
@@ -946,7 +946,7 @@ static func camera_offset(s) -> Vector2:
  return Vector2(sin(s.tick*1.93),cos(s.tick*1.38)*.48)*s.rumble
 
 static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
- if f.move=="" and f.z<.5 and f.vz<=0 and (f.ground>=5 or (f.ground_gait!=null and f.ground_gait.ready)) and anim!="hurt":
+ if f.move=="" and f.z<.5 and f.vz<=0 and f.ground>=5 and anim!="hurt":
   return draw_ground_player(s,f,light)
  var key := "thrust"
  var index := 0
@@ -1005,45 +1005,30 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  return true
 
 static func draw_ground_player(s,f,light: Color) -> bool:
- var torso:=Motion.clip_frame("hero_ground_rig",0)
- var thigh:=Motion.clip_frame("hero_ground_rig",1)
- var shin:=Motion.clip_frame("hero_ground_rig",2)
- var boot:=Motion.clip_frame("hero_ground_rig",3)
- if torso==null or thigh==null or shin==null or boot==null or f.ground_gait==null:
-  return false
- var alpha:float=s.render_fraction
- var camera:=camera_offset(s)
- var root:Vector2=f.visual_p(alpha)
- var scale:float=1.09+(root.y-510.0)*.00062
- var art_scale:=scale*208.0/256.0
- var weight:float=f.visual_walk(alpha)
- var gait=f.ground_gait
- # Both feet share this body pose, not its rotation. Planted soles stay in
- # stage coordinates even while the body leans, steers or reverses.
- var swing:float=gait.lift(0,alpha)-gait.lift(1,alpha)
- var bounce:=maxf(gait.lift(0,alpha),gait.lift(1,alpha))*.15
- var hip:Vector2=root+camera+Vector2((5.0+swing*.04)*f.face*weight,(-lerpf(82.0,77.0,weight)-bounce)*scale)
- for index in [1,0]:
-  var landing:Vector2=gait.foot(index,alpha)
-  var height:float=gait.lift(index,alpha)
-  var sole:=landing+camera-Vector2(0.0,height*scale)
-  var foot_scale:float=(1.09+(landing.y-510.0)*.00062)*208.0/256.0
-  var bearing:float=gait.bearing(index,alpha)
-  var facing:=1 if bearing>=0.0 else -1
-  var ankle:=sole+Vector2(-6.0*bearing,-15.0)*foot_scale
-  var leg_hip:=hip+Vector2((3.0 if index==0 else -4.0)*f.face,0.0)*scale
-  var knee:=Motion.hero_run_knee(leg_hip,ankle,scale,bearing,weight)
-  var tint:=light if index==0 else light*Color(.77,.78,.80,1.0)
-  s.draw_set_transform_matrix(Motion.hero_rig_segment(leg_hip,knee,Motion.RUN_THIGH_ROOT,Motion.RUN_THIGH_KNEE,art_scale,facing))
-  s.draw_texture(thigh,Vector2.ZERO,tint)
-  s.draw_set_transform_matrix(Motion.hero_rig_segment(knee,ankle,Motion.RUN_SHIN_KNEE,Motion.RUN_SHIN_ANKLE,art_scale,facing))
-  s.draw_texture(shin,Vector2.ZERO,tint)
-  s.draw_set_transform_matrix(Motion.hero_rig_boot(sole,foot_scale,bearing))
-  s.draw_texture(boot,Vector2.ZERO,tint)
- # The hands, shaft and spear tip are one painted piece; no warping or crossfade.
- s.draw_set_transform_matrix(Motion.hero_rig_torso(hip,art_scale,f.face,weight,swing))
- s.draw_texture(torso,Vector2.ZERO,light)
- s.draw_set_transform(camera)
+ var weight:float=f.visual_walk(s.render_fraction)
+ var travel:float=f.visual_run_distance(s.render_fraction)
+ var scale:float=1.09+(f.visual_p(s.render_fraction).y-510.0)*.00062
+ var feet:Vector2=f.visual_p(s.render_fraction)+camera_offset(s)
+ var rect:=Rect2(-137,-180,314,194)
+ var frame:Texture2D
+ if weight<=.08:
+  frame=Motion.clip_frame("thrust",0)
+ elif travel<Motion.RUN_ENTRY_DISTANCE or (f.locomotion.is_zero_approx() and weight<.49):
+  var enter:=clampf((weight-.08)/.48 if travel>=Motion.RUN_ENTRY_DISTANCE else travel/Motion.RUN_ENTRY_DISTANCE,0.0,1.0)
+  frame=Motion.clip_frame("run_polearm_entry",mini(3,floori(enter*4.0)))
+  rect=Motion.RUN_ART_RECT
+ else:
+  var phase:=Motion.hero_run_phase(travel-Motion.RUN_ENTRY_DISTANCE)
+  var index:=Motion.hero_run_index(phase)
+  frame=Motion.clip_frame("run_polearm",index)
+  rect=Motion.RUN_ART_RECT
+  feet.x+=float(f.face)*Motion.hero_run_pivot(phase,index)*Motion.RUN_NOMINAL_SCALE
+ if frame==null:return false
+ # Every exposure is a single, intact full-body cel. No dynamically stretched
+ # limbs, duplicated silhouettes, or weapon overlay is drawn in the run.
+ s.draw_set_transform(feet,0.0,Vector2(scale*f.face,scale))
+ s.draw_texture_rect(frame,rect,false,light)
+ s.draw_set_transform(camera_offset(s))
  return true
 
 static func draw_reaction(s,f,tex: Texture2D,col: Color)->void:
@@ -1060,6 +1045,7 @@ static func draw_reaction(s,f,tex: Texture2D,col: Color)->void:
  var squash:=1.0-(.05 if f.z>4.0 else .12)*impulse
  s.draw_set_transform(feet,tilt,Vector2(float(f.face)*(2.0-squash),squash))
  var dest:=Rect2(-w*.5,-h,w,h)
+ if f.type!="warden":armor_texture_edge(s,f,tex,dest,col.a)
  s.draw_texture_rect(tex,dest,false,col)
  if f.type=="warden":
   armor_edge(s,f,"warden_portrait",0,dest)
@@ -1075,6 +1061,7 @@ static func draw_enemy_attack(s,f,light: Color) -> bool:
  var at: Vector2=f.visual_p(s.render_fraction)-Vector2(0,f.visual_z(s.render_fraction))+camera_offset(s)
  s.draw_set_transform(at,0,Vector2(f.face*scale,scale))
  var dest:=Rect2(-121,-194,318,208)
+ if f.super_armor() and Motion.armor_contours(f.type+"_attack",index).is_empty():armor_texture_edge(s,f,tex,dest,light.a)
  s.draw_texture_rect(tex,dest,false,light)
  armor_edge(s,f,f.type+"_attack",index,dest)
  s.draw_set_transform(camera_offset(s))
@@ -1091,6 +1078,7 @@ static func draw_enemy_stride(s,f,light: Color) -> bool:
  var at: Vector2=f.visual_p(s.render_fraction)-Vector2(0,f.visual_z(s.render_fraction))+camera_offset(s)
  s.draw_set_transform(at,0,Vector2(f.face*scale,scale))
  var dest:=Rect2(-121+Motion.walk_anchor_x(key,index),-194,318,208)
+ if f.super_armor() and Motion.armor_contours(key,index).is_empty():armor_texture_edge(s,f,tex,dest,light.a)
  s.draw_texture_rect(tex,dest,false,light)
  armor_edge(s,f,key,index,dest,light.a)
  s.draw_set_transform(camera_offset(s))
@@ -1271,6 +1259,7 @@ static func draw_crew_sprite(s,f,tex: Texture2D,anim: String,at: float,col: Colo
   s.draw_texture_rect(tex,Rect2(-w*.5-11,-h+3,w,h),false,Color(TINTS[f.slot],.20))
  var idle_center: float={"raider":.48,"guard":.46,"warden":.43,"sentry":.51,"crusher":.51}.get(f.type,.50)
  var dest:=Rect2(-w*(idle_center if anim=="idle" else .50),-h,w,h)
+ if f.type!="warden":armor_texture_edge(s,f,tex,dest,col.a)
  s.draw_texture_rect(tex,dest,false,col)
  if f.type=="warden":
   armor_edge(s,f,"warden_portrait",0,dest,col.a)
@@ -1516,6 +1505,15 @@ static func particles(s)->void:
    s.draw_arc(p,r,-2.7,.5,28,Color(c, (.66-q)*.64),2.0,true)
   HUD.write(s,p+Vector2(13,-29-q*39),str(item.n),29 if strength==3 else 23,Color(c,1-q*.8),-1.0,HORIZONTAL_ALIGNMENT_LEFT,4)
 
+static func sound_icon(s,sound_origin:Vector2)->void:
+ poly(s,[sound_origin+Vector2(-11,-4),sound_origin+Vector2(-5,-4),sound_origin+Vector2(2,-10),sound_origin+Vector2(2,10),sound_origin+Vector2(-5,4),sound_origin+Vector2(-11,4)],HUD.BONE)
+ if s.muted:
+  s.draw_line(sound_origin+Vector2(5,-6),sound_origin+Vector2(14,6),HUD.BONE,2.2,true)
+  s.draw_line(sound_origin+Vector2(14,-6),sound_origin+Vector2(5,6),HUD.BONE,2.2,true)
+ else:
+  for i in range(2):
+   s.draw_arc(sound_origin,8+i*5,-.85,.85,15,HUD.BONE,1.6,true)
+
 static func hud(s)->void:
  var foe: Fighter=s.hud_enemy()
  if foe!=null:
@@ -1529,14 +1527,7 @@ static func hud(s)->void:
   HUD.health_target(s,foe,mug)
  HUD.write(s,Vector2(881,47),s.ROOM_NAMES[s.room-1] if s.journey_route.is_empty() else s.adventure_title(),23,HUD.IVORY,269,HORIZONTAL_ALIGNMENT_RIGHT)
  HUD.write(s,Vector2(1154,47),"%02d/%02d"%[s.room,s.route_length()],15,HUD.GOLD,50,HORIZONTAL_ALIGNMENT_CENTER)
- var sound_origin:=Vector2(1230,38)
- poly(s,[sound_origin+Vector2(-11,-4),sound_origin+Vector2(-5,-4),sound_origin+Vector2(2,-10),sound_origin+Vector2(2,10),sound_origin+Vector2(-5,4),sound_origin+Vector2(-11,4)],HUD.BONE)
- if s.muted:
-  s.draw_line(sound_origin+Vector2(5,-6),sound_origin+Vector2(14,6),HUD.BONE,2.2,true)
-  s.draw_line(sound_origin+Vector2(14,-6),sound_origin+Vector2(5,6),HUD.BONE,2.2,true)
- else:
-  for i in range(2):
-   s.draw_arc(sound_origin,8+i*5,-.85,.85,15,HUD.BONE,1.6,true)
+ sound_icon(s,s.SOUND_BUTTON.get_center())
  if s.combo>1:
   HUD.write(s,Vector2(933,128),"%02d"%s.combo,40,HUD.GOLD,264,HORIZONTAL_ALIGNMENT_RIGHT,6)
   HUD.write(s,Vector2(933,146),"浮空 %02d"%s.air_combo if s.air_combo>0 else "连击",13,HUD.BONE,261,HORIZONTAL_ALIGNMENT_RIGHT)

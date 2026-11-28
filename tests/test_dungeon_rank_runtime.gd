@@ -29,6 +29,8 @@ func run()->void:
   var route:String=spec[0]
   var prior_ticks:=0
   var prior_xp:=0
+  var normal_gold_rate:=0.0
+  var normal_xp_rate:=0.0
   var earlier_won:=true
   for rank in range(3):
    starter_profile(spec)
@@ -48,6 +50,14 @@ func run()->void:
     check(s.journey_result.difficulty==rank,"settlement keeps selected rank "+route)
     if spec[1]<50:
      check(int(s.journey_result.xp)>prior_xp,"settlement grants more experience per rank "+route)
+    if route=="rail":
+     var gold_rate:=float(s.journey_result.gold)/float(s.tick)
+     var xp_rate:=float(s.journey_result.xp)/float(s.tick)
+     if rank==0:
+      normal_gold_rate=gold_rate
+      normal_xp_rate=xp_rate
+     else:
+      check(gold_rate>normal_gold_rate and xp_rate>normal_xp_rate,"actual rail reward per combat tick rises after same-gear successful clears")
     prior_ticks=s.tick
     prior_xp=int(s.journey_result.xp)
    earlier_won=won

@@ -1,0 +1,55 @@
+《开潮》背景音乐署名 / Kai Chao music credits
+
+Listed tracks by Kevin MacLeod (incompetech.com).
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+Adaptations: the original recordings were excerpted into looped arrangements with a short crossfade, level-adjusted, resampled, and encoded as Ogg Vorbis.
+
+灰鹭港 — Celtic Impulse (town_harbor.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100297
+
+叶荫驿 — Folk Round (town_forest.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100357
+
+矮人铸城 — The Pyre (town_forge.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100846
+
+白松堡 — Frost Waltz (town_snow.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100516
+
+圣烛镇 — Meditation Impromptu 01 (town_abbey.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100163
+
+前线要塞 — Hidden Past (town_front.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600030
+
+裂界营地 — Teller of the Tales (town_rift.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400020
+
+灰鹭港副本 — River of Io (dungeon_harbor.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600065
+
+荆棘林地副本 — Magic Forest (dungeon_forest.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600044
+
+赤铁山脉副本 — The Complex (dungeon_forge.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300025
+
+苍白山口副本 — Feral Chase (dungeon_snow.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100229
+
+圣烛领副本 — Long Note Two (dungeon_abbey.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100420
+
+断旗平原副本 — At Launch (dungeon_front.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100539
+
+终局副本 — Unseen Horrors (dungeon_rift.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400043
+
+BOSS 战 — Firebrand (boss.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100830
+
+地区深渊 — Malicious (abyss.ogg)
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700045

@@ -1,7 +1,7 @@
 extends RefCounted
 ## Sprite templates and their visual timing, separate from input and cooldowns.
 const PACKS := {
- "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4], "run_stride":[24,4], "run_entry":[5,4], "hero_ground_rig":[4,4], "ground_sweep":[21,4],
+ "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4], "run_polearm":[24,4], "run_polearm_entry":[4,4], "ground_sweep":[21,4],
  "thrust_fx": [6, 3], "sweep_fx": [6, 3], "heavy_fx": [6, 3],
  "bramble_run":[16,4], "bramble_bite":[21,4], "abyss_lance":[21,4], "frost_dive":[22,4], "stone_walk":[16,4], "stone_stoop":[21,4], "chapel_cast":[22,4],
  "sentry_walk":[16,4], "crusher_walk":[16,4], "sentry_attack":[16,4], "crusher_attack":[16,4],
@@ -36,7 +36,7 @@ static var missing:Dictionary={}
 static func load_pack(key:String)->void:
  if frames.has(key) or missing.has(key) or not PACKS.has(key):
   return
- var ext:="webp" if key in ["run_stride","run_entry","hero_ground_rig","ground_sweep"] else "png"
+ var ext:="webp" if key in ["run_polearm","run_polearm_entry","ground_sweep"] else "png"
  var path:="res://assets/motion/%s.%s"%[key,ext]
  if not ResourceLoader.exists(path):
   missing[key]=true
@@ -60,7 +60,7 @@ static func load_packs()->void:
  if core_preloaded: return
  core_preloaded=true
  for key:String in PACKS:
-  if key not in ["run","run_registered","run_stride","run_entry","braced_sweep","bramble_run","bramble_bite","frost_dive","abyss_lance","stone_walk","stone_stoop","chapel_cast"]:
+  if key not in ["run","run_registered","braced_sweep","bramble_run","bramble_bite","frost_dive","abyss_lance","stone_walk","stone_stoop","chapel_cast"]:
    load_pack(key)
 
 static func warm_region(region:int)->void:
@@ -77,43 +77,42 @@ const RUN_SOLE_Y: Array[int] = [0,0,0,0,0,8,15,11,0,0,0,0,0,0,18,17]
 static func loop_index(phase: float) -> int:
  return mini(15, floori(fposmod(phase, 1.0)*16.0))
 
-# These landmarks are in the 384 × 256 art cells, shared by both facings.
-const RUN_TORSO_PIVOT := Vector2(150.0,146.0)
-const RUN_THIGH_ROOT := Vector2(154.0,150.0)
-const RUN_THIGH_KNEE := Vector2(185.0,178.0)
-const RUN_SHIN_KNEE := Vector2(191.0,181.0)
-const RUN_SHIN_ANKLE := Vector2(205.0,223.0)
-const RUN_BOOT_ANKLE := Vector2(205.0,223.0)
-const RUN_BOOT_SOLE := Vector2(211.0,238.0)
+# Full-body stance registration. Distances are in the sprite's pre-perspective
+# units; spent ground travel, not frame time, advances these exposures.
+const RUN_ENTRY_DISTANCE := 21.0
+const RUN_ART_SCALE := Vector2(208.0/256.0*.89,208.0/256.0)
+# Extra canvas space protects the real-length trailing blade and the rising
+# blade at startup. Subtracting it from the draw rect preserves the old root.
+const RUN_ART_PADDING := Vector2(128.0,64.0)
+const RUN_ART_RECT := Rect2((Vector2(-190.0,-239.0)-RUN_ART_PADDING)*RUN_ART_SCALE,(Vector2(416.0,256.0)+RUN_ART_PADDING)*RUN_ART_SCALE)
+const RUN_HALF := 136.0
+const RUN_PERIOD := 300.0
+const RUN_NOMINAL_SCALE := 1.09
+# Plant portions are measured on the painted sole, not distributed uniformly.
+# Lift and flight portions smoothly bridge to the opposite heel strike.
+const RUN_SITES := [
+ 0.0,13.98,27.96,41.94,50.89,59.84,67.34,74.84,86.96,99.07,111.0,123.0,
+ 136.0,150.40,164.80,179.21,186.52,193.85,216.99,235.16,253.33,266.0,278.0,289.0
+]
 
-static func hero_run_knee(hip: Vector2, ankle: Vector2, scale: float, bearing: float, demand: float) -> Vector2:
- var delta:=ankle-hip
- var length:=maxf(1.0,delta.length())
- var axis:=delta/length
- var flex:=maxf(0.0,1.0-pow(length/(96.0*scale),2.0))
- return hip+delta*.49+Vector2(axis.y,-axis.x)*bearing*lerpf(13.0,25.0,demand)*scale*sqrt(flex)
+static func hero_run_phase(distance:float) -> float:
+ # Perspective affects drawing only. Re-scaling accumulated travel on a
+ # depth change would reverse or skip cels on long diagonal runs.
+ return fposmod(distance/RUN_NOMINAL_SCALE,RUN_PERIOD)
 
-static func hero_rig_torso(hip: Vector2, scale: float, face: int, weight: float, swing: float) -> Transform2D:
- var rotation:=float(face)*(lerpf(-.23,.018,weight)+swing*.00063*weight)
- var pose:=Transform2D(rotation,Vector2(scale*face,scale),0.0,hip)
- pose.origin-=pose.basis_xform(RUN_TORSO_PIVOT)
- return pose
+static func hero_run_index(phase: float) -> int:
+ var local:=fposmod(phase,RUN_PERIOD)
+ for i in range(RUN_SITES.size()-1):
+  if local<(RUN_SITES[i]+RUN_SITES[i+1])*.5:
+   return i
+ return RUN_SITES.size()-1
 
-static func hero_rig_boot(sole: Vector2, scale: float, bearing: float) -> Transform2D:
- # A boot turns over several airborne ticks; its support transform is immutable.
- var pose:=Transform2D(Vector2(scale*bearing,0.0),Vector2(0.0,scale),sole)
- pose.origin-=pose.basis_xform(RUN_BOOT_SOLE)
- return pose
-
-static func hero_rig_segment(a: Vector2, b: Vector2, source_a: Vector2, source_b: Vector2, width: float, face: int) -> Transform2D:
- var reference:=source_b-source_a
- var axis:=reference.normalized()
- var target:=b-a
- var longitudinal:=target/reference.length()
- var lateral:=Vector2(-target.y,target.x).normalized()*width*float(face)
- var basis_x:=longitudinal*axis.x-lateral*axis.y
- var basis_y:=longitudinal*axis.y+lateral*axis.x
- return Transform2D(basis_x,basis_y,a-basis_x*source_a.x-basis_y*source_a.y)
+static func hero_run_pivot(phase: float, index: int) -> float:
+ # The small whole-cel correction reduces foot drift between authored
+ # registrations without dragging the head, grip or shaft independently.
+ if index in [10,11,21,22,23]:
+  return 0.0
+ return clampf(RUN_SITES[index]-phase,-4.0,4.0)
 
 static func walk_sole_offset(key: String, index: int) -> float:
  return float(RUN_SOLE_Y[index])*208.0/256.0 if key=="run" else 0.0

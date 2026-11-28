@@ -22,8 +22,8 @@ func sample()->void:
   112:
    s.hero.p=UI.STREET_NPC[1]
    tap(UI.station_hit(1).get_center())
-  157: tap(UI.row_rect(0).get_center())
-  202: tap(UI.row_rect(3).get_center())
+  157: tap(UI.row_action(UI.row_rect(0)).get_center())
+  202: tap(UI.row_action(UI.row_rect(3)).get_center())
   248:
    tap(UI.STREET_EXIT.get_center())
    tap(UI.STREET_GEAR.get_center())
