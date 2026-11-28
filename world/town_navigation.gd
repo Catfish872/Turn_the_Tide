@@ -3,8 +3,6 @@ const Towns=preload("res://world/town_catalog.gd")
 const Catalog=preload("res://world/adventure_catalog.gd")
 const Progress=preload("res://world/harbor_progress.gd")
 const HUD=preload("res://world/battle_hud.gd")
-const MAP_POSITION:=Vector2(206,555)
-const MAP_SIGN:=Rect2(135,487,142,39)
 const ENTER_BUTTON:=Rect2(1009,597,185,57)
 const EXIT_MAP:=Rect2(69,200,733,362)
 const DETAILS:=Rect2(818,200,380,362)
@@ -23,8 +21,6 @@ const NODE_OFFSETS:=[
  [Vector2(132,220),Vector2(542,106),Vector2(539,252)]]
 static var images:Dictionary={}
 static var map_art:Texture2D
-static var gate_art:Texture2D
-static var gate_region:=-1
 static func ui():return load("res://world/harbor_menu.gd")
 static func route_ids(region:int)->Array:
  var result:Array=[]
@@ -52,40 +48,35 @@ static func town_center(index:int)->Vector2:
 static func town_rect(index:int)->Rect2:
  return Rect2(town_center(index)-Vector2(98,128),Vector2(196,160))
 static func street_gate_position(region:int)->Vector2:
- # The forge storefront extends across the old position. Put its gate on
- # the walkable ground in front of the display, not over the counter.
- return Vector2(1117,583) if region==2 else Towns.GATE_POSITION
+ return Towns.EXIT_POINTS[region]
 
 static func street_gate_rect(region:int)->Rect2:
- var base:=street_gate_position(region)
- return Rect2(base-Vector2(87.5,181),Vector2(175,181))
+ return Towns.EXIT_ART_RECTS[region]
 
-static func draw_street_gate(s)->void:
- var base:=street_gate_position(s.harbor_region)
- for i in range(4):
-  var edge:=float(i)/3.0
-  var oval:=PackedVector2Array()
-  for j in range(36):
-   var unit:=Vector2.from_angle(float(j)*TAU/36.0)
-   oval.append(base+unit*Vector2(lerpf(83,61,edge),lerpf(13,7,edge)))
-  s.draw_colored_polygon(oval,Color(.055,.035,.03,.091+edge*.04))
- draw_gate_prop(s,street_gate_rect(s.harbor_region))
+static func travel_position(region:int)->Vector2:
+ return Towns.TRAVEL_POINTS[region]
 
-static func draw_gate_prop(s,rect:Rect2)->void:
- if gate_region!=s.harbor_region:
-  gate_region=s.harbor_region
-  var path:String="res://assets/rooms/gate_%s_v012.webp"%Towns.KEYS[gate_region]
-  gate_art=load(path) if ResourceLoader.exists(path) else null
- if gate_art!=null:
-  var scale:float=minf(rect.size.x/gate_art.get_width(),rect.size.y/gate_art.get_height())
-  var size:Vector2=gate_art.get_size()*scale
-  s.draw_texture_rect(gate_art,Rect2(Vector2(rect.get_center().x-size.x*.5,rect.end.y-size.y),size),false)
+static func travel_sign_rect(region:int)->Rect2:
+ return Rect2(travel_position(region)-Vector2(59,54),Vector2(118,30))
+
+static func exit_sign_rect(region:int)->Rect2:
+ return Rect2(Towns.EXIT_PLAQUES[region]-Vector2(62,15),Vector2(124,30))
+
+static func draw_exit_marker(s,active:bool)->void:
+ var rect:=exit_sign_rect(s.harbor_region)
+ var edge:Color=HUD.GOLD if active else Color("#c09969")
+ HUD.bevel(s,rect,5,Color("#30221be8"),edge,1.2)
+ HUD.badge(s,rect.position+Vector2(12,15),4.0,edge,HUD.INK)
+ HUD.write(s,rect.position+Vector2(16,21),Towns.EXIT_NAMES[s.harbor_region],15,HUD.IVORY,rect.size.x-21,HORIZONTAL_ALIGNMENT_CENTER)
+
 static func draw_sign(s)->void:
- var foot:=MAP_POSITION
- s.draw_line(foot,MAP_SIGN.get_center(),Color("#382520"),9,true)
- s.draw_line(foot+Vector2(-2,0),MAP_SIGN.get_center()+Vector2(-2,0),Color("#79583d"),2,true)
- HUD.bevel(s,MAP_SIGN,9,Color("#593d2e"),Color("#c09563"),2)
- HUD.write(s,MAP_SIGN.position+Vector2(0,27),"旅行路标",18,HUD.IVORY,MAP_SIGN.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+ var foot:=travel_position(s.harbor_region)
+ var rect:=travel_sign_rect(s.harbor_region)
+ var hinge:=Vector2(foot.x,rect.end.y)
+ s.draw_line(foot,hinge,Color("#382520"),8,true)
+ s.draw_line(foot+Vector2(-2,0),hinge+Vector2(-2,0),Color("#79583d"),2,true)
+ HUD.bevel(s,rect,5,Color("#593d2e"),Color("#c09563"),1.4)
+ HUD.write(s,rect.position+Vector2(0,21),"旅行路标",15,HUD.IVORY,rect.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 static func travel(s,region:int)->bool:
  if region<0 or region>=Towns.NAMES.size():return false

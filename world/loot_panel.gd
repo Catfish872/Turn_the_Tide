@@ -318,7 +318,7 @@ static func icon(s,ui:Script,r:Rect2,entry:Dictionary,color:Color=Color.WHITE)->
  var kind:=str(entry.get("kind","cargo"))
  var atlas_key:=str(entry.get("icon","mandate" if kind=="fragment" else key))
  var asset: String={"coin":"coin","shard":"crest","crest":"crest"}.get(kind,"")
- if kind=="material" or atlas_key=="iron":asset="iron"
+ if atlas_key=="iron":asset="iron"
  if not asset.is_empty():
   if not textures.has(asset):textures[asset]=load("res://assets/salvage/%s.png"%asset)
   var tex:Texture2D=textures[asset]

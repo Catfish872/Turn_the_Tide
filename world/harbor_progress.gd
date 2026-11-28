@@ -127,6 +127,8 @@ static func cache_item(seed_value:int,room_index:int,cache_index:int,risk:bool,d
    roll-=int(row[1])
  return item
 
+const Materials = preload("res://world/forge_materials.gd")
+
 const BAG := Vector2i(7,8)
 const SKILL_LEVELS := {"attack":1,"jump":1,"dodge":1,"launch":1,"lift":5,"rush":10,"chase":15,"skill":15,"eddy":20,"ult":25,"break":30}
 static var LEGACY_ITEMS:Dictionary=Catalog.item_book(BASE_ITEMS)
@@ -144,7 +146,7 @@ var blocked:=false
 func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
  path=save_path
  if path!=SAVE_PATH and legacy_path==PREVIOUS_SAVE_PATH: legacy_path=""
- state={"schema":2,"xpCurve":2,"gold":110,"iron":0,"xp":0,"owned":[],"gearCopies":{},"equipped":{},"clears":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{},"vault":{"gear":[],"cargo":{}}}
+ state={"schema":2,"xpCurve":2,"gold":110,"iron":0,"xp":0,"owned":[],"gearCopies":{},"materials":{},"equipped":{},"clears":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{},"vault":{"gear":[],"cargo":{}}}
  if path.is_empty():
   return
  var source:=path
@@ -157,12 +159,12 @@ func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
   blocked=true
   return
  var restored: Dictionary=parser.data
- for optional in ["shard","crest","forge","pity","claimed","fragments","vault","gearCopies"]:
+ for optional in ["shard","crest","forge","pity","claimed","fragments","vault","gearCopies","materials"]:
   if not restored.has(optional):
    restored[optional]=state[optional]
  for k in ["gold","iron","xp","shard","crest"]:
   restored[k]=int(restored[k])
- for k in ["clears","cargo","forge","pity","gearCopies"]:
+ for k in ["clears","cargo","forge","pity","gearCopies","materials"]:
   for id in restored[k]:
    restored[k][id]=int(restored[k][id])
  for id in restored.vault.cargo:
@@ -187,6 +189,10 @@ static func valid(v: Variant)->bool:
  if not v is Dictionary or (v.get("schema",0)!=1 and v.get("schema",0)!=2):
   return false
  if v.has("xpCurve") and v.xpCurve!=2:return false
+ var materials:Variant=v.get("materials",{})
+ if not materials is Dictionary:return false
+ for id in materials:
+  if not Materials.BOOK.has(id) or not whole(materials[id]):return false
  if v.has("supplies") and not Supply.valid(v.supplies):return false
  if v.has("lastTown") and (not whole(v.lastTown) or int(v.lastTown)>6):return false
  for key in ["gold","iron","xp","shard","crest"]:
@@ -334,56 +340,100 @@ func stock_page_count()->int:
 
 const RECIPE_PAGE_SIZE:=6
 
-func available_recipes(page: int=-1)->Array:
+func recipes_for(rank:int,variant:int=0)->Array:
+ var out:Array=[]
+ var band:=Armory.band_for(level())
+ if rank==2 or (band==6 and rank in [4,5]):
+  for slot in SLOTS:
+   var kind:="spear" if slot=="weapon" else ("light" if slot in ARMOR_SLOTS else "accessory")
+   out.append(Armory.key(band,rank,slot,kind,variant))
+ return out
+
+func recipe_pages()->Array:
  var regional:Array=["heron_spear"]
  for key in Catalog.UNLOCK_RECIPE:
-  if cleared(Catalog.UNLOCK_RECIPE[key]) and level()>=ITEMS[key].level:
+  if int(ITEMS[key].rarity)>=2 and cleared(Catalog.UNLOCK_RECIPE[key]) and level()>=ITEMS[key].level:
    regional.append(key)
  var pages:Array=[]
+ for rank in ([2,4,5] if level()>=50 else [2]):
+  for variant in (2 if rank>=4 else 1):
+   var batch:=recipes_for(rank,variant)
+   var tier:String={2:"紫装",4:"终局遗珍",5:"终局史诗"}[rank]
+   if rank>=4:tier+=(" · 断潮" if variant==0 else " · 踏云")
+   pages.append({"label":tier+" · 武器防具","keys":batch.slice(0,6)})
+   pages.append({"label":tier+" · 首饰","keys":batch.slice(6,9)})
  if level()>=50:
-  pages.append(["crosswind_spear","rift_cuirass","rift_ring","rift_belt","moon_spear"])
-  pages.append(["bulwark_coat","bulwark_ring","bulwark_belt"])
-  for variant in [0,1]:
-   var graduation:Array=[]
-   for slot in ARMOR_SLOTS:graduation.append(Armory.key(6,4,slot,"light",variant))
-   pages.append(graduation)
+  pages.append({"label":"终局兑换","keys":["crosswind_spear","rift_cuirass","rift_ring","rift_belt","moon_spear"]})
+  pages.append({"label":"终局兑换 · 磐石","keys":["bulwark_coat","bulwark_ring","bulwark_belt"]})
  for i in range(0,regional.size(),RECIPE_PAGE_SIZE):
-  pages.append(regional.slice(i,i+RECIPE_PAGE_SIZE))
- if page>=0:return pages[clampi(page,0,pages.size()-1)]
+  pages.append({"label":"地区旧配方","keys":regional.slice(i,i+RECIPE_PAGE_SIZE)})
+ return pages
+
+func available_recipes(page:int=-1)->Array:
+ var pages:=recipe_pages()
+ if page>=0:return pages[clampi(page,0,pages.size()-1)]["keys"]
  var out:Array=[]
- for set_page in pages:out.append_array(set_page)
+ for row in pages:out.append_array(row["keys"])
  return out
 
 func recipe_page_count()->int:
- var unlocked:=1
- for key in Catalog.UNLOCK_RECIPE:
-  if cleared(Catalog.UNLOCK_RECIPE[key]) and level()>=ITEMS[key].level:unlocked+=1
- return ceili(float(unlocked)/RECIPE_PAGE_SIZE)+(4 if level()>=50 else 0)
+ return recipe_pages().size()
+
+func recipe_cost(key:String)->Dictionary:
+ if not ITEMS.has(key) or int(ITEMS[key].rarity)<2:return {}
+ var item:Dictionary=ITEMS[key]
+ if key.begins_with("armory_"):
+  return Materials.cost(item)
+ return {"gold":item.price,"iron":item.get("iron",0),"shard":item.get("shard",0),"crest":item.get("crest",0)}
+
+func material_amount(id:String)->int:
+ if Materials.BOOK.has(id):return int(state.get("materials",{}).get(id,0))
+ return int(state.get(id,0)) if Materials.LABELS.has(id) else 0
+
+func can_pay(cost:Dictionary)->bool:
+ for id in cost:
+  if material_amount(id)<int(cost[id]):return false
+ return not cost.is_empty()
+
+static func add_material(next:Dictionary,id:String,amount:int)->void:
+ if Materials.BOOK.has(id):
+  next["materials"]=next.get("materials",{})
+  next.materials[id]=int(next.materials.get(id,0))+amount
+ elif Materials.LABELS.has(id):
+  next[id]=int(next.get(id,0))+amount
+
+func craft(key:String)->String:
+ if not available_recipes().has(key) or not can_wear(key):return "这件装备的配方尚未开放"
+ if state.owned.has(key):return equip(key)
+ var cost:=recipe_cost(key)
+ var missing:Dictionary={}
+ for id in cost:
+  if material_amount(id)<int(cost[id]):missing[id]=int(cost[id])-material_amount(id)
+ if not missing.is_empty():return "材料不足，还缺 "+"、".join(Materials.names(missing))
+ var next:=state.duplicate(true)
+ for id in cost:add_material(next,id,-int(cost[id]))
+ var item:Dictionary=ITEMS[key]
+ next.owned.append(key)
+ next.equipped[item.slot]=key
+ return "已制作并穿戴：%s"%item.name if commit(next) else "保存失败，材料已保留"
 
 func skill_allowed(key: String)->bool:
  return level()>=int(SKILL_LEVELS.get(key,99))
 
+func stock_price(key:String)->int:
+ return Materials.retail(ITEMS[key])
+
 func buy(key: String)->String:
- if not available_stock().has(key) and not available_recipes().has(key):
-  return "这件装备不出售"
+ if not available_stock().has(key):
+  return craft(key) if available_recipes().has(key) else "这件装备不出售"
  if state.owned.has(key):
   return equip(key)
  var item: Dictionary=ITEMS[key]
  if not can_wear(key): return "职业或等级不符合穿戴条件"
- var needed:=int(item.get("iron",0))
- var shard:=int(item.get("shard",0))
- var crest:=int(item.get("crest",0))
- if int(state.shard)<shard or int(state.crest)<crest:
-  return "兑换材料不足"
- if int(state.gold)<int(item.price):
-  return "金币不足"
- if int(state.iron)<needed:
-  return "精铁不足"
+ var price:=stock_price(key)
+ if int(state.gold)<price:return "金币不足"
  var next:=state.duplicate(true)
- next.gold=int(next.gold)-int(item.price)
- next.iron=int(next.iron)-needed
- next.shard=int(next.shard)-shard
- next.crest=int(next.crest)-crest
+ next.gold=int(next.gold)-price
  next.owned.append(key)
  next.equipped[item.slot]=key
  return "已装备：%s"%item.name if commit(next) else "保存失败，交易未完成"
@@ -558,8 +608,10 @@ func complete(route: String,seed_value: int,bag: Array,_detour:=false,captures:=
      elif dropped.is_empty() or int(ITEMS[key].rarity)>int(ITEMS[dropped].rarity):
       dropped=key
    "material":
-    loot_iron+=amount
-    if abyss_nonce>0 and entry.get("from_abyss",false):abyss_iron+=amount
+    if key=="iron":
+     loot_iron+=amount
+     if abyss_nonce>0 and entry.get("from_abyss",false):abyss_iron+=amount
+    elif Materials.BOOK.has(key):add_material(next,key,amount)
    "ticket":
     if abyss_nonce==0 and abyss_route_supported(route) and abyss_tickets(region)<9 and ticket_reward==0:
      tickets[str(region)]=abyss_tickets(region)+1
@@ -685,6 +737,23 @@ func sell_inventory(selection:Dictionary)->int:
    if next.cargo[key]<=0:next.cargo.erase(key)
  next.gold=int(next.gold)+gross
  return gross if commit(next) else -1
+
+## Split copies individually; equipped and stored copies are never consumed.
+func dismantle_gear(key:String,amount:int=1)->String:
+ if not ITEMS.has(key) or amount<1 or amount>sellable_gear_amount(key):
+  return "这件装备已穿戴或存入仓库"
+ var next:=state.duplicate(true)
+ var remaining:=gear_amount(key)-amount
+ next["gearCopies"]=next.get("gearCopies",{})
+ if remaining>1:next.gearCopies[key]=remaining-1
+ else:
+  next.gearCopies.erase(key)
+  if remaining==0:next.owned.erase(key)
+ var yields:=Materials.salvage(ITEMS[key])
+ for id in yields:
+  yields[id]=int(yields[id])*amount
+  add_material(next,id,int(yields[id]))
+ return "获得 "+"、".join(Materials.names(yields)) if commit(next) else "保存失败，装备已保留"
 
 func reclaim_iron()->String:
  var n:=0
@@ -830,10 +899,20 @@ func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:
    out.append(resource_loot("abyss_shard","深渊碎片","shard",roundi(float(7 if route=="abyss" else 10)*[1.0,1.6,2.2][rank]),3,"opal"))
   if route in ["rift","ordeal"]:
    out.append(resource_loot("rift_crest","异界徽记","crest",roundi(float(6 if route=="rift" else 4)*[1.0,1.6,2.2][rank]),3,"truce"))
+ if boss:
+  out.append(crafting_loot("fittings",2+rank+int(lv>=15)))
+  if lv>=15 or rank>=1:out.append(crafting_loot("essence",1+int(rank==2)))
+  if lv==50 and rank>=1:out.append(crafting_loot("heart",rank))
  if Journal.FRAGMENTS.has(route) and not state.get("fragments",{}).has(route) and not boss and out.size()<5:
   out.append({"key":"","name":"手记残页","kind":"fragment","fragment":route,"rarity":0,"size":Vector2i.ONE,"value":0})
  return out
 
+
+static func crafting_loot(id:String,amount:int)->Dictionary:
+ var mat:Dictionary=Materials.BOOK[id]
+ var out:=resource_loot(id,mat.name,"material",amount,mat.rarity,mat.icon)
+ out.description=mat.note
+ return out
 
 static func resource_loot(key:String,label:String,kind:String,amount:int,rarity:int,icon:String,value:=0)->Dictionary:
  return {"key":key,"name":label,"kind":kind,"rarity":rarity,"size":Vector2i.ONE,"amount":amount,"icon":icon,"value":value,"description":RESOURCE_NOTES.get(kind,"")}
@@ -883,5 +962,6 @@ func abyss_chest_loot(route:String,seed_value:int,difficulty:int,_bag:Array)->Ar
   out.append(gear_loot(key))
  elif rank==2:
   out.append(king_abyss_gear(int(spec.level),rng))
+ out.append(crafting_loot("essence",1+rank))
  for item in out:item["from_abyss"]=true
  return out

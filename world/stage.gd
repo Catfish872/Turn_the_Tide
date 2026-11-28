@@ -2091,9 +2091,11 @@ func touch(index: int,at: Vector2,down: bool)->void:
    HarborMenu.Salvage.journal_touch(self,at)
    if town_sound_state()!=prior:play("ui_click")
    return
-  if harbor_tab<0 and HarborMenu.nearest_station(self)==4 and HarborMenu.TownNavigation.MAP_SIGN.has_point(at):
-   HarborMenu.interact(self,4)
-   return
+  if harbor_tab<0:
+   var nearby:=HarborMenu.nearest_station(self)
+   if nearby in [3,4] and HarborMenu.station_hit(nearby,harbor_region).has_point(at):
+    HarborMenu.interact(self,nearby)
+    return
   if harbor_tab<0 and at.x<205 and at.y>440 and stick_id==-999:
    begin_move_stick(index,at)
    return

@@ -5,6 +5,9 @@ const Towns=preload("res://world/town_catalog.gd")
 const TownNavigation=preload("res://world/town_navigation.gd")
 const Catalog=preload("res://world/adventure_catalog.gd")
 const Inventory=preload("res://world/harbor_inventory.gd")
+const RECIPE_PREV:=Rect2(107,553,65,42)
+const RECIPE_NEXT:=Rect2(334,553,65,42)
+const FORGE_INVENTORY:=Rect2(107,604,292,42)
 const STOCK_NEXT:=Rect2(105,602,286,36)
 const TRADER_INVENTORY:=Rect2(105,507,286,43)
 const Salvage=preload("res://world/salvage_ui.gd")
@@ -81,7 +84,7 @@ static func npc_portrait(region:int,role:int)->Texture2D:
 
 static func street_people(s,foreground:bool)->void:
  for i in STREET_NPC.size():
-  var p:Vector2=STREET_NPC[i]
+  var p:=station_position(i,s.harbor_region)
   if (p.y>s.hero.p.y)!=foreground:continue
   var tex:=npc_portrait(s.harbor_region,i)
   if tex==null:continue
@@ -109,9 +112,9 @@ const INTERACT_BUTTON:=Rect2(1012,623,200,55)
 const INTERACT_RADIUS:=109.0
 
 static func station_position(index:int,region:int=0)->Vector2:
- if index<3:return STREET_NPC[index]
+ if index<3:return Towns.resident_position(region,index)
  if index==3:return TownNavigation.street_gate_position(region)
- return TownNavigation.MAP_POSITION
+ return TownNavigation.travel_position(region)
 
 static func nearest_station(s)->int:
  var result:=-1
@@ -126,8 +129,8 @@ static func nearest_station(s)->int:
 static func station_hit(index:int,region:int=0)->Rect2:
  var p:=station_position(index,region)
  if index<3:return Rect2(p-Vector2(68,201),Vector2(136,254))
- if index==3:return TownNavigation.street_gate_rect(region).grow(14.0)
- return TownNavigation.MAP_SIGN.grow(14.0)
+ if index==3:return TownNavigation.street_gate_rect(region).merge(TownNavigation.exit_sign_rect(region)).grow(7.0)
+ return TownNavigation.travel_sign_rect(region).grow(12.0)
 
 static func interact(s,index:int=-1)->void:
  if s.phase!="harbor" or s.harbor_tab>=0 or s.stat_page>=0 or s.supply_menu or s.journal_page>=0:return
@@ -142,7 +145,7 @@ static func interact(s,index:int=-1)->void:
 static func street(s)->void:
  backdrop(s)
  display(s,Vector2(69,70),HUB_NAMES[current_hub(s.harbor_region)],43)
- display(s,Vector2(74,104),"赤翎   等级 %d"%s.harbor.level(),19,HUD.GOLD)
+ display(s,Vector2(74,104),"赤翎",19,HUD.GOLD)
  draw_wallet(s,Vector2(74,127),132,18)
  action(s,STREET_GEAR,"物品栏")
  action(s,STREET_STATS,"属性")
@@ -152,21 +155,18 @@ static func street(s)->void:
  street_people(s,false)
 
 static func street_props(s,foreground:bool)->void:
- if (TownNavigation.street_gate_position(s.harbor_region).y>s.hero.p.y)==foreground:TownNavigation.draw_street_gate(s)
- if (TownNavigation.MAP_POSITION.y>s.hero.p.y)==foreground:TownNavigation.draw_sign(s)
+ if (TownNavigation.travel_position(s.harbor_region).y>s.hero.p.y)==foreground:TownNavigation.draw_sign(s)
 
 static func npc_labels(s)->void:
  var near:=nearest_station(s)
  for i in STREET_NPC.size():
-  var p:Vector2=STREET_NPC[i]
+  var p:=station_position(i,s.harbor_region)
   HUD.write(s,p+Vector2(-78,30),Towns.short_name(s.harbor_region,i)+" · "+SERVICES[i],17,HUD.GOLD if i==near else HUD.IVORY,156,HORIZONTAL_ALIGNMENT_CENTER)
- var g:=station_position(3,s.harbor_region)
- HUD.write(s,g+Vector2(-65,29),"城门",18,HUD.GOLD if near==3 else HUD.IVORY,130,HORIZONTAL_ALIGNMENT_CENTER)
+ TownNavigation.draw_exit_marker(s,near==3)
  if near>=0:
   var station:=station_position(near,s.harbor_region)
-  var marker:=station+Vector2(0,-225 if near<3 else (-205 if near==3 else -85))
-  HUD.badge(s,marker,8.0,HUD.GOLD,HUD.INK)
-  action(s,INTERACT_BUTTON,("交谈 · "+SERVICES[near] if near<3 else ("进入城门" if near==3 else "打开世界地图")),true,true)
+  if near!=3:HUD.badge(s,station+Vector2(0,-225 if near<3 else -70),8.0,HUD.GOLD,HUD.INK)
+  action(s,INTERACT_BUTTON,("交谈 · "+SERVICES[near] if near<3 else ("前往 · "+Towns.EXIT_NAMES[s.harbor_region] if near==3 else "打开世界地图")),true,true)
   display(s,Vector2(1016,609),"靠近后点按 / E",15,HUD.GOLD)
  else:
   display(s,Vector2(225,673),"走近居民、城门或旅行路标即可互动。",17,HUD.BONE)
@@ -185,7 +185,7 @@ static func town(s)->void:
  var hub:=current_hub(s.harbor_region)
  var town_name:String=HUB_NAMES[hub]
  display(s,Vector2(69,76),town_name,48)
- display(s,Vector2(74,114),"赤翎   等级 %d"%p.level(),21,HUD.GOLD)
+ display(s,Vector2(74,114),"赤翎",21,HUD.GOLD)
  HUD.bevel(s,Rect2(718,33,360,59),12,INK,LINE)
  draw_wallet(s,Vector2(743,62),164,23)
  var section:String=["委托","杂货铺","铁匠作坊","装备","选择副本","世界地图"][s.harbor_tab]
@@ -198,7 +198,7 @@ static func town(s)->void:
   TownNavigation.map_page(s)
   if not s.harbor_notice.is_empty():display(s,Vector2(386,702),s.harbor_notice,17,HUD.GOLD)
   return
- HUD.bevel(s,Rect2(65,218,383,391),14,SHELL,LINE,1.5)
+ HUD.bevel(s,Rect2(65,218,383,430 if s.harbor_tab==2 else 391),14,SHELL,LINE,1.5)
  HUD.bevel(s,Rect2(464,218,703,391),14,SHELL,LINE,1.5)
  var headings:=["通行委托" if hub>0 else "渡口差事","杂货铺","铁匠作坊","行装"]
  if s.harbor_tab<3:
@@ -239,36 +239,36 @@ static func town(s)->void:
    for i in stock.size():
     item_row(s,stock[i],row_rect(i))
   2:
-   display(s,Vector2(90,326),"打造和兑换",22)
+   display(s,Vector2(90,323),"打造材料",22,HUD.GOLD)
+   var materials:Array=["fittings","essence","heart"] if p.level()>=50 else ["fittings","essence"]
+   for i in materials.size():
+    var material:String=materials[i]
+    var y:=340+i*28
+    cache_icon(s,Progress.Materials.BOOK[material].icon,Rect2(91,y,24,24))
+    display(s,Vector2(124,y+19),"%s   %d"%[Progress.Materials.label(material),p.material_amount(material)],17)
    if p.level()>=50:
-    display(s,Vector2(90,370),"异界徽记 %d    深渊碎片 %d"%[p.state.crest,p.state.shard],18,HUD.GOLD)
-    action(s,Rect2(107,428,290,46),"强化武器 +%d"%p.state.forge.get("weapon",0),true,true)
-    action(s,Rect2(107,490,290,46),"强化上衣 +%d"%p.state.forge.get("coat",0))
+    display(s,Vector2(90,440),"异界徽记 %d    深渊碎片 %d"%[p.state.crest,p.state.shard],17,HUD.GOLD)
+    action(s,Rect2(107,455,290,38),"强化武器 +%d"%p.state.forge.get("weapon",0),true,true)
+    action(s,Rect2(107,500,290,38),"强化上衣 +%d"%p.state.forge.get("coat",0))
    else:
-    display(s,Vector2(90,369),"精铁来自普通副本。",18,HUD.BONE)
-    display(s,Vector2(90,404),"配方随主线进度开放。",18,HUD.BONE)
-    var next_keys:Array=[]
-    for item_id in Catalog.UNLOCK_RECIPE:
-     var gate_id:String=Catalog.UNLOCK_RECIPE[item_id]
-     if not p.cleared(gate_id) or p.level()<int(Progress.ITEMS[item_id].level):next_keys.append(item_id)
-    next_keys.sort_custom(func(a,b):return int(Progress.ITEMS[a].level)<int(Progress.ITEMS[b].level))
-    for i in mini(2,next_keys.size()):
-     var item_id:String=next_keys[i]
-     var spec:Dictionary=Progress.ITEMS[item_id]
-     var gate_id:String=Catalog.UNLOCK_RECIPE[item_id]
-     display(s,Vector2(90,442+i*58),spec.name,18,HUD.GOLD)
-     HUD.write(s,Vector2(90,467+i*58),"%d 级 · 通关%s"%[spec.level,Progress.ROUTES[gate_id].name],16,HUD.BONE,337)
-   var page_count:int=p.recipe_page_count()
-   s.harbor_recipe_page=posmod(s.harbor_recipe_page,maxi(1,page_count))
-   if page_count>1:action(s,Rect2(107,547,290,46),"切换配方 %d/%d"%[s.harbor_recipe_page+1,page_count],true,true)
-   var recipes: Array=p.available_recipes(s.harbor_recipe_page)
-   for i in recipes.size():
-    item_row(s,recipes[i],row_rect(i))
+    display(s,Vector2(90,429),"副本奖匣与装备分解产出材料。",17,HUD.BONE)
+    display(s,Vector2(90,461),"紫装起步，当前等级段九部位齐全。",17,HUD.BONE)
+   var pages:Array=p.recipe_pages()
+   s.harbor_recipe_page=clampi(s.harbor_recipe_page,0,pages.size()-1)
+   var page:Dictionary=pages[s.harbor_recipe_page]
+   action(s,RECIPE_PREV,"上一页",s.harbor_recipe_page>0)
+   action(s,RECIPE_NEXT,"下一页",s.harbor_recipe_page<pages.size()-1)
+   HUD.write(s,Vector2(174,579),"%d / %d"%[s.harbor_recipe_page+1,pages.size()],18,HUD.GOLD,158,HORIZONTAL_ALIGNMENT_CENTER)
+   action(s,FORGE_INVENTORY,"物品栏 · 分解装备")
+   HUD.write(s,Vector2(485,234),page.label,20,HUD.GOLD,670)
+   var recipes:Array=page["keys"]
+   for i in recipes.size():item_row(s,recipes[i],row_rect(i),true)
  if p.blocked:
   display(s,Vector2(71,659),"存档格式异常，原存档已保留。",23,Color("#f8ab9c"))
  elif not s.harbor_notice.is_empty():
-  HUD.bevel(s,Rect2(68,633,1096,51),8,INK,LINE)
-  display(s,Vector2(94,665),s.harbor_notice,22,HUD.GOLD)
+  var y:=651 if s.harbor_tab==2 else 646
+  HUD.bevel(s,Rect2(68,y,1096,44),8,INK,LINE)
+  HUD.write(s,Vector2(94,y+29),s.harbor_notice,19,HUD.GOLD,1040)
  if s.harbor_owned:
   Inventory.draw(s,s.HarborMenu)
  if not s.harbor_compare.is_empty():
@@ -291,7 +291,7 @@ static func detail_rect(r:Rect2)->Rect2:
 static func row_action(r:Rect2)->Rect2:
  return Rect2(r.end.x-126,r.position.y+6,116,36)
 
-static func item_row(s,key: String,r: Rect2)->void:
+static func item_row(s,key: String,r: Rect2,recipe:=false)->void:
  var p=s.harbor
  var item: Dictionary=Progress.ITEMS[key]
  HUD.bevel(s,r,6,Color("#292630"),LINE)
@@ -301,25 +301,29 @@ static func item_row(s,key: String,r: Rect2)->void:
  s.draw_circle(p_on_chip,5.5,Color("#293039"))
  s.draw_circle(p_on_chip,3.0,Color("#e9cc96"),false,1.0,true)
  s.draw_line(p_on_chip+Vector2(2,2),p_on_chip+Vector2(6,6),Color("#e9cc96"),1.5,true)
- display(s,r.position+Vector2(55,31),item.name,20,color)
+ HUD.write(s,r.position+Vector2(55,20),item.name,18,color,475,HORIZONTAL_ALIGNMENT_LEFT,2)
+ if recipe:
+  var quote:Dictionary=p.recipe_cost(key)
+  var owned:bool=p.carried_gear_amount(key)>0
+  var equipped:bool=p.state.equipped.get(item.slot,"")==key
+  var affordable:bool=p.can_pay(quote)
+  var fields:=Progress.Materials.names(quote)
+  HUD.write(s,r.position+Vector2(55,39),"  ".join(fields),13,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
+  action(s,row_action(r),"已装备" if equipped else ("更换" if owned else "制作"),not equipped and p.can_wear(key) and (owned or affordable),not owned and affordable)
+  return
  var bits: Array[String]=["%d级 %s"%[int(item.get("level",1)),Progress.item_category(key)]]
  for k in ["atk","hp","guard"]:
-  if item.has(k):
+  if int(item.get(k,0))>0:
    if k=="atk":
     bits.append("基础攻击 +%d"%roundi(float(item[k])*4.5))
    else:
     bits.append("%s +%d"%[{"hp":"生命","guard":"减伤"}[k],item[k]])
- if item.has("iron"):
-  bits.append("精铁 %d"%item.iron)
- HUD.write(s,r.position+Vector2(207,30),"  ".join(bits),15,HUD.BONE,maxf(75.0,r.size.x-345))
- var owned: bool=p.state.owned.has(key)
- var equipped: bool=p.state.equipped.get(item.slot,"")==key
- var price: String="%d 金币"%item.price
- if item.has("shard"): price="%d 碎片"%item.shard
- elif item.has("crest"): price=("%d徽＋%d金"%[item.crest,item.price]) if item.price>0 else "%d 徽记"%item.crest
- var cost: String="已装备" if equipped else ("更换" if owned else price)
- var affordable: bool=(p.state.gold>=item.price and p.state.iron>=int(item.get("iron",0)) and
-  p.state.shard>=int(item.get("shard",0)) and p.state.crest>=int(item.get("crest",0)))
+ HUD.write(s,r.position+Vector2(55,39),"  ·  ".join(bits),14,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
+ var owned:bool=p.carried_gear_amount(key)>0
+ var equipped:bool=p.state.equipped.get(item.slot,"")==key
+ var price:int=p.stock_price(key)
+ var affordable:bool=p.state.gold>=price
+ var cost:String="已装备" if equipped else ("更换" if owned else "%d 金币"%price)
  action(s,row_action(r),cost,not equipped and (owned or affordable) and p.can_wear(key),not owned and affordable and p.can_wear(key))
 
 static func comparison(s)->void:
@@ -372,11 +376,20 @@ static func comparison(s)->void:
   var old_group:=str(Progress.ITEMS.get(old_id,{}).get("set",""))
   var after:=pieces+int(old_group!=group)
   display(s,Vector2(331,483),"%s · %d → %d 件"%[Progress.Armory.set_name(group),pieces,after],19,HUD.GOLD)
- var cost:="金币 %d"%item.price
- if item.get("iron",0)>0:cost+=" · 精铁 %d"%item.iron
- if item.get("shard",0)>0:cost+=" · 碎片 %d"%item.shard
- if item.get("crest",0)>0:cost+=" · 徽记 %d"%item.crest
- display(s,Vector2(331,513),cost if not s.harbor.state.owned.has(key) else "已经拥有",17,HUD.BONE)
+ if s.harbor_tab==2 and not s.harbor_owned:
+  var quote:Dictionary=s.harbor.recipe_cost(key)
+  var display_fields:Array[String]=[]
+  for id in quote:
+   if int(quote[id])>0:
+    display_fields.append("%s %d/%d"%[Progress.Materials.label(id),s.harbor.material_amount(id),quote[id]])
+  for i in range(0,display_fields.size(),4):
+   HUD.write(s,Vector2(331,512+int(i/4)*22),"  ·  ".join(display_fields.slice(i,i+4)),15,HUD.BONE,620)
+ else:
+  var cost:="金币 %d"%(s.harbor.stock_price(key) if s.harbor_tab==1 and not s.harbor_owned else int(item.price))
+  if item.get("iron",0)>0:cost+=" · 精铁 %d"%item.iron
+  if item.get("shard",0)>0:cost+=" · 碎片 %d"%item.shard
+  if item.get("crest",0)>0:cost+=" · 徽记 %d"%item.crest
+  display(s,Vector2(331,513),cost if not s.harbor.state.owned.has(key) else "已经拥有",17,HUD.BONE)
 
 static func comparison_effects(s,key:String)->Array[String]:
  var item:Dictionary=Progress.ITEMS[key]
@@ -474,18 +487,22 @@ static func touch_town(s,at: Vector2)->void:
    for i in recipes.size():
     var item_rect:=row_rect(i)
     if row_action(item_rect).has_point(at):
-     s.harbor_notice=s.harbor.buy(recipes[i])
+     s.harbor_notice=s.harbor.craft(recipes[i])
      return
     if item_rect.has_point(at):
      s.harbor_compare=recipes[i]
      return
+   if FORGE_INVENTORY.has_point(at):
+    Inventory.open(s)
+    return
    if s.harbor.level()>=50:
-    if Rect2(107,428,290,46).has_point(at):
+    if Rect2(107,455,290,38).has_point(at):
      s.harbor_notice=s.harbor.improve("weapon")
-    elif Rect2(107,490,290,46).has_point(at):
+    elif Rect2(107,500,290,38).has_point(at):
      s.harbor_notice=s.harbor.improve("coat")
    var pages:int=s.harbor.recipe_page_count()
-   if pages>1 and Rect2(107,547,290,46).has_point(at):s.harbor_recipe_page=(s.harbor_recipe_page+1)%pages
+   if RECIPE_PREV.has_point(at):s.harbor_recipe_page=maxi(0,s.harbor_recipe_page-1)
+   elif RECIPE_NEXT.has_point(at):s.harbor_recipe_page=mini(pages-1,s.harbor_recipe_page+1)
 
 static func job_page(s,row:Dictionary,status:String)->void:
  HUD.bevel(s,Rect2(499,252,632,324),11,Color("#28222a"),HUD.BRASS,1.4)

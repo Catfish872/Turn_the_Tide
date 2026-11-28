@@ -11,6 +11,7 @@ const PANEL:=Rect2(57,49,1166,621)
 const CLOSE:=Rect2(1138,67,62,49)
 const EQUIP:=Rect2(878,504,141,48)
 const SELL_ONE:=Rect2(1026,504,169,48)
+const DISMANTLE:=Rect2(1061,433,134,43)
 const COMPARE:=Rect2(878,559,317,47)
 const PART:=Rect2(1073,120,122,38)
 const CLEAR_PART:=Rect2(666,162,179,42)
@@ -50,6 +51,7 @@ static func reset(s)->void:
  v.selected=""
  v.sort_popup=false
  v.offer={}
+ v["dismantle"]=""
  v.quick_offer=false
  v.basket={}
  v.batch=false
@@ -212,6 +214,7 @@ static func draw(s,ui:Script)->void:
   HUD.bevel(s,SORT_PANEL,7,Color("#263040"),HUD.BRASS)
   for i in ORDER.size():ui.action(s,sort_rect(i),ORDER[i],true,int(v.sort)==i)
  if not v.offer.is_empty():draw_sale(s,ui,v)
+ if not str(v.get("dismantle","")).is_empty():draw_dismantle(s,ui,str(v.dismantle))
 
 static func draw_detail(s,ui:Script,v:Dictionary)->void:
  var p=s.harbor
@@ -250,6 +253,7 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   var gear_price: String="售价 %d 金币"%row.price
   if row.count>1:gear_price+=" · 可售 %d 件"%row.sellable
   HUD.write(s,Vector2(878,474),gear_price,17,HUD.GOLD)
+  if not v.batch and s.harbor_tab==2 and int(row.sellable)>0:ui.action(s,DISMANTLE,"分解")
   if not v.batch:
    ui.action(s,COMPARE,"详细属性")
    ui.action(s,EQUIP,"已穿戴" if row.worn else ("更换" if p.can_wear(row.key) else "无法穿戴"),not row.worn and p.can_wear(row.key),not row.worn)
@@ -266,6 +270,16 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
  else:
   ui.action(s,SELL_ONE,"穿戴中" if sellable==0 else ("卖 1 件" if row.count>1 else "出售"),sellable>0)
   if sellable>1:ui.action(s,SELL_STACK,"卖整组 ×%d"%sellable,true,true)
+
+static func draw_dismantle(s,ui:Script,key:String)->void:
+ s.draw_rect(PANEL,Color("#080c14cc"))
+ HUD.bevel(s,SALE_PANEL,12,Color("#21232d"),HUD.BRASS,1.5)
+ HUD.write(s,Vector2(444,279),"确认分解",27,HUD.GOLD)
+ HUD.write(s,Vector2(444,331),P.ITEMS[key].name+" ×1",21,HUD.IVORY,390)
+ var yields:=P.Materials.salvage(P.ITEMS[key])
+ HUD.write(s,Vector2(444,375),"  ·  ".join(P.Materials.names(yields)),17,HUD.GOLD,390)
+ ui.action(s,SALE_CANCEL,"取消")
+ ui.action(s,SALE_CONFIRM,"分解 1 件",true,true)
 
 static func draw_sale(s,ui:Script,v:Dictionary)->void:
  s.draw_rect(PANEL,Color("#080c14cc"))
@@ -301,6 +315,13 @@ static func touch(s,at:Vector2)->void:
   return
  if v.vault_open:
   touch_vault(s,v,at)
+  return
+ var dismantle:=str(v.get("dismantle",""))
+ if not dismantle.is_empty():
+  if SALE_CONFIRM.has_point(at):
+   v.notice=p.dismantle_gear(dismantle)
+   v["dismantle"]=""
+  elif SALE_CANCEL.has_point(at) or not SALE_PANEL.has_point(at):v["dismantle"]=""
   return
  if not v.offer.is_empty():
   if SALE_CONFIRM.has_point(at):
@@ -387,6 +408,9 @@ static func touch(s,at:Vector2)->void:
   v.tab=1
   v.slot=-1 if int(v.slot)==int(row.slot) else int(row.slot)
   v.page=0
+  return
+ if not v.batch and s.harbor_tab==2 and row.kind=="gear" and int(row.sellable)>0 and DISMANTLE.has_point(at):
+  v["dismantle"]=row.key
   return
  if not v.batch and row.kind=="gear" and COMPARE.has_point(at):
   s.harbor_compare=row.key

@@ -45,7 +45,7 @@ func sample()->void:
     for _repeat in range(P.Catalog.XP_SCALE):
      assert(not s.harbor.complete(r,1,[]).is_empty())
    s.enter_harbor()
-   s.hero.p=UI.TownNavigation.MAP_POSITION
+   s.hero.p=UI.TownNavigation.travel_position(s.harbor_region)
    tap(UI.INTERACT_BUTTON.get_center())
    tap(UI.TownNavigation.town_rect(6).get_center())
   596:

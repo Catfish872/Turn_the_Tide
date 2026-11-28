@@ -35,7 +35,7 @@ func sample()->void:
    assert(s.harbor_tab==1)
   142:
    tap(UI.STREET_EXIT.get_center())
-   s.hero.p=UI.TownNavigation.MAP_POSITION
+   s.hero.p=UI.TownNavigation.travel_position(s.harbor_region)
    tap(UI.INTERACT_BUTTON.get_center())
   143: tap(UI.TownNavigation.town_rect(4).get_center())
   200:

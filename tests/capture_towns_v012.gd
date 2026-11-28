@@ -22,7 +22,7 @@ func capture()->void:
  locked.xp=Progress.Catalog.xp_floor(5)
  s.harbor.commit(locked)
  s.enter_harbor()
- s.hero.p=Nav.MAP_POSITION+Vector2(0,31)
+ s.hero.p=Nav.travel_position(s.harbor_region)+Vector2(0,31)
  await shot("near-travel-sign")
  Menu.interact(s)
  await shot("world-map-locked")
@@ -31,11 +31,11 @@ func capture()->void:
  for region in range(7):
   Nav.travel(s,region)
   await shot("town-%d"%region)
- s.hero.p=Nav.MAP_POSITION
+ s.hero.p=Nav.travel_position(s.harbor_region)
  Menu.interact(s)
  await shot("world-map")
  Nav.travel(s,1)
- s.hero.p=Menu.station_position(3)+Vector2(-70,21)
+ s.hero.p=Menu.station_position(3,s.harbor_region)+Vector2(30,21)
  await shot("near-forest-gate")
  Menu.interact(s)
  await shot("gate-forest")
@@ -47,7 +47,7 @@ func capture()->void:
  s.town_difficulty=2
  await shot("gate-abyss-selected")
  s.harbor_tab=-1
- s.hero.p=Menu.STREET_NPC[0]+Vector2(45,27)
+ s.hero.p=Menu.station_position(0,s.harbor_region)+Vector2(45,27)
  await shot("near-resident")
  Menu.interact(s)
  await shot("commission")

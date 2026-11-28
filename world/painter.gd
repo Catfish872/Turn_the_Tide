@@ -14,6 +14,7 @@ const Front=preload("res://world/front_rework.gd")
 const Abbey=preload("res://world/abbey_rework.gd")
 const Snow=preload("res://world/snow_rework.gd")
 const Forge=preload("res://world/forge_rework.gd")
+const Catalog=preload("res://world/adventure_catalog.gd")
 const HUD=preload("res://world/battle_hud.gd")
 const Awakening=preload("res://world/awakening_cutin.gd")
 const INK=Color("#101e28")
@@ -70,6 +71,7 @@ static func paint(s) -> void:
    HarborUI.npc_labels(s)
   else:
    HarborUI.town(s)
+  if s.journal_page<0 and not s.supply_menu and s.stat_page<0:experience(s)
   if s.journal_page>=0:
    SalvageUI.journal(s)
   return
@@ -167,6 +169,7 @@ static func paint(s) -> void:
    HUD.write(s,Vector2(393,128),forest_hint,19,HUD.IVORY,453,HORIZONTAL_ALIGNMENT_CENTER,5)
   HarborUI.search_hud(s)
   if s.journey_route.is_empty():HarborUI.action(s,HarborUI.RETURN_BUTTON,"返回城镇")
+  if not s.update_ui and not s.loot_overlay and s.stat_page<0 and not s.journey_route.is_empty():experience(s)
   if s.banner>0:
    cutin(s)
   if s.exit_fade>0:
@@ -178,6 +181,21 @@ static func paint(s) -> void:
   overlay(s)
  if s.update_ui:
   updates_panel(s)
+
+static func experience(s)->void:
+ var level:int=s.harbor.level()
+ var progress:=1.0
+ if level<50:
+  progress=clampf(float(int(s.harbor.state.xp)-Catalog.xp_floor(level))/float(Catalog.xp_to_next(level)),0.0,1.0)
+ var lane:=Rect2(75,710,1128,6)
+ s.draw_rect(Rect2(0,706,1280,14),Color("#17131deb"))
+ s.draw_rect(lane.grow(1),Color("#785c45"))
+ s.draw_rect(lane,Color("#292334"))
+ if progress>0.0:
+  s.draw_rect(Rect2(lane.position,Vector2(lane.size.x*progress,lane.size.y)),Color("#c78c41"))
+  s.draw_line(lane.position,lane.position+Vector2(lane.size.x*progress,0),Color("#f1c67b"),1.0)
+ HUD.write(s,Vector2(15,718),"Lv. %d"%level,12,HUD.IVORY,57,HORIZONTAL_ALIGNMENT_CENTER,1)
+ HUD.write(s,Vector2(1207,718),"满级" if level>=50 else "%.1f%%"%(progress*100.0),12,HUD.GOLD,59,HORIZONTAL_ALIGNMENT_CENTER,1)
 
 static func forest_props(s)->void:
  for node in s.forest_props:

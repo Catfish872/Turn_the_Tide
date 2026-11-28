@@ -33,7 +33,7 @@ func run()->void:
   var cost:=0
   for merchant in P.Catalog.SHOP_TIERS:
    if merchant[5]==lv:
-    cost+=merchant[4]
+    cost+=profile.stock_price(merchant[0])
     check(profile.buy(merchant[0]).begins_with("已"),"region transition buys "+merchant[0]+" without drops and side jobs")
   var result:Dictionary={}
   var milestone:=int(P.ROUTES[route].get("goal",0))
