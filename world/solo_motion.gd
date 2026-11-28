@@ -1,7 +1,7 @@
 extends RefCounted
 ## Sprite templates and their visual timing, separate from input and cooldowns.
 const PACKS := {
- "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4],
+ "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4], "run_stride":[24,4], "run_entry":[5,4], "ground_sweep":[21,4],
  "thrust_fx": [6, 3], "sweep_fx": [6, 3], "heavy_fx": [6, 3],
  "bramble_run":[16,4], "bramble_bite":[21,4], "abyss_lance":[21,4], "frost_dive":[22,4], "stone_walk":[16,4], "stone_stoop":[21,4], "chapel_cast":[22,4],
  "sentry_walk":[16,4], "crusher_walk":[16,4], "sentry_attack":[16,4], "crusher_attack":[16,4],
@@ -17,7 +17,7 @@ const MOVES := {
  "pike2":["sweep","sweep_fx",true],
  "pike3":["sweep","heavy_fx",false],
  "spear_lift":["sweep","sweep_fx",false],
- "pikeheavy":["braced_sweep","heavy_fx",false],
+ "pikeheavy":["ground_sweep","heavy_fx",false],
  "pikeair":["air_jab","sweep_fx",false],
  "pike_dive":["plunge","heavy_fx",true],
  "pike_ult":["sweep","heavy_fx",false],
@@ -28,6 +28,11 @@ const MOVES := {
  "ritual_cast":["sweep","ritual",false],
 }
 const FX_END := 12
+# Full cycle covers two alternating steps, tied to actual ground travel.
+const HERO_STRIDE_PX:=218.0
+# Distance at each contact/compression/rise/push-off key, measured against
+# the planted boot rather than divided into equal-length airborne phases.
+const HERO_RUN_KEYS=[0.0,63.0,86.0,101.0,109.0,165.0,192.0,208.0,218.0]
 const REGIONAL_PACKS:={8:["bramble_run","bramble_bite"],10:["frost_dive","stone_walk","stone_stoop"],11:["chapel_cast"],13:["abyss_lance"]}
 static var frames:Dictionary={}
 static var core_preloaded:=false
@@ -36,7 +41,8 @@ static var missing:Dictionary={}
 static func load_pack(key:String)->void:
  if frames.has(key) or missing.has(key) or not PACKS.has(key):
   return
- var path:="res://assets/motion/%s.png"%key
+ var ext:="webp" if key in ["run_stride","run_entry","ground_sweep"] else "png"
+ var path:="res://assets/motion/%s.%s"%[key,ext]
  if not ResourceLoader.exists(path):
   missing[key]=true
   return
@@ -59,7 +65,7 @@ static func load_packs()->void:
  if core_preloaded: return
  core_preloaded=true
  for key:String in PACKS:
-  if key not in ["bramble_run","bramble_bite","frost_dive","abyss_lance","stone_walk","stone_stoop","chapel_cast"]:
+  if key not in ["run","run_registered","braced_sweep","bramble_run","bramble_bite","frost_dive","abyss_lance","stone_walk","stone_stoop","chapel_cast"]:
    load_pack(key)
 
 static func warm_region(region:int)->void:
@@ -75,6 +81,17 @@ const RUN_SOLE_Y: Array[int] = [0,0,0,0,0,8,15,11,0,0,0,0,0,0,18,17]
 
 static func loop_index(phase: float) -> int:
  return mini(15, floori(fposmod(phase, 1.0)*16.0))
+
+static func hero_run_index(phase:float)->int:
+ var distance:=fposmod(phase,1.0)*HERO_STRIDE_PX
+ for i in range(1,HERO_RUN_KEYS.size()):
+  if distance<float(HERO_RUN_KEYS[i]):
+   var progress:float=inverse_lerp(HERO_RUN_KEYS[i-1],HERO_RUN_KEYS[i],distance)
+   return (i-1)*3+mini(2,floori(progress*3.0))
+ return 23
+
+static func grounded_entry_index(weight:float)->int:
+ return clampi(floori(smoothstep(.08,.67,weight)*5.0),0,4)
 
 static func walk_sole_offset(key: String, index: int) -> float:
  return float(RUN_SOLE_Y[index])*208.0/256.0 if key=="run" else 0.0
@@ -157,7 +174,7 @@ const POSE_BEATS := {
  "pike2":[Vector2i(0,0),Vector2i(6,6),Vector2i(9,9),Vector2i(14,12),Vector2i(21,16)],
  "pike3":[Vector2i(0,0),Vector2i(9,6),Vector2i(13,10),Vector2i(20,13),Vector2i(27,16)],
  "spear_lift":[Vector2i(0,0),Vector2i(9,7),Vector2i(12,10),Vector2i(19,13),Vector2i(29,16)],
- "pikeheavy":[Vector2i(0,0),Vector2i(5,2),Vector2i(11,5),Vector2i(13,7),Vector2i(16,10),Vector2i(21,12),Vector2i(29,15),Vector2i(38,18),Vector2i(44,20)],
+ "pikeheavy":[Vector2i(0,0),Vector2i(5,2),Vector2i(9,4),Vector2i(12,7),Vector2i(14,9),Vector2i(16,12),Vector2i(22,14),Vector2i(29,17),Vector2i(44,20)],
  "rapid_thrust":[Vector2i(0,0),Vector2i(10,4),Vector2i(17,10),Vector2i(24,17),Vector2i(32,20),Vector2i(40,22)],
  "pike_dive":[Vector2i(0,0),Vector2i(10,6),Vector2i(14,10),Vector2i(23,15),Vector2i(36,22)],
  "tide_break":[Vector2i(0,0),Vector2i(14,7),Vector2i(20,11),Vector2i(28,15),Vector2i(42,22)],

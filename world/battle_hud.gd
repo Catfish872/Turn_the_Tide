@@ -1,7 +1,6 @@
 extends RefCounted
 const Fighter=preload("res://world/fighter.gd")
 ## Original forged-metal mobile HUD. Artwork and input geometry are independent.
-const ORB=preload("res://assets/hud/orb.svg")
 const SLOT=preload("res://assets/hud/slot.svg")
 const ECHO_ICON=preload("res://assets/skills/tide_echo.svg")
 const IVORY=Color("#f5e6c8")
@@ -45,28 +44,8 @@ static func dial(s,stick: Vector2,nub: Vector2,active: bool)->void:
  s.draw_circle(stick+nub,18,Color("#59696b") if active else Color("#3c4d55"))
  s.draw_arc(stick+nub,18,0,TAU,34,Color("#b6b89a" if active else "#777d73"),1.4,true)
 
-static func orb(s)->void:
- var c: Vector2=s.HP_ORB
- var r:=47.0
- var fraction:=clampf(float(s.hero.hp)/maxf(1,s.hero.max_hp),0,1)
- var trailing:=clampf(float(s.hero.hp_trail)/maxf(1,s.hero.max_hp),fraction,1.0)
- s.draw_circle(c+Vector2(0,2),r+5,Color("#140d14"))
- s.draw_circle(c,r,Color("#1e151f"))
- # Horizontal arcs are clipped to the glass, not a pie wedge.
- for row in range(-46,47,2):
-  var y:=float(row)
-  var edge:=sqrt(maxf(0.0,r*r-y*y))
-  var depth: float=(r-y)/(r*2)
-  var color:=Color("#382024")
-  if depth<=fraction:
-   color=Color("#ff5860").lerp(Color("#880e20"),clampf(y/r*.5+.5,0,1))
-  elif depth<=trailing:
-   color=Color("#905144")
-  s.draw_line(c+Vector2(-edge,y),c+Vector2(edge,y),color,2.05)
- s.draw_texture_rect(ORB,Rect2(c-Vector2(64,64),Vector2(128,128)),false)
- write(s,c+Vector2(-43,7),"%d"%s.hero.hp,24,IVORY,86,HORIZONTAL_ALIGNMENT_CENTER,4)
 static func echo(s)->void:
- var o:=Vector2(369,584)
+ var o:=Vector2(525,528)
  s.draw_texture_rect(ECHO_ICON,Rect2(o-Vector2(16,18),Vector2(34,34)),false,Color.WHITE if s.echo_charges>0 else Color(1,1,1,.60))
  for i in range(int(s.ECHO_MAX)):
   var p:=o+Vector2(-12+i*29,28)
@@ -142,13 +121,14 @@ static func health_target(s,f,portrait: Texture2D)->void:
 static func skill(s,key: String,icon: Texture2D,remaining: float,ratio: float)->void:
  var at: Vector2=s.Pad[key]
  var r: float=s.PadR[key]
+ var low:bool=not s.journey_route.is_empty() and s.current_mp<int(s.Supply.COSTS.get(key,0))
  var pressed: bool=key in s.touch_pad.values()
  var c:=GOLD if key=="ult" or key=="break" else BRASS
  var q:=Rect2(at-Vector2(r,r),Vector2(r*2,r*2))
  bevel(s,q.grow(-3),13,Color("#5d3f2c") if pressed else Color("#16141add"),Color.TRANSPARENT)
  var size:=r*(1.44 if key=="ult" else 1.34)
  if icon!=null:
-  s.draw_texture_rect(icon,Rect2(at-Vector2(size*.5,size*.5+6),Vector2(size,size)),false,Color(1,1,1,.62 if ratio>0 else 1.0))
+  s.draw_texture_rect(icon,Rect2(at-Vector2(size*.5,size*.5+6),Vector2(size,size)),false,Color(1,1,1,.54 if ratio>0 or low else 1.0))
  if ratio>0:
   var band:=q.grow(-7)
   band.position.y+=band.size.y*(1.0-ratio)
@@ -171,3 +151,5 @@ static func skill(s,key: String,icon: Texture2D,remaining: float,ratio: float)->
  if ratio>0:
   var value: String="%.1f"%maxf(.1,remaining) if remaining<3.0 else "%d"%ceili(remaining)
   write(s,at+Vector2(-r,7),value,23,c.lightened(.30),r*2,HORIZONTAL_ALIGNMENT_CENTER,5)
+ elif low:
+  write(s,at+Vector2(-r,7),"法力不足",14,Color("#a8d7fd"),r*2,HORIZONTAL_ALIGNMENT_CENTER,4)

@@ -9,7 +9,7 @@ from scipy import ndimage
 
 ROOT=Path(__file__).resolve().parents[2]
 MOTION={
-    "thrust":17, "braced_sweep":21, "plunge":23, "sweep":17, "guard_attack":16,
+    "thrust":17, "braced_sweep":21, "ground_sweep":21, "plunge":23, "sweep":17, "guard_attack":16,
     "raider_attack":16, "crusher_attack":16, "sentry_attack":16,
     "warden_attack":16, "warden_walk":16,
 }
@@ -82,7 +82,7 @@ def contours(image):
 def main():
     result={}
     for key,count in MOTION.items():
-        sheet=Image.open(ROOT/"assets/motion"/(key+".png"))
+        sheet=Image.open(ROOT/"assets/motion"/(key+(".webp" if key=="ground_sweep" else ".png")))
         w,h=sheet.width//4,sheet.height//((count+3)//4)
         result[key]=[]
         for i in range(count):

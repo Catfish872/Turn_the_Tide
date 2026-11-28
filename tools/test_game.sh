@@ -10,7 +10,7 @@ run_godot() {
 }
 run_godot --editor --import
 run_godot --quit-after 10
-for suite in test_combat test_mobile_input test_transition_input test_room_plates test_adventure test_economy test_progress_roundtrip test_endurance test_forest test_forge test_snow test_abbey test_front test_end_rework test_corridors test_abyss_lance test_content_store test_content_downloader test_content_save_guard; do
+for suite in test_combat test_mobile_input test_transition_input test_full_body_motion test_salvage_journal test_supplies test_character_stats test_room_plates test_adventure test_economy test_towns_v012 test_progress_roundtrip test_dungeon_depth test_dungeon_rank_runtime test_endurance test_forest test_forge test_snow test_abbey test_front test_end_rework test_corridors test_abyss_lance test_content_store test_content_downloader test_content_save_guard; do
     run_godot --script "tests/$suite.gd"
 done
 for suite in test_content_release test_content_bootstrap test_content_signing; do

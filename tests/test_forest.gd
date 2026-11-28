@@ -20,7 +20,10 @@ func run()->void:
  s.set_physics_process(false)
  s.harbor=P.new("")
  for route in ["warehouse","watergate","hunt","marsh"]:
-  check(not s.harbor.complete(route,33,[]).is_empty(),"fixture can reach "+route)
+  var rewarded:=true
+  for _repeat in range(P.Catalog.XP_SCALE):
+   rewarded=rewarded and not s.harbor.complete(route,33,[]).is_empty()
+  check(rewarded,"fixture can reach "+route)
  var urls: Dictionary={}
  for route in ["hunt","marsh","altar","wolf_den"]:
   s.start_adventure(route,11)

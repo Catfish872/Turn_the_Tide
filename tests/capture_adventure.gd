@@ -28,14 +28,16 @@ func sample()->void:
    tap(UI.route_rect(0).get_center())
   420:
    for r in ["warehouse","watergate","hunt"]:
-    assert(not s.harbor.complete(r,1,[]).is_empty())
+    for _repeat in range(P.Catalog.XP_SCALE):
+     assert(not s.harbor.complete(r,1,[]).is_empty())
    s.start_adventure("marsh",9)
    s.hero.p=Vector2(598,473)
    s.hero.snapshot()
    tap(s.Pad.lift)
   518:
    for r in ["marsh","altar","rail","forge","bridge","beacon","aerie","priory","cathedral","citadel"]:
-    assert(not s.harbor.complete(r,1,[]).is_empty())
+    for _repeat in range(P.Catalog.XP_SCALE):
+     assert(not s.harbor.complete(r,1,[]).is_empty())
    s.enter_harbor()
    tap(UI.nav_rect(0).get_center())
    tap(UI.region_rect(6).get_center())

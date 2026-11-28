@@ -4,6 +4,7 @@ const Fighter=preload("res://world/fighter.gd")
 const Diag=preload("res://scripts/update_diagnostics.gd")
 const Motion=preload("res://world/solo_motion.gd")
 const HarborUI=preload("res://world/harbor_menu.gd")
+const SalvageUI=preload("res://world/salvage_ui.gd")
 const Forest=preload("res://world/forest_rework.gd")
 const Layout=preload("res://world/corridor_layout.gd")
 const End=preload("res://world/end_rework.gd")
@@ -62,9 +63,13 @@ static func paint(s) -> void:
    HarborUI.street(s)
    draw_ground_player(s,s.hero,Color.WHITE)
    HarborUI.street_people(s,true)
-   if HarborUI.current_hub(s.harbor_region)>0:HarborUI.npc_labels(s)
+   HarborUI.npc_labels(s)
   else:
    HarborUI.town(s)
+  if s.journal_page>=0:
+   SalvageUI.journal(s)
+  elif not s.harbor_owned and s.harbor_compare.is_empty() and not s.supply_menu and s.stat_page<0:
+   HarborUI.action(s,SalvageUI.JOURNAL_BUTTON,"行旅手记")
   return
  Motion.load_packs()
  landscape(s)
@@ -88,10 +93,7 @@ static func paint(s) -> void:
   adventure_warning(s)
  forest_props(s)
  forge_props(s)
- for cover in s.warehouse_cover():
-  HUD.bevel(s,Rect2(cover-Vector2(29,48),Vector2(57,50)),6,Color("#583b2c"),Color("#b78250"),2)
-  s.draw_line(cover+Vector2(-21,-39),cover+Vector2(20,-3),Color("#9b6646"),5.0,true)
-  s.draw_line(cover+Vector2(-21,-3),cover+Vector2(20,-39),Color("#936042"),4.0,true)
+ var salvage_props:=SalvageUI.world_props(s)
  for e in s.mobs:
   if e.hp>0 and e.move in Fighter.Action and e.age<int(Fighter.Action[e.move][0]):
    if e.move=="sentry_fire":
@@ -109,9 +111,13 @@ static func paint(s) -> void:
  for e in cast:
   if e.hp>0 or e.slam_pending:
    shadow(s,e)
+ var prop_index:=0
  for e in cast:
   if e.hp>0 or e.slam_pending:
    s.draw_set_transform(offset)
+   while prop_index<salvage_props.size() and salvage_props[prop_index].p.y<=e.p.y:
+    SalvageUI.draw_prop(s,salvage_props[prop_index])
+    prop_index+=1
    person(s,e)
    if e.move=="abyss_lance":
     # Draw the elevated beam on the same depth layer as its source.
@@ -119,6 +125,9 @@ static func paint(s) -> void:
     s.draw_set_transform(offset)
     abyss_lane(s,e,true)
  s.draw_set_transform(offset)
+ while prop_index<salvage_props.size():
+  SalvageUI.draw_prop(s,salvage_props[prop_index])
+  prop_index+=1
  for e in s.mobs:
   if e.hp>0:
    strike(s,e)
@@ -943,8 +952,8 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
   key="air"
   index=14+clampi(f.ground-1,0,2)
  elif anim=="run":
-  key="run_registered"
-  index=Motion.loop_index(f.gait(s.render_fraction,133.0))
+  key="run_stride"
+  index=Motion.hero_run_index(f.gait(s.render_fraction,Motion.HERO_STRIDE_PX))
  elif anim=="hurt":
   index=14
  var tex:=Motion.clip_frame(key,index)
@@ -981,21 +990,26 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  return true
 
 static func draw_ground_player(s,f,light: Color) -> bool:
- var idle:=Motion.clip_frame("thrust",0)
- var index:=Motion.loop_index(f.gait(s.render_fraction,133.0))
- var stride:=Motion.clip_frame("run_registered",index)
- if idle==null or stride==null:
-  return false
- var origin: Vector2=f.visual_p(s.render_fraction)+camera_offset(s)
- var scale: float=1.09+(origin.y-510.0)*.00062
- var weight: float=f.visual_walk(s.render_fraction)
- var lean: float=lerpf(f.prev_walking_lean,f.walking_lean,s.render_fraction)
- s.draw_set_transform(origin,lean,Vector2(scale*f.face,scale))
- if weight<1.0:
-  # Same face landmark as the registered walk (the old idle cell was forward).
-  s.draw_texture_rect(idle,Rect2(-137,-180,314,194),false,Color(light,light.a*(1.0-weight)))
- if weight>0.0:
-  s.draw_texture_rect(stride,Rect2(-120,-194,314,208),false,Color(light,light.a*weight))
+ var weight:float=f.visual_walk(s.render_fraction)
+ var phase:float=f.gait(s.render_fraction,Motion.HERO_STRIDE_PX)
+ var index:=Motion.hero_run_index(phase)
+ var sprite:=Rect2(-120,-194,314,208)
+ var frame:Texture2D
+ if weight<=.09:
+  frame=Motion.clip_frame("thrust",0)
+  sprite=Rect2(-137,-180,314,194)
+ elif weight<.67:
+  frame=Motion.clip_frame("run_entry",Motion.grounded_entry_index(weight))
+ else:
+  frame=Motion.clip_frame("run_stride",index)
+ if frame==null:frame=Motion.clip_frame("run_registered",Motion.loop_index(phase))
+ if frame==null:return false
+ var foot:Vector2=f.visual_p(s.render_fraction)+camera_offset(s)
+ var scale:float=1.09+(f.p.y-510.0)*.00062
+ var intent:float=lerpf(f.prev_walking_lean,f.walking_lean,s.render_fraction)
+ # Draw exactly one pose instead of two overlaid bodies during acceleration.
+ s.draw_set_transform(foot,intent*.35,Vector2(scale*f.face,scale))
+ s.draw_texture_rect(frame,sprite,false,light)
  s.draw_set_transform(camera_offset(s))
  return true
 
@@ -1401,13 +1415,20 @@ static func particles(s)->void:
    boss_break_fx(s,p,float(item.z),1.0-float(item.life)/float(s.BREAK_FX_TICKS))
    continue
   if item.kind=="search_reveal":
-   var t:=1.0-float(item.life)/32.0
-   var tint:Color={1:Color("#96daef"),2:Color("#db9cf9"),4:Color("#ffb86e"),5:Color("#ff7f68")}.get(item.tier,Color("#e8d9bc"))
-   rings(s,p,lerpf(30.,115.,sqrt(t)),tint,(1.0-t)*.8)
-   for i in range(10 if item.tier>=4 else 6):
-    var drift: float=float(i-2)*6.0
-    var hi:=Vector2(drift,-9.0-65.0*t)
-    s.draw_line(p+hi,p+hi+Vector2(drift*.15,-15.0*(1.0-t)),Color(tint,(1.0-t)*.8),2.0,true)
+   var t:=clampf(1.0-float(item.life)/44.0,0.0,1.0)
+   var rank:int=item.tier
+   var tint:Color=SalvageUI.COLORS[rank]
+   var fade:=1.0-smoothstep(.12,1.0,t)
+   var height:=lerpf(24.0,135.0,smoothstep(0.0,.46,t))
+   var core:=p+Vector2(0,-43)
+   rings(s,p,lerpf(15.0,92.0,sqrt(t)),tint,fade*.7)
+   if rank>=2:
+    poly(s,[core+Vector2(-16,0),core+Vector2(-6,-height),core+Vector2(6,-height),core+Vector2(16,0)],Color(tint,fade*.19))
+    s.draw_line(core,core-Vector2(0,height),Color(tint,fade*.72),rank*.75,true)
+   for i in (17 if rank>=4 else 8):
+    var axis:=Vector2.from_angle(PI*(.08+.84*float(i%9)/8.0))
+    var tip:=core-Vector2(axis.x,axis.y*.92)*float(24+i%4*19)*sqrt(t)
+    s.draw_line(tip,tip+Vector2(axis.x,axis.y)*6.0,Color(tint,fade*.88),1.7,true)
    continue
   if item.kind=="halo":
    rings(s,p,float(item.width),TINTS[item.slot],minf(1,item.life/15.0))
@@ -1488,7 +1509,8 @@ static func hud(s)->void:
   HUD.write(s,Vector2(933,146),"浮空 %02d"%s.air_combo if s.air_combo>0 else "连击",13,HUD.BONE,261,HORIZONTAL_ALIGNMENT_RIGHT)
  var stick: Vector2=Vector2(120,596) if s.stick_id==-999 else s.stick_at
  HUD.dial(s,stick,s.stick_now*37.0,s.stick_id!=-999)
- HUD.orb(s)
+ s.Supply.hud(s)
+ s.ForgedUI.button(s,s.FontR,s.StatsPanel.OPEN,"属性",true,s.stat_page>=0,false,false,16)
  HUD.echo(s)
  var ticks_left: Dictionary={"lift":s.hero.skill_cd,"skill":s.hero.second_cd,"dodge":s.hero.dodge_cd,"launch":s.hero.lift_cd,"rush":s.hero.rush_cd,"eddy":s.hero.eddy_cd,"chase":s.hero.chase_cd,"break":s.hero.break_cd,"ult":s.hero.ult_cd}
  var full_cd: Dictionary={"lift":s.RAPID_CD,"skill":s.SECOND_CD,"dodge":s.DODGE_CD,"launch":s.LIFT_CD,"rush":s.RUSH_CD,"eddy":s.EDDY_CD,"chase":s.CHASE_CD,"break":s.BREAK_CD,"ult":s.ULT_CD}
@@ -1539,12 +1561,9 @@ static func overlay(s)->void:
  HUD.write(s,Vector2(260,343),title,92,HUD.IVORY,760,HORIZONTAL_ALIGNMENT_CENTER,10)
  s.draw_line(Vector2(464,380),Vector2(816,380),Color("#aa805066"),1.3,true)
  HUD.badge(s,Vector2(640,380),9.0,Color("#6b5347"),HUD.GOLD)
- HUD.bevel(s,Rect2(465,482,350,69),13,Color("#301f26"),HUD.BRASS,2.0)
- HUD.bevel(s,Rect2(471,488,338,57),10,Color("#231922"),Color("#80624c7f"))
- HUD.write(s,Vector2(467,523),{"title":"前往灰鹭港","lost":"回到灰鹭港","won":"回到灰鹭港"}[s.phase],25,HUD.IVORY,346,HORIZONTAL_ALIGNMENT_CENTER,4)
+ s.ForgedUI.button(s,s.FontR,Rect2(453,478,374,91),{"title":"前往灰鹭港","lost":"回到灰鹭港","won":"回到灰鹭港"}[s.phase],true,true,false,false,25)
  if s.phase=="title" and not s.preview_build:
-  HUD.bevel(s,Rect2(1030,37,203,54),9,Color("#1c161cde"),HUD.BRASS)
-  HUD.write(s,Vector2(1030,70),"检查更新",20,HUD.IVORY,203,HORIZONTAL_ALIGNMENT_CENTER,4)
+  s.ForgedUI.button(s,s.FontR,Rect2(1030,37,203,54),"检查更新")
  if s.phase=="title" and s.best_run>0:
   HUD.write(s,Vector2(290,597),"最快通关  %d 秒"%s.best_run,17,HUD.BONE,700,HORIZONTAL_ALIGNMENT_CENTER)
 static func updates_panel(s)->void:
@@ -1568,9 +1587,6 @@ static func updates_panel(s)->void:
  var action: String={"available":"下载内容更新","downloading":"暂停下载","checking":"正在检查","content_ready":"重启后应用"}.get(status,"重新检查")
  if status=="available" and (s.update_state.get("requires_apk",false) or str(s.update_state.get("content_manifest","")).is_empty()):
   action="打开发布页"
- box(s,Rect2(350,535,221,60),Color("#4b392d"),HUD.GOLD,6)
- label(s,Vector2(350,572),action,18,CREAM,221,HORIZONTAL_ALIGNMENT_CENTER)
- box(s,Rect2(590,535,208,60),Color("#2d222c"),HUD.BRASS,6)
- label(s,Vector2(590,572),"已复制" if s.report_copied else "复制诊断",18,CREAM,208,HORIZONTAL_ALIGNMENT_CENTER)
- box(s,Rect2(823,535,107,60),Color("#2d222c"),HUD.BRASS,6)
- label(s,Vector2(823,572),"关闭",18,CREAM,107,HORIZONTAL_ALIGNMENT_CENTER)
+ s.ForgedUI.button(s,s.FontR,Rect2(350,535,221,60),action,status!="checking",true)
+ s.ForgedUI.button(s,s.FontR,Rect2(590,535,208,60),"已复制" if s.report_copied else "复制诊断")
+ s.ForgedUI.button(s,s.FontR,Rect2(823,535,107,60),"关闭")

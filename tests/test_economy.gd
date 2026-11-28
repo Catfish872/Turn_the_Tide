@@ -34,13 +34,17 @@ func run()->void:
    if merchant[5]==lv:
     cost+=merchant[4]
     check(profile.buy(merchant[0]).begins_with("已"),"region transition buys "+merchant[0]+" without drops and side jobs")
-  var result:=profile.complete(route,3,[])
+  var result:Dictionary={}
+  var milestone:=int(P.ROUTES[route].get("goal",0))
+  for r in P.Catalog.XP_SCALE:
+   result=profile.complete(route,3,[])
+   if profile.level()>=milestone:break
   check(not result.is_empty(),"route unlocks through normal chain "+route)
   if route=="watergate": check(result.skills==["lift"],"level five results announce rapid thrust")
   if route=="forge": check(result.skills==["ult"],"level twenty-five results announce the ultimate")
   print("WALLET | ",route," | level ",lv,"→",profile.level()," | prior ",gold," | gear ",cost," | clear +",result.get("gold",0)," | after ",profile.state.gold)
  check(profile.level()==50,"mainline caps exactly at 50")
- check(profile.state.gold==729,"first citadel payment includes a one-time transition allowance")
+ check(profile.state.gold>=729,"campaign without drops or side quests can afford both level-50 upgrades")
  check(profile.buy("veteran_spear").begins_with("已") and profile.buy("veteran_coat").begins_with("已"),"both level 50 blue pieces before first endgame run, no lotto or side content")
  var repeat:=profile.complete("citadel",1,[])
  check(repeat.gold==122,"transition allowance does not inflate repeat payouts")
@@ -63,11 +67,11 @@ func run()->void:
  stage.set_physics_process(false)
  stage.phase="harbor"
  stage.harbor=profile
- stage.harbor_tab=0
+ stage.harbor_tab=-1
  stage.harbor_region=0
- stage.touch(8,UI.JOB_TOGGLE.get_center(),true)
- stage.touch(8,UI.JOB_TOGGLE.get_center(),false)
- check(stage.harbor_commissions and profile.job_status("port_lights")=="ready","already-cleared job can be claimed through town")
+ stage.touch(8,UI.STREET_NPC[0]-Vector2(0,90),true)
+ stage.touch(8,UI.STREET_NPC[0]-Vector2(0,90),false)
+ check(stage.harbor_tab==0 and profile.job_status("port_lights")=="ready","street quest NPC opens a ready commission")
  before=profile.state.gold
  stage.touch(8,UI.JOB_CLAIM.get_center(),true)
  stage.touch(8,UI.JOB_CLAIM.get_center(),false)

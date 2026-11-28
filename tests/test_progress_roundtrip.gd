@@ -17,14 +17,19 @@ func run()->void:
   data.erase(field)
  data.clears.warehouse=1
  data.clears.watergate=1
- data.xp=P.Catalog.xp_floor(5)
+ data.schema=1
+ data.xp=P.Catalog.legacy_xp_floor(5)+17
  data.gold=321
  DirAccess.make_dir_recursive_absolute(path.get_base_dir())
- var out:=FileAccess.open(path,FileAccess.WRITE)
- out.store_string(JSON.stringify(data))
+ var v1_path:=path+".v1"
+ var legacy_raw:=JSON.stringify(data)
+ var out:=FileAccess.open(v1_path,FileAccess.WRITE)
+ out.store_string(legacy_raw)
  out.close()
- var older:=P.new(path)
+ var older:=P.new(path,v1_path)
  check(not older.blocked and older.state.gold==321 and older.state.claimed.is_empty(),"old disk save migrates optional fields without losing gold")
+ check(older.level()==5 and older.state.xp==P.Catalog.xp_floor(5)+17*6 and FileAccess.get_file_as_string(v1_path)==legacy_raw,"XP migration preserves level and fractional progress without altering rollback file")
+ check(P.new(path,v1_path).state.xp==older.state.xp,"second opening never multiplies migrated XP")
  check(older.job_status("port_lights")=="ready","valid prior clear immediately grants claim eligibility")
  check(older.claim_job("port_lights").begins_with("获得"),"one-time reward writes to real save")
  var reopened:=P.new(path)
@@ -40,5 +45,6 @@ func run()->void:
  weak.claimed["not_a_contract"]=true
  check(not returning.commit(weak) and P.new(path).state.gold==1261,"invalid quest state cannot overwrite a valid disk save")
  DirAccess.remove_absolute(path)
+ DirAccess.remove_absolute(v1_path)
  print("PROGRESS SAVE ",count," checks, ",failures," failures")
  quit(1 if failures else 0)

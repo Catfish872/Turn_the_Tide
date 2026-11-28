@@ -11,7 +11,8 @@ func start()->void:
  root.add_child(s)
  s.harbor=P.new("")
  for route in ["warehouse","watergate","hunt","marsh"]:
-  assert(not s.harbor.complete(route,33,[]).is_empty())
+  for _repeat in range(P.Catalog.XP_SCALE):
+   assert(not s.harbor.complete(route,33,[]).is_empty())
  s.start_adventure("hunt",1)
  physics_frame.connect(sample)
 func touch(key: String)->void:

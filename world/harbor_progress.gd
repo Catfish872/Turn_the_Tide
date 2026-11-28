@@ -1,8 +1,11 @@
 extends RefCounted
 ## Persistent economy for the adventure. Combat receives a snapshot of equipped stats.
+const Supply=preload("res://world/supply_catalog.gd")
 const Jobs=preload("res://world/commission_book.gd")
+const Journal=preload("res://world/routes_journal.gd")
 const Catalog=preload("res://world/adventure_catalog.gd")
-const SAVE_PATH := "user://saves/harbor_profile_v1.json"
+const SAVE_PATH := "user://saves/harbor_profile_v2.json"
+const PREVIOUS_SAVE_PATH := "user://saves/harbor_profile_v1.json"
 const SLOTS := ["weapon","coat","trousers","shoulder","belt","boots","bracelet","necklace","ring"]
 const SLOT_NAMES := ["武器","上衣","下装","头肩","腰带","鞋","手镯","项链","戒指"]
 const WEAPONS := ["长枪","战戟","太刀","巨剑","拳套","法杖"]
@@ -22,9 +25,9 @@ const BASE_ITEMS := {
 }
 const STOCK := ["dock_spear","watch_spear","leather_coat","watch_coat","dock_boots","brass_ring"]
 const BASE_ROUTES := {
- "warehouse":{"name":"走私货栈","level":1,"rooms":[[2,3,5],[2,1,5]],"gold":75,"iron":3,"xp":125},
- "watergate":{"name":"铜冠水闸","level":3,"rooms":[[3,4,7],[3,6,7]],"gold":120,"iron":3,"xp":165},
- "salvage":{"name":"灰鹭港封仓","level":3,"rooms":[[2,6,5],[2,5,6]],"gold":0,"iron":0,"xp":0}
+ "warehouse":{"name":"走私货栈","level":1,"goal":3,"rooms":[[2,3,1,6,5],[2,1,4,3,5]],"gold":75,"iron":3,"xp":125},
+ "watergate":{"name":"铜冠水闸","level":3,"goal":5,"rooms":[[3,4,6,5,7],[3,6,5,4,7]],"gold":120,"iron":3,"xp":165},
+ "salvage":{"name":"灰鹭港封仓","level":3,"rooms":[[2,6,3,4,5],[2,5,4,3,6]],"gold":0,"iron":0,"xp":105}
 }
 const CARGO := {
  "seal":{"name":"旧王印玺","price":112,"size":Vector2i(1,1),"rarity":2},
@@ -43,15 +46,20 @@ const CARGO := {
 const OPEN_CACHE:=[["stone",18],["thread",16],["plate",21],["compass",16],["mandate",12],["silver",7],["seal",6],["relic",4]]
 const CLOSED_CACHE:=[["plate",9],["compass",10],["mandate",14],["silver",16],["seal",16],["relic",14],["chalice",12],["truce",5],["opal",3],["astrolabe",1]]
 
-static func cache_item(seed_value:int,room_index:int,cache_index:int,risk:bool)->String:
+static func cache_item(seed_value:int,room_index:int,cache_index:int,risk:bool,difficulty:int=0)->String:
  var bucket:Array=CLOSED_CACHE if risk else OPEN_CACHE
  var rng:=RandomNumberGenerator.new()
  rng.seed=(seed_value*721785249) ^ (room_index*1203312773) ^ ((cache_index+17)*2399846749)
- var roll:=rng.randi_range(0,99)
- for row in bucket:
-  if roll<int(row[1]):return row[0]
-  roll-=int(row[1])
- return bucket[-1][0]
+ var item:String=bucket[0][0]
+ for attempt in range(clampi(difficulty,0,2)+1):
+  var roll:=rng.randi_range(0,99)
+  for row in bucket:
+   if roll<int(row[1]):
+    if attempt==0 or CARGO[row[0]].rarity>CARGO[item].rarity:
+     item=row[0]
+    break
+   roll-=int(row[1])
+ return item
 
 const BAG := Vector2i(7,8)
 const SKILL_LEVELS := {"attack":1,"jump":1,"dodge":1,"launch":1,"lift":5,"rush":10,"chase":15,"skill":15,"eddy":20,"ult":25,"break":30}
@@ -61,17 +69,23 @@ var state: Dictionary
 var path: String
 var blocked:=false
 
-func _init(save_path:=SAVE_PATH)->void:
+func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
  path=save_path
- state={"schema":1,"gold":110,"iron":0,"xp":0,"owned":[],"equipped":{},"clears":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{}}
- if path.is_empty() or not FileAccess.file_exists(path):
+ if path!=SAVE_PATH and legacy_path==PREVIOUS_SAVE_PATH: legacy_path=""
+ state={"schema":2,"gold":110,"iron":0,"xp":0,"owned":[],"equipped":{},"clears":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{}}
+ if path.is_empty():
   return
+ var source:=path
+ if not FileAccess.file_exists(source):
+  if legacy_path.is_empty() or not FileAccess.file_exists(legacy_path):
+   return
+  source=legacy_path
  var parser:=JSON.new()
- if parser.parse(FileAccess.get_file_as_string(path))!=OK or not valid(parser.data):
+ if parser.parse(FileAccess.get_file_as_string(source))!=OK or not valid(parser.data) or (source!=path and int(parser.data.schema)!=1):
   blocked=true
   return
  var restored: Dictionary=parser.data
- for optional in ["shard","crest","forge","pity","claimed"]:
+ for optional in ["shard","crest","forge","pity","claimed","fragments"]:
   if not restored.has(optional):
    restored[optional]=state[optional]
  for k in ["gold","iron","xp","shard","crest"]:
@@ -79,15 +93,24 @@ func _init(save_path:=SAVE_PATH)->void:
  for k in ["clears","cargo","forge","pity"]:
   for id in restored[k]:
    restored[k][id]=int(restored[k][id])
- restored.schema=1
+ if int(restored.schema)==1:
+  restored.xp=mini(Catalog.xp_floor(50),int(restored.xp)*Catalog.XP_SCALE)
+  restored.schema=2
+  if not commit(restored):
+   blocked=true
+   state=restored # The original file stays intact if migration cannot write.
+   return
+ restored.schema=2
  state=restored
 
 static func whole(v: Variant)->bool:
  return (v is float or v is int) and v>=0 and v<=10000000 and v==floorf(v)
 
 static func valid(v: Variant)->bool:
- if not v is Dictionary or v.get("schema",0)!=1:
+ if not v is Dictionary or (v.get("schema",0)!=1 and v.get("schema",0)!=2):
   return false
+ if v.has("supplies") and not Supply.valid(v.supplies):return false
+ if v.has("lastTown") and (not whole(v.lastTown) or int(v.lastTown)>6):return false
  for key in ["gold","iron","xp","shard","crest"]:
   if not whole(v.get(key,-1 if key in ["gold","iron","xp"] else 0)):
    return false
@@ -108,6 +131,11 @@ static func valid(v: Variant)->bool:
  for item in v.cargo:
   if not CARGO.has(item) or not whole(v.cargo[item]):
    return false
+ var fragments:Variant=v.get("fragments",{})
+ if not fragments is Dictionary:return false
+ for id in fragments:
+  if not Journal.FRAGMENTS.has(id) or not (fragments[id] is bool) or not fragments[id]:
+   return false
  var claimed:Variant=v.get("claimed",{})
  if not claimed is Dictionary: return false
  for id in claimed:
@@ -122,7 +150,7 @@ static func valid(v: Variant)->bool:
  return true
 
 func commit(next: Dictionary)->bool:
- if blocked or not valid(next):
+ if blocked or not valid(next) or int(next.schema)!=2:
   return false
  if not path.is_empty():
   var folder:=path.get_base_dir()
@@ -316,12 +344,14 @@ static func incoming_scale(route: String)->float:
  var lv:=int(ROUTES[route].level)
  return .66 if lv<=3 else (1.25 if route=="ordeal" else minf(1.10,.75+lv*.007))
 
-func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0)->Dictionary:
+func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0,difficulty:=0)->Dictionary:
  if not eligible(route):
   return {}
  var spec: Dictionary=ROUTES[route]
  var first:=not cleared(route)
- var gold:=int(spec.gold) if first else roundi(float(spec.gold)*.45)
+ # XP repeats earn a smaller payout until the main route's level gate is reached.
+ var repeat_rate:=.15 if level()<int(spec.get("goal",0)) else .45
+ var gold:=int(spec.gold) if first else roundi(float(spec.gold)*repeat_rate)
  var iron:=int(spec.iron) if first else mini(2,int(spec.iron))
  if first and route=="citadel":
   gold+=230 # One-time transition credit for both level-50 blue pieces.
@@ -330,9 +360,9 @@ func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0
   iron+=2
  var recovered:=clampi(captures,0,5) if route=="supply" else 0
  gold+=recovered*34
- var xp:=int(spec.xp) if first else 0
- if first and int(spec.get("goal",0))>0:
-  xp=maxi(0,Catalog.xp_floor(int(spec.goal))-int(state.xp))
+ var tier_index:=clampi(difficulty,0,2)
+ var rank:=Catalog.tier(tier_index)
+ var xp:=clampi(roundi(float(spec.xp)*float(rank.xp)),0,maxi(0,Catalog.xp_floor(50)-int(state.xp)))
  var before_level:=level()
  var next:=state.duplicate(true)
  var dropped:=""
@@ -340,18 +370,27 @@ func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0
   dropped="warden_clasp"
  elif route=="wolf_den" and first:
   dropped="trapper_band"
- elif route=="abyss" and posmod(seed_value,14)==0 and not next.owned.has("moon_spear"):
+ elif route=="abyss" and posmod(seed_value,[14,10,7][tier_index])==0 and not next.owned.has("moon_spear"):
   dropped="moon_spear"
- elif route=="rift" and posmod(seed_value,6)==0 and not next.owned.has("rift_ring"):
+ elif route=="rift" and posmod(seed_value,[6,4,3][tier_index])==0 and not next.owned.has("rift_ring"):
   dropped="rift_ring"
- elif route!="salvage" and posmod(seed_value,8)==0 and not next.owned.has("brass_ring"):
+ elif route!="salvage" and posmod(seed_value,[8,6,4][tier_index])==0 and not next.owned.has("brass_ring"):
   dropped="brass_ring"
  if dropped!="" and not next.owned.has(dropped):
   next.owned.append(dropped)
+ var fragment_recovered:Array[String]=[]
+ var cargo_count:=0
+ var fragments:Dictionary=next.get("fragments",{})
  for entry in bag:
-  var key: String=entry.key
+  var key:String=entry.get("key","")
   if CARGO.has(key):
    next.cargo[key]=int(next.cargo.get(key,0))+1
+   cargo_count+=1
+  var fragment:String=entry.get("fragment","")
+  if fragment==route and Journal.FRAGMENTS.has(fragment) and not fragments.has(fragment):
+   fragments[fragment]=true
+   fragment_recovered.append(fragment)
+ next["fragments"]=fragments
  var shards:=7 if route=="abyss" else (10 if route=="ordeal" else 0)
  var crests:=6 if route=="rift" else (4 if route=="ordeal" else 0)
  next.shard=int(next.shard)+shards
@@ -367,7 +406,7 @@ func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0
  for key in SKILL_LEVELS:
   if before_level<int(SKILL_LEVELS[key]) and after_level>=int(SKILL_LEVELS[key]):
    skills.append(key)
- return {"gold":gold,"iron":iron,"xp":xp,"drop":dropped,"cargo":bag.size(),"shard":shards,"crest":crests,"captures":recovered,"skills":skills}
+ return {"gold":gold,"iron":iron,"xp":xp,"difficulty":tier_index,"drop":dropped,"cargo":cargo_count,"fragments":fragment_recovered,"shard":shards,"crest":crests,"captures":recovered,"skills":skills}
 
 func sell_cargo()->int:
  var gross:=0

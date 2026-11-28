@@ -1,4 +1,5 @@
 extends RefCounted
+const Stats=preload("res://world/character_stats.gd")
 const Motion=preload("res://world/solo_motion.gd")
 const RAPID_IMPACTS := [
  [10,3,43,322,65,-14,100,22,0],
@@ -143,6 +144,16 @@ var landed_effect := false
 var chase_link := false
 var echo_actor := false
 var echo_fresh := false
+var combat_stats:Dictionary={}
+var stat_cache:Dictionary={}
+var timed_buffs:Array[Dictionary]=[]
+var stat_ticks:=0
+var stat_heal_fraction:=0.0
+var stat_age_fraction:=0.0
+var stat_action_advanced:=true
+var stat_cooldown_fraction:=0.0
+var affix_hits:=0
+var low_guard_used:=false
 func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
  id=serial
  type=kind
@@ -207,6 +218,8 @@ func update_hp_display() -> void:
 
 func start(name: String) -> void:
  move=name
+ stat_age_fraction=0.0
+ stat_action_advanced=true
  age=0
  turned=false
  aim_id=-1
@@ -255,3 +268,56 @@ func intersects(target) -> bool:
  if move in ["bell_ult","bell_ring"]:
   back=-a[3]*.51
  return dx+body_x>=back and dx-body_x<=strike_reach() and depth<=a[4] and vertical_reach(target.z,a)
+
+
+func add_stat_buff(buff_id:String,changes:Dictionary,ticks:int)->void:
+ stat_cache={}
+ for buff in timed_buffs:
+  if buff.id==buff_id:
+   buff.stats=changes.duplicate();buff.ticks=maxi(1,ticks)
+   return
+ timed_buffs.append({"id":buff_id,"stats":changes.duplicate(),"ticks":maxi(1,ticks)})
+
+func clear_debuffs()->void:
+ stat_cache={}
+ timed_buffs=timed_buffs.filter(func(buff):return not str(buff.id).begins_with("poison") and not str(buff.id).begins_with("bleed") and not str(buff.id).begins_with("chill") and not str(buff.id).begins_with("stun"))
+
+func current_stats()->Dictionary:
+ if timed_buffs.is_empty() and not combat_stats.is_empty():return combat_stats
+ if stat_cache.is_empty():stat_cache=Stats.apply_buffs(combat_stats if not combat_stats.is_empty() else Stats.blank(),timed_buffs)
+ return stat_cache
+
+func apply_debuff(kind:String,ticks:int,power:float=1.0)->bool:
+ if kind not in ["poison","bleed","chill","stun"] or hp<=0:return false
+ var stats:=current_stats()
+ var resistance:=clampf(float(stats.status_resist)+float(stats.get(kind+"_resist",0.0)),0.0,0.90)
+ var duration:=maxi(1,roundi(ticks*(1.0-resistance)))
+ if kind=="stun":
+  start("hurt");hurt_length=duration;lock=maxi(lock,duration)
+ var changes:Dictionary={"move_speed":-0.20,"attack_speed":-0.10,"cast_speed":-0.10} if kind=="chill" else {}
+ add_stat_buff(kind,changes,duration)
+ for buff in timed_buffs:
+  if buff.id==kind:buff.power=maxf(float(buff.get("power",0.0)),power);buff.elapsed=0
+ return true
+
+func tick_stat_effects()->void:
+ stat_ticks+=1
+ for index in range(timed_buffs.size()-1,-1,-1):
+  var buff:Dictionary=timed_buffs[index]
+  buff.ticks-=1
+  buff.elapsed=int(buff.get("elapsed",0))+1
+  if buff.id in ["poison","bleed"] and int(buff.elapsed)%Stats.TICKS_PER_SECOND==0 and hp>0:
+   hp=maxi(0,hp-maxi(1,roundi(float(buff.get("power",1.0)))))
+  if buff.id=="stun":lock=maxi(lock,2)
+  if buff.ticks<=0:
+   timed_buffs.remove_at(index)
+   stat_cache={}
+ if type=="hero" and not echo_actor and not combat_stats.is_empty():
+  var stats:=current_stats()
+  max_hp=maxi(1,roundi(float(stats.max_hp)))
+  hp=mini(hp,max_hp)
+  if hp>0:
+   stat_heal_fraction+=float(stats.hp_regen)/float(Stats.TICKS_PER_SECOND)
+   if stat_heal_fraction>=1.0:
+    var restored:=int(stat_heal_fraction)
+    hp=mini(max_hp,hp+restored);stat_heal_fraction-=restored

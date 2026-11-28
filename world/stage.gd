@@ -1,6 +1,7 @@
 extends Node2D
 const Motion=preload("res://world/solo_motion.gd")
 const TideField=preload("res://world/tide_field.gd")
+const Stats=preload("res://world/character_stats.gd")
 const Fighter=preload("res://world/fighter.gd")
 const Painter=preload("res://world/painter.gd")
 const RoomPlates=preload("res://world/room_plates.gd")
@@ -18,6 +19,8 @@ const SEARCH_TICKS=43
 var harbor: Harbor
 var harbor_tab:=0
 var harbor_region:=0
+var town_route:=""
+var town_difficulty:=0
 var harbor_compare:=""
 var harbor_commissions:=false
 var harbor_owned_page:=0
@@ -30,11 +33,16 @@ var journey_detour:=false
 var journey_seed:=0
 var journey_result: Dictionary={}
 var journey_result_ticks:=0
+var journey_fragments:Array[String]=[]
+var journey_fragment_notice:=""
+var journal_page:=-1
+var journal_selection:=""
 var journey_search_index:=0
 var journey_search_ticks:=0
 var journey_loot_notice:=""
 var journey_loot_key:=""
 var journey_loot_notice_ticks:=0
+var stat_rng:=RandomNumberGenerator.new()
 var journey_attack:=1.0
 var journey_guard:=0
 var journey_pieces:=0
@@ -54,12 +62,26 @@ var forest_props: Array[Dictionary]=[]
 var end_props: Dictionary={}
 var front_props: Dictionary={}
 var journey_captures:=0
+var journey_difficulty:=0
 var abbey_props: Dictionary={}
 var snow_props: Dictionary={}
 var forge_props: Dictionary={}
 var recommended_gear:=""
 const SIZE=Vector2(1280,720)
-const HP_ORB=Vector2(272,612)
+const Supply=preload("res://world/quick_supply.gd")
+const ForgedUI=preload("res://world/forged_ui.gd")
+var current_mp:=120
+var max_mp:=120
+var mana_timer:=0
+var mana_regen_fraction:=0.0
+var supply_cooldowns:Dictionary={}
+var supply_notice:=""
+var supply_notice_ticks:=0
+var supply_menu:=false
+var supply_slot:=0
+var stat_page:=-1
+const StatsPanel=preload("res://world/stats_panel.gd")
+const HP_ORB=ForgedUI.HP_CENTER
 var preview_build:=OS.has_feature("solo_preview")
 const MIN_Y=416.0
 const MAX_Y=596.0
@@ -137,6 +159,7 @@ var input_vec:=Vector2.ZERO
 var touch_pad: Dictionary={}
 var stick_id:=-999
 var stick_at:=Vector2(120,596)
+var stick_origin:=Vector2(120,596)
 var stick_now:=Vector2.ZERO
 var echo_charges:=1
 var echo_elapsed:=0
@@ -170,6 +193,8 @@ func _ready() -> void:
  if ResourceLoader.exists("res://assets/audio/extraction/search.mp3"):
   scanner.stream=load("res://assets/audio/extraction/search.mp3")
  harbor=Harbor.new()
+ harbor_region=clampi(int(harbor.state.get("lastTown",0)),0,6)
+ if harbor.level()<Harbor.Catalog.REGION_LEVELS[harbor_region]:harbor_region=0
  noise_rng.seed=41232
  audio={"swing":sound(.13,230,70,.32),"hit":sound(.14,108,52,.46),"air":sound(.27,425,855,.30),"boss":sound(.35,105,40,.4),"good":sound(.58,570,745,.06),"bell":sound(.48,1240,870,.03),"surge":sound(.31,460,85,.36),"pike":sound(.23,680,199,.26),
  "impact_light":sound(.107,860,236,.56), "impact_guard":sound(.17,1130,695,.32),
@@ -200,12 +225,17 @@ func _exit_tree()->void:
 
 func enter_harbor()->void:
  stop_scan_audio()
+ supply_menu=false
+ stat_page=-1
  if DisplayServer.get_name()!="headless":Motion.warm_region(0)
  phase="harbor"
+ journal_page=-1
+ journal_selection=""
  recommended_gear=""
  harbor_tab=-1
  hero=Fighter.new(0,"hero",Vector2(470,540),HERO_MAX_HP)
  hero.slot=1
+ configure_character_stats()
  hero.ground=10
  rumble=0.0
  harbor_owned=false
@@ -218,12 +248,12 @@ func enter_harbor()->void:
  buffer.clear()
  stick_id=-999
 
-func start_adventure(route: String,seed_override: int=-1)->void:
+func start_adventure(route: String,seed_override: int=-1,difficulty: int=0)->void:
  if not harbor.eligible(route):
   harbor_notice="完成当前主线后开放"
   return
  var seed_value: int=randi_range(0,1000000000) if seed_override<0 else seed_override
- if route=="ordeal" and (maxi(harbor.set_pieces(),harbor.set_pieces("bulwark"))<2 or int(harbor.state.forge.get("weapon",0))<6):
+ if route=="ordeal" and difficulty>0 and (maxi(harbor.set_pieces(),harbor.set_pieces("bulwark"))<2 or int(harbor.state.forge.get("weapon",0))<6):
   harbor_notice="试炼推荐两件套装与 +6 武器。再次点击仍可出发。"
   if recommended_gear!=route:
    recommended_gear=route
@@ -233,7 +263,7 @@ func start_adventure(route: String,seed_override: int=-1)->void:
  journey_seed=seed_value
  harbor_region=int(Harbor.ROUTES[route].get("region",0))
  journey_rooms=variants[posmod(seed_value,variants.size())].duplicate()
- start_run(route)
+ start_run(route,difficulty)
 
 func route_length()->int:
  return ROOM_NAMES.size() if journey_route.is_empty() else journey_rooms.size()
@@ -242,6 +272,8 @@ func adventure_title()->String:
  return str(Harbor.ROUTES[journey_route].name)
 
 func foe_name(f: Fighter)->String:
+ if f.type=="warden" and not journey_route.is_empty():
+  return str(Harbor.Catalog.BOSSES.get(journey_route,"遗迹守将"))
  if f.adventure_art<8:
   return ""
  if f.forest_alpha: return "荆棘猎王"
@@ -265,8 +297,9 @@ func room_art(room_number: int=0)->int:
 func action_unlocked(key: String)->bool:
  return journey_route.is_empty() or harbor.skill_allowed(key)
 
-func start_run(route: String="") -> void:
+func start_run(route: String="",difficulty: int=0) -> void:
  journey_route=route
+ journey_difficulty=0 if route.is_empty() else clampi(difficulty,0,2)
  corridor_variant=0
  forest_props.clear()
  end_props.clear()
@@ -284,6 +317,8 @@ func start_run(route: String="") -> void:
  journey_loot_notice=""
  journey_loot_notice_ticks=0
  journey_loot_key=""
+ journey_fragments.clear()
+ journey_fragment_notice=""
  loot_bag.clear()
  loot_overlay=false
  retreat_armed=false
@@ -327,10 +362,21 @@ func start_run(route: String="") -> void:
  banner=0
  hero=Fighter.new(0,"hero",Vector2(285,512),HERO_MAX_HP+(harbor.stat("hp") if not journey_route.is_empty() else 0))
  hero.slot=1
+ configure_character_stats()
+ var sheet:=live_character_stats()
+ max_mp=int(sheet.get("max_mp",Supply.BASE_MP))
+ current_mp=max_mp
+ mana_timer=0
+ mana_regen_fraction=0.0
+ supply_cooldowns.clear()
+ supply_notice_ticks=0
+ supply_menu=false
+ stat_page=-1
  world_x=0
  phase="fight"
  spawn_wave()
 func spawn_wave() -> void:
+ apply_door_traits()
  mobs.clear()
  if not journey_route.is_empty():
   spawn_adventure_wave()
@@ -385,15 +431,17 @@ func spawn_adventure_wave()->void:
  var previous: Array
  if journey_route=="warehouse":
   previous=([["raider",719,520,222],["sentry",939,457,275]] if room==1 else
-   ([["raider",689,458,238],["sentry" if art_id==3 else "guard",933,537,280]] if room==2 else
-   [["crusher",865,515,439],["raider",1032,450,252]]))
+   ([["warden",865,515,760],["raider",1032,450,252]] if room==route_length() else
+   ([["raider",689,458,238],["sentry" if art_id==3 else "guard",933,537,280]] if room%2==0 else
+   [["crusher",865,515,439],["raider",1032,450,252]])))
  elif journey_route=="watergate":
   previous=([["guard",729,496,337],["crusher",927,522,439]] if room==1 else
-   ([["guard",691,518,444],["crusher",942,474,434],["sentry" if art_id==6 else "raider",1045,559,314]] if room==2 else
-   [["warden",899,506,WARDEN_HP]]))
+   ([["warden",899,506,WARDEN_HP]] if room==route_length() else
+   [["guard",691,518,444],["crusher",942,474,434],["sentry" if art_id==6 else "raider",1045,559,314]]))
  elif journey_route=="salvage":
   previous=([["raider",720,511,280],["sentry",922,460,275]] if room==1 else
-   [["guard",721,503,350],["crusher",942,477,444],["sentry",1010,551,275]])
+   ([["warden",847,517,840],["sentry",1027,455,272]] if room==route_length() else
+   [["guard",721,503,350],["crusher",942,477,444],["sentry",1010,551,275]]))
  else:
   previous=Harbor.encounter(journey_route,room,art_id,route_length())
  if journey_detour and room==2:
@@ -406,25 +454,24 @@ func spawn_adventure_wave()->void:
   var at:=Vector2(row[1],row[2])
   if room>1 and room!=route_length() and posmod(journey_seed,2)==1:
    at.y=1017-at.y
-  var mob:=add_mob(row[0],at,maxi(1,roundi(row[3]*multiplier)))
+  var base_hp:=maxi(1,roundi(row[3]*multiplier))
+  var mob:=add_mob(row[0],at,base_hp+(820 if row[0]=="warden" and journey_route=="ordeal" else 0))
   if art_id>=8:
    mob.adventure_art=art_id
   if mob.type=="warden" and journey_route=="wolf_den":
    mob.forest_alpha=true
-  if mob.type=="warden" and journey_route=="ordeal":
-   mob.hp+=820
-   mob.max_hp=mob.hp
-   mob.hp_seen=mob.hp
-   mob.hp_trail=float(mob.hp)
-  mob.wait+=27*mobs.size() if multiplier<=.25 else 5*mobs.size()
+  mob.wait+=enemy_wait(27*mobs.size() if multiplier<=.25 else 5*mobs.size())
  Front.bind(self)
 
 func spawn_mob(kind: String, at: Vector2, previous_hp: int) -> Fighter:
  return add_mob(kind,at,roundi(previous_hp*MOB_HP_MULTIPLIER))
 
+func enemy_wait(ticks: int)->int:
+ return maxi(1,roundi(float(ticks)*float(Harbor.Catalog.tier(journey_difficulty).recovery)))
+
 func add_mob(kind: String, at: Vector2, hp: int) -> Fighter:
- var h:=Fighter.new(next_id,kind,at,hp)
- h.wait=24+next_id*11%32
+ var h:=Fighter.new(next_id,kind,at,hp*int(Harbor.Catalog.tier(journey_difficulty).hp))
+ h.wait=enemy_wait(24+next_id*11%32)
  next_id+=1
  mobs.append(h)
  return h
@@ -445,14 +492,12 @@ func _physics_process(delta: float) -> void:
  input_vec=keyboard()
  if stick_id!=-999:
   input_vec=stick_now
- if loot_overlay:
+ if loot_overlay or journal_page>=0:
   return
  if phase=="harbor" and harbor_tab<0:
   hero.snapshot()
   hero.walking=false
-  move_input(hero,input_vec,Vector2(275,205),44.0,true)
-  hero.p.x=clampf(hero.p.x,186.0,1090.0)
-  hero.p.y=clampf(hero.p.y,476.0,608.0)
+  move_free_player(input_vec,true,true)
   update_face(hero,input_vec.x)
   hero.update_walk_weight()
   return
@@ -533,6 +578,7 @@ func step(motion: Vector2) -> void:
   if echo_elapsed>=ECHO_REFILL_TICKS:
    echo_elapsed=0
    echo_charges+=1
+ update_supply_clock()
  advance(hero)
  choose_player(motion)
  hero.update_walk_weight()
@@ -579,7 +625,7 @@ func step(motion: Vector2) -> void:
     snow_props.sweep=false
     snow_props.rings.clear()
    bolts.clear()
- if journey_route=="salvage" and exit_open:
+ if exit_open and journey_search_ticks>0:
   update_search()
  if exit_open and journey_search_ticks==0 and motion.x>.26 and hero.p.x>=EXIT_X and absf(hero.p.y-EXIT_Y)<=EXIT_LANE and hero.z<2.0 and hero.move=="":
   begin_room_transition()
@@ -595,7 +641,10 @@ func finish_run() -> void:
  exit_fade=0
  if not journey_route.is_empty():
   journey_result_ticks=0
-  journey_result=harbor.complete(journey_route,journey_seed,loot_bag,journey_detour,journey_captures)
+  var recovered:=loot_bag.duplicate()
+  for id in journey_fragments:
+   recovered.append({"key":"","fragment":id})
+  journey_result=harbor.complete(journey_route,journey_seed,recovered,journey_detour,journey_captures,journey_difficulty)
   phase="journey_retry" if journey_result.is_empty() else "journey_clear"
   if not journey_result.is_empty():
    play("extract_red" if journey_result.get("drop","")=="moon_spear" and audio.has("extract_red") else "good")
@@ -614,18 +663,27 @@ func reward_dodge() -> void:
  fx.append({"kind":"halo","p":hero.p,"life":22,"slot":hero.slot,"width":84})
  play("bell")
 
-func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0) -> void:
- damage=maxi(1,roundi(float(damage)*Harbor.incoming_scale(journey_route))-journey_guard)
+func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:String="physical",element:String="",environment:bool=false) -> void:
+ damage=maxi(1,roundi(float(damage)*Harbor.incoming_scale(journey_route)*float(Harbor.Catalog.tier(journey_difficulty).damage))-journey_guard)
+ var stats:=live_character_stats()
+ if stat_rng.randf()<float(stats.evasion):return
+ damage=Stats.incoming(stats,float(damage),damage_type,element,environment)
  hero.hp=maxi(0,hero.hp-damage)
+ if hero.hp>0 and hero.hp*100<=hero.max_hp*30 and not hero.low_guard_used and bool(stats._traits.get("once_guard",false)):
+  hero.low_guard_used=true
+  hero.add_stat_buff("low_health_guard",{"physical_defense":50.0,"magical_defense":50.0},8*Stats.TICKS_PER_SECOND)
+ if element=="ice":hero.apply_debuff("chill",2*Stats.TICKS_PER_SECOND)
+ if environment and area_pattern=="poison":hero.apply_debuff("poison",3*Stats.TICKS_PER_SECOND,2.0)
  hero.flash=8
- if hero.super_armor():
+ if hero.super_armor() or float(stats.poise)>float(damage):
   hero.inv=maxi(hero.inv,6)
   return
  hero.start("hurt")
  hero.face=-face
  hero.face_intent=-face
  hero.face_frames=0
- hero.hurt_length=23 if heavy else 18
+ hero.hurt_length=maxi(6,roundi((23.0 if heavy else 18.0)/float(stats.hit_recovery)))
+ if heavy:hero.hurt_length=maxi(6,roundi(hero.hurt_length*(1.0-clampf(float(stats.status_resist)+float(stats.stun_resist),0.0,0.75))))
  hero.lock=hero.hurt_length
  hero.inv=18 if heavy else 13
  hero.locomotion=Vector2.ZERO
@@ -658,7 +716,7 @@ func advance_bolts() -> void:
   if overlap and not exit_open:
    if not hero.invulnerable():
     var prior_hp:=hero.hp
-    hurt_hero(10,int(b.face),false)
+    hurt_hero(10,int(b.face),false,0.0,"magical" if bool(b.get("ember",false)) else "physical","fire" if bool(b.get("ember",false)) else "")
     hero.impact_face=int(b.face)
     hitstop=maxi(hitstop,4)
     rumble=maxf(rumble,4.0)
@@ -672,6 +730,8 @@ func advance_bolts() -> void:
    bolts.remove_at(i)
 
 func advance(f: Fighter) -> void:
+ f.tick_stat_effects()
+ advance_stat_cooldowns(f)
  f.ground+=1
  f.walking=false
  f.basic_chain_pause=maxi(0,f.basic_chain_pause-1)
@@ -714,25 +774,25 @@ func advance(f: Fighter) -> void:
  if f.decay==0 and f.z==0:
   f.stagger=0
  if f.move!="":
-  f.age+=1
+  advance_stat_age(f)
   if f.age>=f.total():
    var old:=f.move
    f.start("")
    if f==hero and old=="pike3":
     f.basic_chain_pause=5
    if f.type=="warden" and old in ["boss","sweep","warden_counter","warden_charge","warden_stomp","warden_bell","warden_sky","abyss_lance","warden_banner","alpha_bite","alpha_howl","furnace_step"]:
-    f.wait=28 if old=="warden_charge" or old=="warden_stomp" else 19
+    f.wait=enemy_wait(28 if old=="warden_charge" or old=="warden_stomp" else 19)
     f.weak=true
    elif f.type!="hero":
-    f.wait={"sentry":59,"crusher":46,"guard":24,"raider":20}.get(f.type,28)
- if f.move=="sentry_fire" and f.age==int(Fighter.Action.sentry_fire[0]):
+    f.wait=enemy_wait(int({"sentry":59,"crusher":46,"guard":24,"raider":20}.get(f.type,28)))
+ if f.move=="sentry_fire" and f.stat_action_advanced and f.age==int(Fighter.Action.sentry_fire[0]):
   var ember:=f.adventure_art==11
   bolts.append({"p":f.p+Vector2(f.face*(Abbey.EMBER_REACH if ember else 28.0),0),"face":f.face,"life":68,"ember":ember})
   play("bell" if ember else "pike")
- if f.move=="abyss_lance" and f.age==int(Fighter.Action.abyss_lance[0]):
+ if f.move=="abyss_lance" and f.stat_action_advanced and f.age==int(Fighter.Action.abyss_lance[0]):
   rumble=maxf(rumble,7.0)
   play("surge")
- if f.move=="warden_bell" and f.age==47:
+ if f.move=="warden_bell" and f.stat_action_advanced and f.age==47:
   fx.append({"kind":"land","p":f.p,"life":20,"face":f.face,"strength":3,"width":302})
   rumble=maxf(rumble,8.5)
   play("boss_break")
@@ -745,11 +805,11 @@ func advance(f: Fighter) -> void:
     var landing: Vector2=snow_props.rings[0]
     f.p=f.p.move_toward(landing,11.2) if f.age<42 else landing
   else:
-   if f.age==9:f.vz=380.0
-   if f.age==28:f.vz=-490.0
+   if f.stat_action_advanced and f.age==9:f.vz=380.0
+   if f.stat_action_advanced and f.age==28:f.vz=-490.0
    if f.age>=22 and f.age<=40:
     f.p.x+=float(f.face)*11.0
- if f.move=="warden_banner" and f.age==41:
+ if f.move=="warden_banner" and f.stat_action_advanced and f.age==41:
   f.banner_issued=true
   for y in [461,553]:
    var soldier:=add_mob("raider",Vector2(clampf(f.p.x+f.face*158.0,139.0,1102.0),y),242)
@@ -760,11 +820,11 @@ func advance(f: Fighter) -> void:
    var p: Vector2=kiln.p
    f.p=f.p.move_toward(p,10.8)
  if f.move=="alpha_bite":
-  if f.age==22:
+  if f.stat_action_advanced and f.age==22:
    f.vz=305.0
   if f.age>=23 and f.age<=38:
    f.p.x+=float(f.face)*9.2
- if f.move=="alpha_howl" and f.age==43:
+ if f.move=="alpha_howl" and f.stat_action_advanced and f.age==43:
   f.banner_issued=true
   for y in [449.0,569.0]:
    var wolf:=add_mob("raider",Vector2(clampf(f.p.x+f.face*150.0,112.0,1132.0),y),92)
@@ -773,35 +833,36 @@ func advance(f: Fighter) -> void:
   play("boss")
   record("alpha_pack",f,null)
  if f.move=="wolf_lunge":
-  if f.age==15:
+  if f.stat_action_advanced and f.age==15:
    f.vz=205.0
   if f.age>=16 and f.age<=28:
    f.p.x+=float(f.face)*6.4
  if f.move=="gargoyle_stoop":
-  if f.age==5:
+  if f.stat_action_advanced and f.age==5:
    f.vz=325.0
-  if f.age==22:
+  if f.stat_action_advanced and f.age==22:
    f.vz=-410.0
   if f.age>=18 and f.age<=33:
    f.p.x+=float(f.face)*8.8
  if f.move=="warden_charge" and f.age>=28 and f.age<45:
   f.p.x+=float(f.face)*(14.0- (f.age-28)*.28)
- if f.move=="warden_stomp" and f.age==38:
+ if f.move=="warden_stomp" and f.stat_action_advanced and f.age==38:
   fx.append({"kind":"land","p":f.p,"life":20,"face":f.face,"strength":3,"width":226})
   rumble=maxf(rumble,8.0)
   play("impact_heavy")
  if f.move=="crusher_slam" and f.age>=36 and f.age<=43:
   f.p.x+=float(f.face)*4.0
- if f.move=="sky_chase" and f.chase_link and f.age==24:
+ if f.move=="sky_chase" and f.chase_link and f.stat_action_advanced and f.age==24:
   f.hit_ids.clear()
   play("pike")
  if f.move=="rapid_thrust":
   for row in Fighter.RAPID_IMPACTS:
-   if f.age==int(row[0]):
+   if f.stat_action_advanced and f.age==int(row[0]):
     f.hit_ids.clear()
     play("pike")
  if not frost_dive and (f.z>0.0 or f.vz>0.0):
   if f.flight_age==0:
+   if f==hero and f.vz>0.0:f.vz*=sqrt(float(live_character_stats().jump_power))
    f.flight_span=maxi(17,roundi(maxf(0.0,f.vz)*120.0/1050.0))
   f.flight_age+=1
   if f.type!="hero":
@@ -840,12 +901,36 @@ func advance(f: Fighter) -> void:
  clamp_to_stage(f)
 
 func move_input(f: Fighter, motion: Vector2, speed: Vector2, ramp: float, plant: bool, brake: float=68.0) -> void:
- var desired:=motion*speed
+ var speed_factor:float=float(live_character_stats().move_speed) if f==hero else (float(f.current_stats().move_speed) if not f.timed_buffs.is_empty() else 1.0)
+ var desired:=motion*speed*speed_factor
  var response:=ramp if desired.length_squared()>4.0 else brake
+ apply_locomotion(f,desired,response,plant)
+
+func move_free_player(motion: Vector2, ground: bool, town: bool=false) -> void:
+ var base_speed:=Vector2(275,205) if town else (Vector2(366,269) if ground else Vector2(309,228))
+ var desired:=motion*base_speed*float(live_character_stats().move_speed)
+ var response:=76.0 if town else (79.0 if ground else 64.0)
+ if motion.is_zero_approx():
+  response=108.0 if town else (134.0 if ground else 91.0)
+ elif (desired-hero.locomotion).dot(hero.locomotion)<0.0:
+  # Spend the stronger steering response removing old momentum; keep a gradual launch.
+  response=135.0 if town else (159.0 if ground else 116.0)
+ apply_locomotion(hero,desired,response,ground,town,true)
+
+func apply_locomotion(f: Fighter, desired: Vector2, response: float, plant: bool, town: bool=false, stop_at_bound: bool=false) -> void:
  f.locomotion=f.locomotion.move_toward(desired,response)
  var prior:=f.p
- f.p+=f.locomotion/60.0
- clamp_to_stage(f)
+ var next:=prior+f.locomotion/60.0
+ f.p=next
+ if town:
+  f.p=f.p.clamp(Vector2(186,476),Vector2(1160,608))
+ else:
+  clamp_to_stage(f)
+ if stop_at_bound:
+  if next.x!=f.p.x:
+   f.locomotion.x=0.0
+  if next.y!=f.p.y:
+   f.locomotion.y=0.0
  if plant and f.z<.5:
   var moved:=f.p.distance_to(prior)
   if moved>.32:
@@ -880,11 +965,7 @@ func choose_player(motion: Vector2) -> void:
   f.locomotion=Vector2.ZERO
   return
  if f.move=="":
-  var ground:=f.z<.5
-  var accel:=47.0 if ground else 32.0
-  if ground and input.length_squared()>.09 and f.locomotion.length_squared()>400.0 and f.locomotion.dot(input)<0:
-   accel=58.0
-  move_input(f,input,Vector2(366,269) if ground else Vector2(309,228),accel,ground,55.0)
+  move_free_player(input,f.z<.5)
   update_face(f,input.x)
  elif f.move=="dodge":
   f.locomotion=f.locomotion.move_toward(Vector2.ZERO,98.0)
@@ -947,10 +1028,30 @@ func choose_player(motion: Vector2) -> void:
   f.locomotion=f.locomotion.move_toward(Vector2.ZERO,86.0)
  clamp_to_stage(f)
 
+func update_supply_clock()->void:
+ if journey_route.is_empty():return
+ supply_notice_ticks=maxi(0,supply_notice_ticks-1)
+ for key in supply_cooldowns.keys():
+  supply_cooldowns[key]=maxi(0,int(supply_cooldowns[key])-1)
+ mana_timer+=1
+ if mana_timer>=Supply.REGEN_TICKS:
+  mana_timer=0
+  var snapshot:=live_character_stats()
+  max_mp=int(snapshot.get("max_mp",Supply.BASE_MP))
+  mana_regen_fraction+=float(snapshot.get("mp_regen",4))
+  var recovered:=floori(mana_regen_fraction)
+  mana_regen_fraction-=float(recovered)
+  current_mp=clampi(current_mp+recovered,0,max_mp)
+
+func pay_mana(key:String)->void:
+ if not journey_route.is_empty():current_mp-=int(Supply.COSTS.get(key,0))
+
 func consume(f: Fighter, a: String, motion: Vector2) -> bool:
  if not action_unlocked(a) or a.begins_with("swap"):
   return false
  if f.lock>0:
+  return false
+ if not journey_route.is_empty() and current_mp<int(Supply.COSTS.get(a,0)):
   return false
  var on_ground:=f.z<=0 and f.vz<=0
  var free:=f.move==""
@@ -1010,6 +1111,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
    begin_player(chain[1] if f.move==chain[0] else chain[2],motion)
    return true
  if a=="chase" and skill_ready and f.chase_cd==0:
+  pay_mana(a)
   begin_player("sky_chase",motion)
   var target:=air_target(f.aim_id,505.0)
   if target!=null:
@@ -1019,6 +1121,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   f.chase_cd=CHASE_CD
   return true
  if a=="break" and skill_ready and f.break_cd==0:
+  pay_mana(a)
   begin_player("tide_break",motion)
   if not on_ground:
    f.follow_float=int(Fighter.Action.tide_break[0])-8
@@ -1026,15 +1129,18 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   f.break_cd=BREAK_CD
   return true
  if a=="launch" and on_ground and skill_ready and f.lift_cd==0:
+  pay_mana(a)
   begin_player("spear_lift",motion)
   f.lift_cd=LIFT_CD
   return true
  if a=="lift" and on_ground and skill_ready and f.skill_cd==0:
+  pay_mana(a)
   begin_player("rapid_thrust",motion)
   f.skill_cd=RAPID_CD
   return true
  if a=="skill" and f.second_cd==0 and skill_ready:
   var special: String="pikeheavy" if on_ground else "pike_dive"
+  pay_mana(a)
   begin_player(special,motion)
   if not on_ground:
    f.follow_float=0
@@ -1044,6 +1150,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
  if a=="rush" and on_ground and skill_ready and f.rush_cd==0:
   if f.rush_left==0:
    f.rush_stage=0
+  pay_mana(a)
   begin_player("tide_dash",motion)
   f.rush_stage+=1
   if f.rush_stage<3:
@@ -1053,10 +1160,12 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
    f.rush_cd=RUSH_CD
   return true
  if a=="eddy" and on_ground and f.eddy_cd==0 and skill_ready:
+  pay_mana(a)
   begin_player("eddy_cast",motion)
   f.eddy_cd=EDDY_CD
   return true
  if a=="ult" and on_ground and f.ult_cd==0 and skill_ready:
+  pay_mana(a)
   begin_player("ritual_cast",motion)
   f.ult_cd=ULT_CD
   banner=59
@@ -1138,8 +1247,11 @@ func hit_field(field: TideField, enemy: Fighter) -> void:
   else:
    damage=roundi(damage*.76)
    damage_poise(enemy,(18 if field.final_pulse() else 8) if field.kind=="ritual" else (10 if field.final_pulse() else 6))
- damage=roundi(float(damage)*journey_attack)
+ damage=player_stat_damage(hero,enemy,float(damage)*journey_attack,"magical" if field.kind=="ritual" else "physical")
+ if damage<=0:return
+ var effective_damage:=mini(enemy.hp,damage)
  enemy.hp=maxi(0,enemy.hp-damage)
+ after_stat_hit(enemy,effective_damage)
  enemy.flash=6
  if not enemy.super_armor():
   enemy.start("")
@@ -1421,6 +1533,7 @@ func drive_enemy(e: Fighter) -> void:
  var approach_x:=signf(d.x)*smoothstep(64.0 if e.type!="warden" else 121.0,134.0 if e.type!="warden" else 206.0,absf(d.x))
  var approach_y:=signf(d.y)*smoothstep(9.0,56.0,absf(d.y))
  var pace:=124.0 if e.type=="warden" else (152.0 if e.type=="raider" else (94.0 if e.type=="crusher" else 115.0))
+ pace*=float(Harbor.Catalog.tier(journey_difficulty).pace)
  if e.type=="raider" and area_pattern in ["wolves","hunt","chase"] and absf(d.x)>102.0:
   # Side flank uses a stable per-actor lane instead of fighting for the same spot.
   var side: float=1.0 if e.id%2==0 else -1.0
@@ -1440,14 +1553,13 @@ func hit(source: Fighter,target: Fighter) -> void:
  var damage:=int(row[7])
  var friendly:=source.type=="hero"
  if friendly:
-  damage=roundi(float(damage)*journey_attack)
+  damage=player_stat_damage(source,target,float(damage)*journey_attack,"magical" if source.move in ["wave","surge","bell1","bell2","bell3","bellair","bell_ring","bell_ult"] else "physical")
+  if damage<=0:return
   if journey_pieces>=3 and source.move=="tide_dash" and source.rush_stage==3:
    damage=roundi(float(damage)*1.42)
   if journey_pieces>=2 and target.is_broken():
    damage=roundi(float(damage)*1.08)
  var basic:=friendly and source.move in ["pike1","pike2","pike3","pikeair"]
- if friendly and source.buffs>0:
-  damage=roundi(damage*1.18)
  if friendly and target.weak:
   damage+=9
  if not friendly:
@@ -1457,7 +1569,9 @@ func hit(source: Fighter,target: Fighter) -> void:
   if source.move=="warden_stomp" and absf(hero.p.x-source.p.x)>8.0:
    recoil_face=int(signf(hero.p.x-source.p.x))
   var prior_hp:=target.hp
-  hurt_hero(damage,recoil_face,heavy,260.0 if source.move=="sweep" else 0.0)
+  var incoming_element:String="ice" if source.adventure_art==10 else ("dark" if source.move=="abyss_lance" else ("light" if source.adventure_art==11 else ""))
+  hurt_hero(damage,recoil_face,heavy,260.0 if source.move=="sweep" else 0.0,"magical" if source.move in ["abyss_lance","warden_bell"] else "physical",incoming_element)
+  if target.hp<prior_hp and source.adventure_art==12 and heavy:hero.apply_debuff("bleed",3*Stats.TICKS_PER_SECOND,2.0)
   contact(source,target,prior_hp-target.hp,3 if heavy else 2,false,true)
   target.impact_face=recoil_face
   if keeps_move:
@@ -1502,7 +1616,9 @@ func hit(source: Fighter,target: Fighter) -> void:
     target.basic_window=65
   if suppress_basic_reaction:
    damage=maxi(1,roundi(damage*(.50 if target.type=="guard" else (.55 if target.type=="warden" else .72))))
+ var effective_damage:=mini(target.hp,damage)
  target.hp=maxi(0,target.hp-damage)
+ after_stat_hit(target,effective_damage)
  target.flash=8
  var lift:=float(row[8])
  if friendly and was_air and source.move=="sky_chase" and source.age<24:
@@ -1620,6 +1736,7 @@ func next_room() -> void:
  hud_focus_hold=0
  combo_age=0
  air_combo=0
+ current_mp=mini(max_mp,current_mp+26)
  hero.hp=mini(hero.max_hp,hero.hp+(43 if journey_bulwark>=3 else 33))
  journey_search_index=0
  retreat_armed=false
@@ -1696,13 +1813,29 @@ func _input(e: InputEvent)->void:
   elif e.keycode==KEY_ESCAPE and loot_overlay:
    loot_overlay=false
    scanner.stream_paused=false
+  elif (e.keycode==KEY_ESCAPE or e.keycode==KEY_C) and stat_page>=0:
+   stat_page=-1
+  elif e.keycode==KEY_C and phase in ["harbor","fight"] and not supply_menu and journal_page<0:
+   stat_page=0
+  elif e.keycode==KEY_ESCAPE and supply_menu:
+   supply_menu=false
   elif e.keycode==KEY_ESCAPE and phase=="harbor":
-   if not harbor_compare.is_empty(): harbor_compare=""
+   if journal_page>=0: journal_page=-1
+   elif not harbor_compare.is_empty(): harbor_compare=""
    elif harbor_owned: harbor_owned=false
    elif harbor_commissions: harbor_commissions=false
    elif harbor_tab>=0: harbor_tab=-1
    else: phase="title"
+  elif e.keycode==KEY_F3 and phase=="harbor" and stat_page<0 and not supply_menu and not harbor_owned and harbor_compare.is_empty():
+   journal_page=-1 if journal_page>=0 else 0
+   journal_selection=""
+   clear_combat_input()
+  elif journal_page>=0:
+   return
   elif e.keycode==KEY_E and phase=="harbor" and harbor_tab<0:
+   if hero.p.distance_to(HarborMenu.Towns.GATE_POSITION)<148.0:
+    harbor_tab=4
+    return
    for i in HarborMenu.STREET_NPC.size():
     if hero.p.distance_to(HarborMenu.STREET_NPC[i])<148.0:
      harbor_tab=i
@@ -1711,13 +1844,15 @@ func _input(e: InputEvent)->void:
    Snow.relight(self)
   elif e.keycode==KEY_E and phase=="fight" and Forge.near_valve(self):
    Forge.pull_valve(self)
-  elif e.keycode==KEY_E and journey_route=="salvage" and phase=="fight" and not loot_overlay:
+  elif e.keycode==KEY_E and not journey_route.is_empty() and phase=="fight" and not loot_overlay:
    begin_search()
   elif e.keycode==KEY_U and phase=="title":
    if update_ui:
     update_ui=false
    else:
     show_updates()
+  elif e.keycode in ForgedUI.QUICK_KEYS and phase=="fight":
+   Supply.spend(self,ForgedUI.QUICK_KEYS.find(e.keycode))
   elif e.keycode in keys and phase=="fight":
    queue_action(keys[e.keycode])
   elif e.keycode==KEY_ENTER:
@@ -1734,10 +1869,16 @@ func _input(e: InputEvent)->void:
   touch(-1,e.position,e.pressed)
  elif e is InputEventMouseMotion and stick_id==-1:
   steer(e.position)
+func begin_move_stick(index: int, at: Vector2)->void:
+ stick_id=index
+ stick_at=Vector2(clampf(at.x,71,145),clampf(at.y,472,644))
+ stick_origin=at
+ stick_now=Vector2.ZERO
+
 func steer(at: Vector2)->void:
- var raw:=((at-stick_at)/60.0).limit_length()
- var amplitude:=raw.length()
- stick_now=raw.normalized()*smoothstep(.13,.95,amplitude)
+ var offset:=at-stick_origin
+ var amplitude:=clampf(inverse_lerp(7.8,52.2,offset.length()),0.0,1.0)
+ stick_now=offset.normalized()*amplitude
 func toggle_sound()->void:
  muted=not muted
  if not muted:
@@ -1782,14 +1923,25 @@ func touch(index: int,at: Vector2,down: bool)->void:
    DisplayServer.clipboard_set(update.diagnostic_report())
    report_copied=true
   return
+ if not supply_menu and not loot_overlay and journal_page<0 and phase in ["harbor","fight"] and StatsPanel.touch(self,at):
+  return
  if phase=="title" and Rect2(1030,37,203,54).has_point(at):
   show_updates()
   return
  if phase=="harbor":
+  if supply_menu:
+   Supply.menu_touch(self,at)
+   return
+  if journal_page>=0:
+   HarborMenu.Salvage.journal_touch(self,at)
+   return
+  if HarborMenu.Salvage.JOURNAL_BUTTON.has_point(at) and not harbor_owned and harbor_compare.is_empty():
+   journal_page=clampi(harbor_region,0,Harbor.Catalog.REGION_NAMES.size()-1)
+   journal_selection=""
+   clear_combat_input()
+   return
   if harbor_tab<0 and at.x<205 and at.y>440 and stick_id==-999:
-   stick_id=index
-   stick_at=Vector2(clampf(at.x,71,145),clampf(at.y,472,644))
-   steer(at)
+   begin_move_stick(index,at)
    return
   HarborMenu.touch_town(self,at)
   return
@@ -1819,32 +1971,34 @@ func touch(index: int,at: Vector2,down: bool)->void:
   if Forge.VALVE_BUTTON.has_point(at) and Forge.near_valve(self):
    Forge.pull_valve(self)
    return
-  if journey_route!="salvage" and HarborMenu.BAG_BUTTON.has_point(at) and has_detour():
+  if HarborMenu.DETOUR_BUTTON.has_point(at) and has_detour():
    take_detour()
    return
-  if journey_route=="salvage":
-   if HarborMenu.BAG_BUTTON.has_point(at):
-    loot_overlay=true
-    clear_combat_input()
-    scanner.stream_paused=true
-    return
-   if HarborMenu.EXIT_BUTTON.has_point(at) and exit_open and journey_search_ticks==0:
-    finish_run()
-    return
-   if HarborMenu.SEARCH_BUTTON.has_point(at) and exit_open:
-    begin_search()
-    return
+  if HarborMenu.BAG_BUTTON.has_point(at):
+   loot_overlay=true
+   clear_combat_input()
+   scanner.stream_paused=true
+   return
+  if journey_route=="salvage" and HarborMenu.EXIT_BUTTON.has_point(at) and exit_open and journey_search_ticks==0:
+   finish_run()
+   return
+  if HarborMenu.SEARCH_BUTTON.has_point(at) and exit_open and journey_search_index<search_count() and near_search():
+   begin_search()
+   return
  if Rect2(1206,19,44,43).has_point(at):
   toggle_sound()
   return
+ if not journey_route.is_empty():
+  var quick:=ForgedUI.quick_at(at)
+  if quick>=0:
+   Supply.spend(self,quick)
+   return
  var best_key:=skill_at(at)
  if best_key!="":
   queue_action(best_key)
   touch_pad[index]=best_key
  elif at.x<205 and at.y>420 and stick_id==-999:
-  stick_id=index
-  stick_at=Vector2(clampf(at.x,71,145),clampf(at.y,472,644))
-  steer(at)
+  begin_move_stick(index,at)
 func has_detour()->bool:
  return not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
 
@@ -1885,7 +2039,7 @@ func adventure_mechanics()->void:
    var lane:=area_pattern=="rail" or area_pattern=="bridge"
    var touched: bool=absf(delta.y)<42.0 if lane else Vector2(delta.x/area_radius,delta.y/maxf(44.,area_radius*.54)).length_squared()<1.0
    if touched and hero.z<32.0 and not hero.invulnerable():
-    hurt_hero(21 if area_pattern in ["abyss","ordeal"] else 14,1,false)
+    hurt_hero(21 if area_pattern in ["abyss","ordeal"] else 14,1,false,0.0,"magical" if area_pattern in ["poison","beacon","aerie","bell","tomb","rift","abyss","ordeal"] else "physical","ice" if area_pattern in ["bridge","aerie"] else ("dark" if area_pattern in ["tomb","rift","abyss","ordeal"] else ""),true)
    play("surge")
   return
  if area_pattern not in ["poison","rail","bridge","beacon","aerie","bell","tomb","rift","abyss","ordeal"]:
@@ -1902,19 +2056,34 @@ func adventure_mechanics()->void:
   area_radius=139.0 if area_pattern in ["abyss","ordeal","aerie"] else 103.0
 
 func search_count()->int:
- return 2 if room==2 else 1
+ if journey_route.is_empty():return 0
+ # The historical route id survives in existing saves; standard runs use
+ # a cargo box in the first side room and a discretionary sealed cache later.
+ if journey_route=="salvage":return 2 if room==2 else 1
+ var count:=route_length()
+ if room==mini(2,count) or (count>=4 and room==count-1):
+  return 1
+ return 0
 
 func risky_search()->bool:
- return room>=2 and journey_search_index==search_count()-1
+ return search_risky_at(journey_search_index)
 
-func search_point()->Vector2:
- return Vector2(765.0+153.0*journey_search_index,497.0-65.0*journey_search_index)
+func search_risky_at(index:int)->bool:
+ if journey_route=="salvage":
+  return room>=2 and index==search_count()-1
+ return route_length()>=4 and room==route_length()-1
+
+func search_point(index:int=-1)->Vector2:
+ var slot:=journey_search_index if index<0 else index
+ if journey_route=="salvage":
+  return Vector2(765.0+153.0*slot,497.0-65.0*slot)
+ return Vector2(871,548) if search_risky_at(slot) else Vector2(777,462)
 
 func near_search()->bool:
  return hero.p.distance_to(search_point())<103.0 and hero.z<4.0 and hero.move==""
 
 func begin_search()->void:
- if journey_route!="salvage" or not exit_open or journey_search_ticks>0 or journey_search_index>=search_count() or not near_search():
+ if journey_route.is_empty() or not exit_open or exit_fade>0 or journey_search_ticks>0 or journey_search_index>=search_count() or not near_search():
   return
  journey_search_ticks=SEARCH_TICKS
  if scanner.stream!=null and not muted and DisplayServer.get_name()!="headless":
@@ -1939,7 +2108,12 @@ func update_search()->void:
   return
  stop_scan_audio()
  var risk:=risky_search()
- var key:=Harbor.cache_item(journey_seed,room,journey_search_index,risk)
+ journey_fragment_notice=""
+ var notes:Dictionary=harbor.state.get("fragments",{})
+ if Harbor.Journal.FRAGMENTS.has(journey_route) and not notes.has(journey_route) and not journey_fragments.has(journey_route):
+  journey_fragments.append(journey_route)
+  journey_fragment_notice=journey_route
+ var key:=Harbor.cache_item(journey_seed,room,journey_search_index,risk,journey_difficulty)
  if Harbor.bag_place(loot_bag,key):
   journey_loot_key=key
   journey_loot_notice="找到 "+Harbor.CARGO[key].name
@@ -1947,17 +2121,18 @@ func update_search()->void:
   var rarity: int=Harbor.CARGO[key].rarity
   var sound_key: String="extract_red" if rarity>=5 else ("extract_gold" if rarity>=4 else ("extract_purple" if rarity>=2 else "extract_common"))
   play(sound_key if audio.has(sound_key) else ("loot_rare" if rarity>=2 else "loot_blue"))
-  fx.append({"kind":"search_reveal","p":search_point(),"life":32,"tier":rarity})
+  fx.append({"kind":"search_reveal","p":search_point(),"life":44,"tier":rarity})
  else:
   journey_loot_key=""
   journey_loot_notice="行囊已满"
-  journey_loot_notice_ticks=85
+  journey_loot_notice_ticks=115 if not journey_fragment_notice.is_empty() else 85
  journey_search_index+=1
  if risk:
   exit_open=false
   transition=0
-  add_mob("guard",Vector2(1040,464),106)
-  add_mob("raider",Vector2(655,534),76)
+  var level:int=Harbor.ROUTES[journey_route].level
+  add_mob("guard",Vector2(1040,464),maxi(106,65+level*4))
+  add_mob("raider",Vector2(655,534),maxi(76,42+level*3))
 
 func autoplay()->void:
  var target: Fighter=null
@@ -2048,3 +2223,91 @@ func play(key: String)->void:
 func _draw()->void:
  if hero!=null:
   Painter.paint(self)
+  if supply_menu and phase=="harbor":
+   Supply.menu(self)
+  elif stat_page>=0 and phase in ["harbor","fight"] and not update_ui and not loot_overlay:
+   StatsPanel.draw(self)
+
+func configure_character_stats()->void:
+ hero.combat_stats=Stats.snapshot(harbor) if phase=="harbor" or not journey_route.is_empty() else Stats.snapshot(null)
+ hero.max_hp=roundi(float(hero.combat_stats.max_hp))
+ hero.hp=hero.max_hp
+ stat_rng.seed=int(journey_seed)^582031
+
+func live_character_stats()->Dictionary:
+ if phase=="harbor" or hero==null:return Stats.snapshot(harbor)
+ if hero.buffs<=0:return hero.current_stats()
+ var active:Array=hero.timed_buffs.duplicate(true)
+ active.append({"id":"counterattack","stats":{"damage_bonus":0.18},"ticks":hero.buffs})
+ return Stats.apply_buffs(hero.combat_stats if not hero.combat_stats.is_empty() else Stats.snapshot(null),active)
+
+func apply_door_traits()->void:
+ if hero!=null and bool(live_character_stats().get("_traits",{}).get("doorstep",false)):
+  hero.add_stat_buff("doorstep",{"move_speed":0.10},4*Stats.TICKS_PER_SECOND)
+
+func player_stat_damage(_source:Fighter,target:Fighter,raw:float,kind:String="physical")->int:
+ var stats:=live_character_stats()
+ var defense:Dictionary=target.current_stats()
+ if target.type=="raider" and target.adventure_art in [8,10]:
+  defense=defense.duplicate()
+  defense.evasion=maxf(float(defense.evasion),0.08)
+ var hit_chance:=clampf(float(stats.hit_rate)-float(defense.evasion),0.10,1.0)
+ var grazed:bool=hit_chance<1.0 and stat_rng.randf()>=hit_chance
+ var critical:bool=not grazed and stat_rng.randf()<float(stats.magical_crit if kind=="magical" else stats.physical_crit)
+ var result:=Stats.damage(stats,defense,raw,kind,str(stats.get("_element","")),critical)
+ if grazed:
+  result=maxi(1,roundi(result*0.70))
+  trace.append({"tick":tick,"event":"graze","target":target.id,"attacker":hero.id,"amount":result})
+ if critical:trace.append({"tick":tick,"event":"critical","target":target.id,"attacker":hero.id,"amount":result})
+ return result
+
+func after_stat_hit(target:Fighter,damage:int)->void:
+ if damage<=0:return
+ var stats:=live_character_stats()
+ var heal:=floori(float(damage)*float(stats.lifesteal))
+ if heal>0:hero.hp=mini(hero.max_hp,hero.hp+heal)
+ hero.affix_hits+=1
+ var traits:Dictionary=stats.get("_traits",{})
+ var every:=int(traits.get("tide_cut",0))
+ if every>0 and hero.affix_hits%every==0 and target.hp>0:
+  var extra:=mini(target.hp,Stats.damage(stats,{},8.0,"fixed"))
+  target.hp-=extra
+  fx.append({"kind":"hit","p":target.p-Vector2(0,48),"life":20,"n":extra,"face":hero.face,"enemy":false,"strength":1})
+  trace.append({"tick":tick,"event":"independent_hit","attacker":hero.id,"target":target.id,"amount":extra})
+ for status in ["bleed","chill"]:
+  if target.hp>0 and stat_rng.randf()<float(traits.get(status,0.0)):target.apply_debuff(status,(3 if status=="bleed" else 2)*Stats.TICKS_PER_SECOND,maxf(1.0,float(stats.independent_attack)*0.025))
+
+func advance_stat_cooldowns(f:Fighter)->void:
+ if f!=hero:return
+ var reduction:float=float(live_character_stats().cooldown_reduction)
+ if reduction<=0.0:return
+ f.stat_cooldown_fraction+=1.0/(1.0-reduction)-1.0
+ var extra:=floori(f.stat_cooldown_fraction)
+ f.stat_cooldown_fraction-=extra
+ if extra<=0:return
+ for key in ["skill_cd","second_cd","lift_cd","rush_cd","eddy_cd","chase_cd","break_cd","ult_cd"]:
+  f.set(key,maxi(0,int(f.get(key))-extra))
+
+func advance_stat_age(f:Fighter)->void:
+ f.stat_action_advanced=true
+ if f!=hero or not Fighter.Action.has(f.move):
+  f.age+=1
+  return
+ var stats:=live_character_stats()
+ var rate:float=float(stats.cast_speed if f.move in ["eddy_cast","ritual_cast","wave_cast","surge_cast","mend"] else stats.attack_speed)
+ f.stat_age_fraction+=rate
+ var frames:=floori(f.stat_age_fraction)
+ f.stat_age_fraction-=frames
+ if frames<=0:
+  f.stat_action_advanced=false
+  return
+ var destination:=f.age+frames
+ # Preserve every strike/pulse/cast boundary even when animation speed rises.
+ var row:Array=Fighter.Action[f.move]
+ var boundaries:Array=[int(row[0]),int(row[0])+int(row[1])-2,int(row[0])+int(row[1]),int(row[2])]
+ if f.move=="rapid_thrust":
+  for pulse in Fighter.RAPID_IMPACTS:boundaries.append(int(pulse[0]));boundaries.append(int(pulse[0])+int(pulse[1]))
+ if f.move=="sky_chase":boundaries.append(24)
+ for boundary in boundaries:
+  if int(boundary)>f.age and int(boundary)<destination:destination=int(boundary)
+ f.age=destination

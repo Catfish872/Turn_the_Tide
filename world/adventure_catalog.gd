@@ -1,5 +1,19 @@
 extends RefCounted
-## Stable route ids; every required map grants the next level milestone on first clear.
+## Stable route ids, route layouts and difficulty multipliers.
+const XP_SCALE:=6
+const DIFFICULTIES:=[
+ {"name":"普通","hp":1,"damage":1.0,"xp":1.0,"drop":1.0,"recovery":1.0,"pace":1.0},
+ {"name":"冒险级","hp":2,"damage":1.18,"xp":1.5,"drop":1.5,"recovery":.86,"pace":1.08},
+ {"name":"王者级","hp":3,"damage":1.38,"xp":2.0,"drop":2.0,"recovery":.73,"pace":1.16}]
+const BOSSES:={
+ "warehouse":"走私头目","watergate":"铜冠","salvage":"封仓巡卫","hunt":"棘牙哨长","marsh":"沼泽铁颚",
+ "altar":"白鹿守灵","wolf_den":"荆棘猎王","rail":"断轨监工","forge":"赤炉巨匠","furnace":"封炉守卫",
+ "bridge":"冻桥看守","beacon":"烽火督军","aerie":"霜牙","avalanche":"白崖石怪","priory":"执灯大祭司",
+ "cathedral":"无钟主祭","citadel":"王旗守将","supply":"辎重指挥官","tomb":"古王残影","rift":"裂界守将",
+ "abyss":"深渊看门人","ordeal":"破界审判官"}
+
+static func tier(difficulty:int)->Dictionary:
+ return DIFFICULTIES[clampi(difficulty,0,DIFFICULTIES.size()-1)]
 const REGION_NAMES := ["灰鹭港","荆棘林地","赤铁山脉","苍白山口","圣烛领","断旗平原","终局"]
 const REGION_LEVELS := [1,5,15,25,35,45,50]
 # id, visible name, entry level, required clear, first-clear level, visual/room ids, encounter pattern.
@@ -35,8 +49,8 @@ const SHOP_TIERS := [
  ["vow_coat","圣烛轻甲","coat",1,213,35,70],
  ["front_spear","先锋长枪","weapon",1,320,45,40],
  ["front_coat","先锋护衣","coat",1,247,45,85],
- ["veteran_spear","银纹长枪","weapon",2,410,50,47],
- ["veteran_coat","银纹护衣","coat",2,300,50,103],
+ ["veteran_spear","银纹长枪","weapon",1,410,50,47],
+ ["veteran_coat","银纹护衣","coat",1,300,50,103],
 ]
 const REWARDS:= {
  "moon_spear":{"name":"长夜之誓","slot":"weapon","rarity":5,"level":50,"atk":61,"price":0,"shard":42},
@@ -63,7 +77,7 @@ static func route_book(base: Dictionary)->Dictionary:
   var art_id: int=row[5]
   var first: int=row[4]
   var optional:=first==0
-  var count: int=(3 if row[2]<15 else (4 if row[2]<35 else 5)) if not optional else (3 if row[2]>=45 else 2)
+  var count: int=(5 if row[2]<15 else (6 if row[2]<35 else 7)) if not optional else (5 if row[2]>=45 else 4)
   var direct: Array=[]
   direct.resize(count)
   direct.fill(art_id)
@@ -72,7 +86,7 @@ static func route_book(base: Dictionary)->Dictionary:
    alternate.append(art_id)
   out[row[0]]={"name":row[1],"level":row[2],"requires":row[3],"goal":first,
     "rooms":[direct,alternate],
-    "gold":120+zone*30 if row[2]<50 else 125,"iron":3+zone/2,"xp":0,"region":zone,"pattern":row[6],
+    "gold":120+zone*30 if row[2]<50 else 125,"iron":3+zone/2,"xp":legacy_xp_floor(first)-legacy_xp_floor(row[2]) if not optional else (120 if row[2]<50 else 0),"region":zone,"pattern":row[6],
     "optional":optional}
  return out
 
@@ -87,6 +101,9 @@ static func item_book(base: Dictionary)->Dictionary:
  return out
 
 static func xp_floor(lv: int)->int:
+ return legacy_xp_floor(lv)*XP_SCALE
+
+static func legacy_xp_floor(lv: int)->int:
  if lv<=1:return 0
  if lv==2:return 55
  if lv==3:return 125
@@ -126,6 +143,11 @@ static func encounter(spec: Dictionary,index: int,variant: int)->Array:
    row=[["guard",730,480,base],["crusher",892,552,base+90],["sentry",1055,455,base]] if not last else [["warden",866,508,base*(7 if pattern=="ordeal" else 5)],["sentry",1070,465,base+24]]
   _:
    row=[["raider",735,510,base],["guard",878,466,base],["sentry",1029,557,base]]
+ if last and not row.any(func(enemy):return enemy[0]=="warden"):
+  # The supply runner remains a separate objective, never the boss.
+  var slot: Array=row[1] if pattern=="supply" else row[0]
+  slot[0]="warden"
+  slot[3]=maxi(slot[3],base*3)
  if not last and index>1:
   if index%2==0:
    var slot: Array=row[0]

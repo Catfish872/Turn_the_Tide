@@ -12,8 +12,9 @@ func start()->void:
  s=Level.instantiate()
  root.add_child(s)
  s.harbor=P.new("")
- assert(not s.harbor.complete("warehouse",3,[]).is_empty())
- assert(not s.harbor.complete("watergate",3,[]).is_empty())
+ for route in ["warehouse","watergate"]:
+  for _repeat in range(P.Catalog.XP_SCALE):
+   assert(not s.harbor.complete(route,3,[]).is_empty())
  s.start_adventure("hunt",2)
  s.mobs.clear()
  s.hero.p=Vector2(500,515)

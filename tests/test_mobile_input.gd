@@ -11,6 +11,90 @@ func check(ok:bool,label:String)->void:
  if not ok:
   failures+=1
   printerr("FAIL: ",label)
+func finger(s,index:int,at:Vector2,pressed:bool)->void:
+ var event:=InputEventScreenTouch.new()
+ event.index=index
+ event.position=at
+ event.pressed=pressed
+ s._input(event)
+func drag(s,index:int,at:Vector2)->void:
+ var event:=InputEventScreenDrag.new()
+ event.index=index
+ event.position=at
+ s._input(event)
+func movement_regression(s)->void:
+ s.start_run()
+ s.mobs.clear()
+ var idle_foe=s.add_mob("raider",Vector2(1090,520),200)
+ idle_foe.wait=9999
+ idle_foe.lock=9999
+ var center:=Vector2(180,450)
+ var initial:Vector2=s.hero.p
+ finger(s,4,center,true)
+ for frame in 3:
+  s._physics_process(1.0/60.0)
+ check(s.stick_id==4 and s.stick_now==Vector2.ZERO and s.hero.p==initial,"off-center touch remains neutral without dragging")
+ drag(s,4,center+Vector2(7,0))
+ check(s.stick_now==Vector2.ZERO,"stick keeps its center dead zone")
+ drag(s,4,center+Vector2(20,0))
+ check(s.stick_now.x>=.26 and s.stick_now.x<=.30,"small drag produces controllable motion")
+ drag(s,4,center+Vector2(53,0))
+ check(s.stick_now==Vector2.RIGHT,"full drag reaches the unchanged speed cap")
+ var peak_shift:=0.0
+ var ramp_frames:=0
+ while s.hero.locomotion.x<365.9 and ramp_frames<20:
+  var prior:Vector2=s.hero.p
+  s._physics_process(1.0/60.0)
+  peak_shift=maxf(peak_shift,s.hero.p.distance_to(prior))
+  ramp_frames+=1
+ check(ramp_frames<=6 and is_equal_approx(s.hero.locomotion.x,366.0),"full combat speed in at most six 60-Hz frames")
+ drag(s,4,center+Vector2(-55,0))
+ var reversed_frames:=0
+ var wrong_travel:=0.0
+ while s.hero.locomotion.x>=0.0 and reversed_frames<20:
+  var prior:Vector2=s.hero.p
+  s._physics_process(1.0/60.0)
+  peak_shift=maxf(peak_shift,s.hero.p.distance_to(prior))
+  wrong_travel+=maxf(0.0,s.hero.p.x-prior.x)
+  reversed_frames+=1
+ check(reversed_frames<=4 and wrong_travel<5.0,"opposite drag reverses without continued slide")
+ for frame in 11:
+  var prior:Vector2=s.hero.p
+  s._physics_process(1.0/60.0)
+  peak_shift=maxf(peak_shift,s.hero.p.distance_to(prior))
+ check(is_equal_approx(s.hero.locomotion.x,-366.0) and peak_shift<=6.11,"reversal retains the speed cap and continuous position")
+ finger(s,4,center,false)
+ var released:Vector2=s.hero.p
+ var stop_frames:=0
+ while not s.hero.locomotion.is_zero_approx() and stop_frames<20:
+  s._physics_process(1.0/60.0)
+  stop_frames+=1
+ check(stop_frames<=4 and s.hero.p.distance_to(released)<6.0,"touch release brakes within four frames and six pixels")
+ s.hero.p.x=1220.0
+ finger(s,4,center,true)
+ drag(s,4,center+Vector2(55,0))
+ for frame in 8:
+  s._physics_process(1.0/60.0)
+ check(is_equal_approx(s.hero.p.x,1220.0) and s.hero.locomotion.x==0.0,"wall does not retain blocked outward momentum")
+ drag(s,4,center+Vector2(-55,0))
+ for frame in 2:
+  s._physics_process(1.0/60.0)
+ check(s.hero.p.x<1220.0,"reversing away from a wall moves on the first active tick")
+ finger(s,4,center,false)
+ s.enter_harbor()
+ # Drive through the town's real input path as well as the paced fight above.
+ center=Vector2(120,590)
+ var cap:float=275.0*s.live_character_stats().move_speed
+ finger(s,4,center,true)
+ drag(s,4,center+Vector2(55,0))
+ for frame in 4:
+  s._physics_process(1.0/60.0)
+ check(is_equal_approx(s.hero.locomotion.x,cap),"town reaches the same equipment-adjusted speed cap promptly")
+ drag(s,4,center+Vector2(-55,0))
+ for frame in 3:
+  s._physics_process(1.0/60.0)
+ check(s.hero.locomotion.x<0.0,"town reverses within three input frames")
+ finger(s,4,center,false)
 func run()->void:
  var s=Level.instantiate()
  root.add_child(s)
@@ -57,6 +141,7 @@ func run()->void:
  check(s.muted and not voice.playing and not s.scanner.playing,"mute stops active effects and scanner")
  s.toggle_sound()
  check(not s.muted and not voice.playing and not s.scanner.playing,"unmute does not restart abandoned playback")
+ movement_regression(s)
  s.queue_free()
  await process_frame
  print("MOBILE INPUT ",total," checks, ",failures," failures")

@@ -50,11 +50,11 @@ func dodge_logic()->void:
    s.queue_action("dodge")
   return
 
-func play_route(route: String,seed_value: int)->bool:
+func play_route(route: String,seed_value: int,difficulty: int=0)->bool:
  var prior: int=s.harbor.level()
- s.start_adventure(route,seed_value)
+ s.start_adventure(route,seed_value,difficulty)
  if s.recommended_gear==route:
-  s.start_adventure(route,seed_value)
+  s.start_adventure(route,seed_value,difficulty)
  if s.phase!="fight" or s.journey_route!=route:
   return false
  for _i in range(12800):
@@ -63,7 +63,7 @@ func play_route(route: String,seed_value: int)->bool:
   s.autoplay()
   dodge_logic()
   s.step(s.input_vec)
- print("ADVENTURE ",route," before=",prior," after=",s.harbor.level()," state=",s.phase," hp=",s.hero.hp," ticks=",s.tick)
+ print("ADVENTURE ",route," before=",prior," after=",s.harbor.level()," difficulty=",difficulty," state=",s.phase," hp=",s.hero.hp," ticks=",s.tick)
  if s.phase!="journey_clear": print("STUCK room=",s.room," hero=",s.hero.p," move=",s.hero.move," exit=",s.exit_open," mobs=",s.mobs.map(func(m):return [m.type,m.hp,m.p,m.move]))
  return s.phase=="journey_clear"
 
@@ -92,9 +92,9 @@ func run()->void:
  var reopened:=P.new(save_path)
  check(not reopened.blocked and JSON.stringify(reopened.state)==JSON.stringify(s.harbor.state),"merchant persists after reload")
  s.start_adventure("warehouse",0)
- check(s.hero.max_hp==224 and s.mobs[0].max_hp==56 and not s.action_unlocked("lift") and not s.action_unlocked("ult"),"real campaign equips bonuses, 25% early health and enforces skill gates")
+ check(s.hero.max_hp==228 and s.mobs[0].max_hp==56 and not s.action_unlocked("lift") and not s.action_unlocked("ult"),"real campaign equips bonuses, 25% early health and enforces skill gates")
  s.start_adventure("warehouse",1)
- check(s.journey_rooms==[2,1,5],"alternate authored port path with fixed start and boss")
+ check(s.journey_rooms==[2,1,4,3,5],"alternate authored port path with fixed start and boss")
  for i in MAIN.size():
   var route: String=MAIN[i]
   for row in P.Catalog.SHOP_TIERS:
@@ -104,7 +104,14 @@ func run()->void:
   check(won,"normal combat completes "+route)
   if not won:
    break
-  check(s.harbor.level()==LEVELS[i],"first clears reach intended campaign level "+str(LEVELS[i]))
+  if i==0:
+   check(not s.harbor.eligible("watergate") and s.harbor.state.xp==125,"first clear does not bypass the new XP pace")
+   check(play_route(route,5),"real repeat clear from starter gear")
+  # First clear of each route runs live; test replays use the same reward contract.
+  for n in range(P.Catalog.XP_SCALE):
+   if s.harbor.level()>=LEVELS[i]:break
+   s.harbor.complete(route,3,[])
+  check(s.harbor.level()==LEVELS[i],"repeated clears reach intended campaign level "+str(LEVELS[i]))
  if s.harbor.level()==50:
   check(s.action_unlocked("ult") and s.harbor.eligible("rift") and s.harbor.eligible("abyss"),"left progression and open both endgame routes")
   for key in ["veteran_spear","veteran_coat"]:
@@ -163,8 +170,8 @@ func run()->void:
  for i in 42:
   s.step(Vector2.ZERO)
  var final_plate: int=s.journey_rooms[-1]
- tap(UI.BAG_BUTTON.get_center())
- check(s.journey_detour and s.route_length()==4 and s.journey_rooms[-1]==final_plate,"detour extends the route while preserving the planned boss")
+ tap(UI.DETOUR_BUTTON.get_center())
+ check(s.journey_detour and s.route_length()==6 and s.journey_rooms[-1]==final_plate,"detour extends the route while preserving the planned boss")
  for i in 15:
   s.step(Vector2.ZERO)
  check(s.room==2 and s.mobs[0].type=="crusher" and not s.has_detour(),"detour activates a distinct elite room and cannot repeat")
