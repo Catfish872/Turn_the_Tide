@@ -110,14 +110,22 @@ static func health_target(s,f,portrait: Texture2D)->void:
  if portrait!=null:
   var w:=float(portrait.get_width())
   var p_h:=float(portrait.get_height())
-  s.draw_texture_rect_region(portrait,portrait_rect,Rect2(w*.24,p_h*.015,w*.48,p_h*.44),Color.WHITE)
- write(s,origin-Vector2(0,12),str(ENEMY_NAMES.get(f.type,"敌人")),21 if boss else 18,IVORY)
+  var source:=Rect2(w*.24,p_h*.015,w*.48,p_h*.44)
+  if f.adventure_art==8 and (f.type=="raider" or f.forest_alpha):
+   source=Rect2(w*.005,p_h*.36,w*.37,p_h*.56)
+  s.draw_texture_rect_region(portrait,portrait_rect,source,Color.WHITE)
+ var campaign_name: String=s.foe_name(f)
+ write(s,origin-Vector2(0,12),str(ENEMY_NAMES.get(f.type,"敌人")) if campaign_name.is_empty() else campaign_name,21 if boss else 18,IVORY)
  write(s,origin+Vector2(0,h-3),"%d%%"%roundi(hp*100.0),17 if boss else 14,IVORY,width,HORIZONTAL_ALIGNMENT_CENTER,4)
  if boss:
   var bar:=Rect2(origin+Vector2(1,h+12),Vector2(width-1,7))
   bevel(s,bar.grow(2),3,Color("#251722"),BRASS)
   var broken: bool=f.is_broken()
   var level: float=float(f.broken_ticks)/Fighter.BREAK_TICKS if broken else float(f.poise)/Fighter.BREAK_MAX
+  if broken:
+   var pulse:=1.0-smoothstep(0.0,32.0,float(Fighter.BREAK_TICKS-f.broken_ticks))
+   if pulse>0.0:
+    s.draw_rect(bar.grow(4.0+pulse*3.0),Color("#91eddf",pulse*.93),false,2.0,true)
   if level>0.0:
    s.draw_rect(Rect2(bar.position,Vector2(bar.size.x*level,bar.size.y)),Color("#8ad9c9") if broken else Color("#cda666"))
   for i in range(1,6):
@@ -159,7 +167,7 @@ static func skill(s,key: String,icon: Texture2D,remaining: float,ratio: float)->
   name="贯阵 %d/3"%[s.hero.rush_stage+1]
  if key=="skill" and s.hero.z>1.0:
   name="坠枪"
- write(s,at+Vector2(-r,31.0),name,14,IVORY,r*2,HORIZONTAL_ALIGNMENT_CENTER,3)
+ write(s,at+Vector2(-r,33.0),name,17,IVORY,r*2,HORIZONTAL_ALIGNMENT_CENTER,3)
  if ratio>0:
   var value: String="%.1f"%maxf(.1,remaining) if remaining<3.0 else "%d"%ceili(remaining)
   write(s,at+Vector2(-r,7),value,23,c.lightened(.30),r*2,HORIZONTAL_ALIGNMENT_CENTER,5)

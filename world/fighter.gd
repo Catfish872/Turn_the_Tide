@@ -39,6 +39,11 @@ const Action = {
  "bell3":[12,7,31,161,53,0,102,25,230], "bellair":[6,6,21,138,42,-56,110,18,190],
  "mend":[7,4,22,154,53,0,96,16,0], "bell_ring":[9,8,25,177,65,-55,123,24,175],
  "bell_ult":[13,9,38,241,82,-69,149,34,120],
+ "furnace_step":[13,0,44,0,0,0,0,0,0],
+ "alpha_bite":[29,10,61,153,54,-25,106,24,0],
+ "alpha_howl":[43,0,72,0,0,0,0,0,0],
+ "wolf_lunge":[20,8,48,108,39,-21,84,13,0],
+ "gargoyle_stoop":[28,10,61,133,47,-46,103,17,0],
  "guard":[42,7,74,121,26,0,63,14,0],
  "sentry_fire":[38,0,69,0,0,0,0,0,0],
  "crusher_slam":[43,8,83,172,67,0,53,19,0],
@@ -48,13 +53,22 @@ const Action = {
  "warden_counter":[42,11,83,242,53,0,72,24,0],
  "warden_charge":[28,20,63,119,47,0,76,23,0],
  "warden_stomp":[38,7,77,225,103,0,49,24,0],
+ "warden_bell":[47,10,89,302,114,0,57,28,0],
+ "warden_sky":[35,9,76,163,58,-52,103,25,0],
+ "warden_banner":[41,0,70,0,0,0,0,0,0],
+ "abyss_lance":[42,7,87,369,47,-15,139,33,0],
  "boss":[45,10,85,180,41,0,65,20,0], "sweep":[62,13,105,235,69,0,49,27,0],
 }
 var id: int
 var type: String
+var adventure_art:=0
+var banner_issued:=false
+var forest_alpha:=false
 var p: Vector2
 var prev_p := Vector2.ZERO
 var prev_z := 0.0
+var prev_move := ""
+var prev_age := 0
 var locomotion := Vector2.ZERO
 var gait_travel := 0.0
 var prev_gait := 0.0
@@ -142,6 +156,8 @@ func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
 func snapshot() -> void:
  prev_p=p
  prev_z=z
+ prev_move=move
+ prev_age=age
  prev_gait=gait_travel
  prev_walk_weight=walk_weight
  prev_walking_lean=walking_lean
@@ -151,6 +167,8 @@ func visual_z(alpha: float) -> float:
  return lerpf(prev_z,z,alpha)
 func gait(alpha: float,stride: float) -> float:
  return fposmod(lerpf(prev_gait,gait_travel,alpha),stride)/stride
+func visual_age(alpha: float)->float:
+ return lerpf(float(prev_age),float(age),alpha) if prev_move==move else float(age)
 func visual_walk(alpha: float) -> float:
  return lerpf(prev_walk_weight,walk_weight,alpha)
 
@@ -231,8 +249,8 @@ func intersects(target) -> bool:
  var dx: float=(target.p.x-p.x)*face
  var body_x := 0.0 if type!="hero" else (30.0 if target.type=="warden" else 20.0)
  var depth: float=absf(target.p.y-p.y)
- if move=="warden_stomp":
-  return Vector2(absf(dx)/225.0,depth/103.0).length_squared()<=1.0 and vertical_reach(target.z,a)
+ if move in ["warden_stomp","warden_bell"]:
+  return Vector2(absf(dx)/float(a[3]),depth/float(a[4])).length_squared()<=1.0 and vertical_reach(target.z,a)
  var back: float=0.0 if type=="hero" else -15.0
  if move in ["bell_ult","bell_ring"]:
   back=-a[3]*.51

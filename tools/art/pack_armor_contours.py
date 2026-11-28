@@ -9,7 +9,7 @@ from scipy import ndimage
 
 ROOT=Path(__file__).resolve().parents[2]
 MOTION={
-    "thrust":17, "plunge":23, "sweep":17, "guard_attack":16,
+    "thrust":17, "braced_sweep":21, "plunge":23, "sweep":17, "guard_attack":16,
     "raider_attack":16, "crusher_attack":16, "sentry_attack":16,
     "warden_attack":16, "warden_walk":16,
 }

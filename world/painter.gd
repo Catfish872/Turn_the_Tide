@@ -3,6 +3,14 @@ const TideField=preload("res://world/tide_field.gd")
 const Fighter=preload("res://world/fighter.gd")
 const Diag=preload("res://scripts/update_diagnostics.gd")
 const Motion=preload("res://world/solo_motion.gd")
+const HarborUI=preload("res://world/harbor_menu.gd")
+const Forest=preload("res://world/forest_rework.gd")
+const Layout=preload("res://world/corridor_layout.gd")
+const End=preload("res://world/end_rework.gd")
+const Front=preload("res://world/front_rework.gd")
+const Abbey=preload("res://world/abbey_rework.gd")
+const Snow=preload("res://world/snow_rework.gd")
+const Forge=preload("res://world/forge_rework.gd")
 const HUD=preload("res://world/battle_hud.gd")
 const INK=Color("#101e28")
 const CREAM=Color("#e8e6d2")
@@ -16,8 +24,6 @@ static var sprites: Dictionary={}
 static var crew: Dictionary={}
 const KEYS=["hero0","hero1","hero2","raider","guard","warden","sentry","crusher"]
 const ROOM_ART=["outer","warehouse","bell","forge","yard","archive","sluice"]
-static var plate_room:=0
-static var plate: Texture2D
 static var door_checked:=false
 static var door_art: Texture2D
 const TINTS=[MINT,Color("#ff9e77"),Color("#f6d685")]
@@ -51,6 +57,15 @@ static func loaded() -> void:
    sprites[key]=strip
 static func paint(s) -> void:
  loaded()
+ if s.phase=="harbor":
+  if s.harbor_tab<0:
+   HarborUI.street(s)
+   draw_ground_player(s,s.hero,Color.WHITE)
+   HarborUI.street_people(s,true)
+   if HarborUI.current_hub(s.harbor_region)>0:HarborUI.npc_labels(s)
+  else:
+   HarborUI.town(s)
+  return
  Motion.load_packs()
  landscape(s)
  for f in s.fields:
@@ -61,11 +76,27 @@ static func paint(s) -> void:
  var offset:=camera_offset(s)
  s.draw_set_transform(offset)
  room_door(s)
+ if s.journey_route in Snow.ROUTES:
+  snow_scene(s)
+ elif s.journey_route in ["priory","cathedral"]:
+  abbey_scene(s)
+ elif s.journey_route in Front.ROUTES:
+  front_scene(s)
+ elif s.journey_route=="rift":
+  end_scene(s)
+ else:
+  adventure_warning(s)
+ forest_props(s)
+ forge_props(s)
+ for cover in s.warehouse_cover():
+  HUD.bevel(s,Rect2(cover-Vector2(29,48),Vector2(57,50)),6,Color("#583b2c"),Color("#b78250"),2)
+  s.draw_line(cover+Vector2(-21,-39),cover+Vector2(20,-3),Color("#9b6646"),5.0,true)
+  s.draw_line(cover+Vector2(-21,-3),cover+Vector2(20,-39),Color("#936042"),4.0,true)
  for e in s.mobs:
   if e.hp>0 and e.move in Fighter.Action and e.age<int(Fighter.Action[e.move][0]):
    if e.move=="sentry_fire":
     crossbow_guide(s,e)
-   else:
+   elif not ((s.journey_route=="aerie" and e.move=="warden_sky") or (s.journey_route=="cathedral" and e.move=="warden_bell")):
     telegraph(s,e)
  for field in s.fields:
   field_art(s,field,false)
@@ -82,6 +113,11 @@ static func paint(s) -> void:
   if e.hp>0 or e.slam_pending:
    s.draw_set_transform(offset)
    person(s,e)
+   if e.move=="abyss_lance":
+    # Draw the elevated beam on the same depth layer as its source.
+    # A hero who sidesteps toward the foreground must occlude it.
+    s.draw_set_transform(offset)
+    abyss_lane(s,e,true)
  s.draw_set_transform(offset)
  for e in s.mobs:
   if e.hp>0:
@@ -98,15 +134,350 @@ static func paint(s) -> void:
  s.draw_set_transform(Vector2.ZERO)
  if s.phase=="fight":
   hud(s)
+  var forest_hint:=Forest.stage_hint(s)
+  if forest_hint.is_empty(): forest_hint=Forge.hint(s)
+  if forest_hint.is_empty(): forest_hint=Snow.hint(s)
+  if forest_hint.is_empty(): forest_hint=Abbey.hint(s)
+  if forest_hint.is_empty(): forest_hint=Front.hint(s)
+  if forest_hint.is_empty(): forest_hint=End.hint(s)
+  if s.corridor_variant>0:
+   HUD.write(s,Vector2(1120,110),Layout.TAGS[s.corridor_variant],17,HUD.BONE,112,HORIZONTAL_ALIGNMENT_CENTER,4)
+  if Snow.cold_fire(s)>=0:
+   HarborUI.action(s,Snow.RELIGHT_BUTTON,"点燃火盆",true,true)
+  if Forge.near_valve(s):
+   HarborUI.action(s,Forge.VALVE_BUTTON,"转动冷却阀",true,true)
+  if not forest_hint.is_empty():
+   HUD.write(s,Vector2(393,128),forest_hint,19,HUD.IVORY,453,HORIZONTAL_ALIGNMENT_CENTER,5)
+  HarborUI.search_hud(s)
   if s.banner>0:
    cutin(s)
   if s.exit_fade>0:
    var progress: float=float(s.exit_fade)/float(s.EXIT_FADE_TICKS)
    s.draw_rect(Rect2(0,0,1280,720),Color(.013,.029,.040,sin(progress*PI)*.96))
+ elif str(s.phase).begins_with("journey_"):
+  HarborUI.result(s)
  else:
   overlay(s)
  if s.update_ui:
   updates_panel(s)
+
+static func forest_props(s)->void:
+ for node in s.forest_props:
+  var at: Vector2=node.p
+  var active: bool=node.hp>0
+  if node.kind=="snare":
+   var amber:=Color("#f1bb69") if active else Color("#8f827a")
+   oval(s,at,31,13,Color("#241b22",.83))
+   # Highlight the tooth pattern, while keeping the actual footprint visible.
+   for i in 7:
+    var v:=Vector2.from_angle(float(i)*TAU/7.0)
+    var u:=Vector2(v.x,v.y*.42)
+    poly(s,[at+u*22.0,at+u*31.0+v.orthogonal()*4.0,at+u*31.0-v.orthogonal()*4.0],amber)
+   s.draw_arc(at,12,0,TAU,20,Color("#f0c879",.68 if active else .23),1.4,true)
+  elif node.kind=="pod":
+   var tone:=Color("#a7ea6d") if active else Color("#5b5342")
+   oval(s,at,34,14,Color("#131e19",.89))
+   if active:
+    for i in 3:
+     var p:=at+Vector2(float(i-1)*14.0,-20.0-float(i%2)*11.0)
+     s.draw_line(at+Vector2(float(i-1)*7.0,0),p,Color("#5d7741"),4.5,true)
+     s.draw_circle(p,10.0,Color("#32482d"))
+     s.draw_arc(p,10.0,PI*.93,TAU*.91,15,Color(tone,.86),2.1,true)
+     s.draw_circle(p+Vector2(-1,-2),3.5,tone)
+    for i in int(node.hp):
+     s.draw_rect(Rect2(at+Vector2(-13.0+15.0*i,-48),Vector2(11,4)),tone)
+   else:
+    s.draw_line(at-Vector2(18,7),at+Vector2(10,0),tone,2.4,true)
+ if s.area_pattern=="roots":
+  var giver:=Forest.source_for_room(s)
+  if giver!=null:
+   for m in s.mobs:
+    if Forest.active_root(s,m):
+     var a: Vector2=giver.visual_p(s.render_fraction)-Vector2(0,34.0)
+     var b: Vector2=m.visual_p(s.render_fraction)-Vector2(0,31.0)
+     var c:=Color("#97f5ae",.31+.19*sin(s.area_tick*.074))
+     s.draw_line(a,b,Color(c,.19),6.3,true)
+     s.draw_line(a,b,c,1.65,true)
+     var glint:=a.lerp(b,fposmod(s.area_tick*.012,1.0))
+     s.draw_circle(glint,4.0,Color("#c6ffd0",.74))
+
+static var furnace_atlas: Dictionary={}
+
+static func machinery(s,key: String,at: Vector2,dimensions: Vector2,tint:=Color.WHITE)->void:
+ if not furnace_atlas.has(key):
+  var path: String="res://assets/rooms/iron_prop_%s.webp"%key
+  furnace_atlas[key]=load(path) if ResourceLoader.exists(path) else null
+ var tex: Texture2D=furnace_atlas[key]
+ var bounds:=Rect2(at-Vector2(dimensions.x*.5,dimensions.y),dimensions)
+ if tex!=null:
+  s.draw_texture_rect(tex,bounds,false,tint)
+ else:
+  HUD.bevel(s,bounds.grow(-5.0),4,Color("#36323a",tint.a),Color("#a28773",tint.a),2)
+
+static func heat_link(s,a: Vector2,b: Vector2)->void:
+ var pulse:=.35+.19*sin(s.area_tick*.097)
+ s.draw_line(a,b,Color("#ef9654",pulse*.4),7.0,true)
+ s.draw_line(a,b,Color("#ffd088",pulse),1.5,true)
+ var mark:=a.lerp(b,fposmod(s.area_tick*.023,1.0))
+ s.draw_circle(mark,3.8,Color("#ffe9b0",.81))
+
+static func forge_props(s)->void:
+ var info: Dictionary=s.forge_props
+ if info.has("cart"):
+  var cart: Dictionary=info.cart
+  if cart.active or s.area_warning>0:
+   var y: float=cart.y
+   for offset in [-34.0,34.0]:
+    s.draw_line(Vector2(25,y+offset),Vector2(1252,y+offset),Color("#bc9070",.6),1.5,true)
+   if s.area_warning>0:
+    var timer: float=1.0-float(s.area_warning)/51.0
+    for i in range(8):
+     var x:=145.0+float(i)*139.0
+     var dir: float=cart.dir
+     var depth: float=12.0+4.0*sin(i*1.34-s.tick*.12)
+     s.draw_polyline(PackedVector2Array([Vector2(x-dir*9.0,y-depth),Vector2(x+dir*11.0,y),Vector2(x-dir*9.0,y+depth)]),Color("#ffce99",.42+timer*.50),2.3,true)
+  if cart.active:
+   var p:=Vector2(cart.x,cart.y)
+   oval(s,p,70,19,Color("#1b1020",.68))
+   machinery(s,"cart",p,Vector2(148,89))
+   if not furnace_atlas.has("wheel"):
+    var wheel_path: String="res://assets/rooms/iron_prop_wheel.webp"
+    furnace_atlas.wheel=load(wheel_path) if ResourceLoader.exists(wheel_path) else null
+   var wheel: Texture2D=furnace_atlas.wheel
+   if wheel!=null:
+    for x in [-33.0,32.0]:
+     s.draw_set_transform(p+camera_offset(s)+Vector2(x,-18.0),float(cart.x)/22.0)
+     s.draw_texture_rect(wheel,Rect2(-16.0,-13.0,32.0,26.0),false)
+    s.draw_set_transform(camera_offset(s))
+   for i in range(6):
+    var offset:=Vector2(-cart.dir*(43.0+float(i)*13.0),sin(s.area_tick*.41+i)*9.0)
+    s.draw_line(p+offset,p+offset-Vector2(cart.dir*18.0,-5.0),Color("#ffa85a",.58-float(i)*.067),2.1,true)
+ elif info.has("valve"):
+  var p: Vector2=info.valve
+  oval(s,p,33,12,Color("#1c1420",.82))
+  machinery(s,"valve",p,Vector2(61,68),Color("#8a8c88") if info.vented else Color.WHITE)
+  if not info.vented:
+   s.draw_circle(p-Vector2(0,46),5.0+.8*sin(s.tick*.15),Color("#fac780",.77))
+   for enemy in s.mobs:
+    var carrier:=Forge.foundry_link(s,enemy)
+    if carrier!=null:
+     heat_link(s,carrier.p-Vector2(0,63),enemy.p-Vector2(0,40))
+ elif info.has("kilns"):
+  var lit:=Forge.lit_kiln(s)
+  for k in info.kilns:
+   var p: Vector2=k.p
+   var lit_here: bool=not lit.is_empty() and k.id==lit.id
+   oval(s,p,47,15,Color("#1e1320",.84))
+   if k.hp>0:
+    machinery(s,"kiln",p,Vector2(92,103),Color.WHITE if lit_here else Color("#756f72"))
+    for i in int(k.hp):
+     s.draw_rect(Rect2(p+Vector2(-14.0+16.0*i,-111.0),Vector2(13,4)),Color("#ffc285") if lit_here else Color("#b4a4a4"))
+   else:
+    s.draw_line(p-Vector2(23,7),p+Vector2(16,2),Color("#82656a"),3.75,true)
+  if not lit.is_empty():
+   for enemy in s.mobs:
+    if Forge.protected_target(s,enemy):
+     heat_link(s,lit.p-Vector2(0,72),enemy.p-Vector2(0,62))
+
+static func snow_ring(s,p:Vector2,r:Vector2,tone:Color,alpha:float)->void:
+ oval(s,p,r.x,r.y,Color(tone,alpha*.29))
+ var arc:=PackedVector2Array()
+ for i in range(49):
+  var a:=TAU*float(i)/48.0
+  arc.append(p+Vector2(cos(a),sin(a))*r)
+ s.draw_polyline(arc,Color(tone,alpha),2.3,true)
+
+static func snow_scene(s)->void:
+ if s.snow_props.is_empty():
+  return
+ var state: Dictionary=s.snow_props
+ var frost:=Color("#a9efff")
+ var danger:=Color("#eeaa7a")
+ var warning: float=.45+.33*(1.0-float(s.area_warning)/float(Snow.WARN))
+ match s.journey_route:
+  "bridge":
+   if s.area_warning>0 or s.area_hit_life>0:
+    var y:float=state.laney
+    s.draw_rect(Rect2(45,y-31,1190,62),Color(danger,.20 if s.area_warning>0 else .40*s.area_hit_life/23.0))
+    for edge in [-31.0,31.0]:
+     s.draw_line(Vector2(56,y+edge),Vector2(1220,y+edge),Color(danger,warning),2.5,true)
+    for i in range(12):
+     var x:=60.0+fposmod(float(i*99)+state.dir*s.area_tick*4.0,1185.0)
+     s.draw_polyline(PackedVector2Array([Vector2(x-11.0*state.dir,y-7),Vector2(x,y),Vector2(x-11.0*state.dir,y+7)]),Color(frost,.8),2.2,true)
+  "beacon":
+   if s.area_warning>0 or s.area_hit_life>0:
+    s.draw_rect(Rect2(40,408,1200,185),Color("#64b1d5",.08+.12*warning))
+    for i in range(42):
+     var x:=70.0+fposmod(float(i*193)-s.area_tick*10.0,1160.0)
+     var y:=395.0+fposmod(float(i*27)+s.area_tick*1.5,191.0)
+     s.draw_line(Vector2(x,y),Vector2(x+14.0,y-4.0),Color(frost,.21+.30*warning),1.6,true)
+   for i in Snow.FIRES.size():
+    var p:Vector2=Snow.FIRES[i]
+    var lit:bool=state.fires[i]
+    if lit:
+     snow_ring(s,p,Snow.WARM_RADII,Color("#ffd487"),.59)
+    oval(s,p,25,9,Color("#222936",.95))
+    s.draw_polyline(PackedVector2Array([p+Vector2(-20,-24),p+Vector2(-10,-2),p+Vector2(10,-2),p+Vector2(20,-24)]),Color("#9aa4af"),3.7,true)
+    s.draw_line(p+Vector2(-21,-24),p+Vector2(21,-24),Color("#453e49"),6.0,true)
+    if lit:
+     var sway:=sin(s.area_tick*.16+i)*4.0
+     poly(s,[p+Vector2(-15,-26),p+Vector2(-10,-43),p+Vector2(sway,-59),p+Vector2(13,-39),p+Vector2(17,-25)],"#f39242")
+     poly(s,[p+Vector2(-8,-26),p+Vector2(sway,-46),p+Vector2(9,-26)],"#ffe6a0")
+  "aerie":
+   for center in state.rings:
+    var p:Vector2=center
+    snow_ring(s,p,Snow.LAND_RADII,danger,.76 if s.area_hit_life==0 else float(s.area_hit_life)/23.0)
+    for i in range(7):
+     var ray:=Vector2(cos(i*.9),sin(i*.9))*Snow.LAND_RADII
+     s.draw_polyline(PackedVector2Array([p,p+ray*.34+Vector2(-5,7),p+ray*.6+Vector2(11,-4),p+ray*.77]),Color(frost,.74),1.8,true)
+  "avalanche":
+   if s.area_warning>0:
+    s.draw_rect(Rect2(50,404,1180,192),Color(danger,.15*warning))
+    var edge:float=59.0 if state.dir>0 else 1221.0
+    for i in range(7):
+     var y:=417.0+float(i)*26.0
+     s.draw_polyline(PackedVector2Array([Vector2(edge,y-9),Vector2(edge+state.dir*27.0,y),Vector2(edge,y+9)]),Color(danger,.88),2.4,true)
+   if state.sweep:
+    for i in range(40):
+     var y:=397.0+float(i)*4.7
+     var x:float=state.front+sin(i*.37+s.area_tick*.23)*20.0
+     var length:=35.0+fposmod(float(i*23),111.0)
+     s.draw_line(Vector2(x,y),Vector2(x-state.dir*length,y+float(i%5)*1.5),Color(frost,.3+float(i%6)*.095),4.0,true)
+   for center in Snow.BANKS:
+    var p:Vector2=center
+    snow_ring(s,p,Snow.BANK_RADII,Color("#92e7d7"),.52)
+    poly(s,[p+Vector2(-43,2),p+Vector2(-34,-29),p+Vector2(-12,-41),p+Vector2(9,-30),p+Vector2(20,3)],"#4e5e71")
+    poly(s,[p+Vector2(-36,-25),p+Vector2(-32,-34),p+Vector2(-12,-43),p+Vector2(11,-31),p+Vector2(-5,-29),p+Vector2(-16,-23)],"#d4e1e5")
+
+static func abbey_scene(s)->void:
+ if s.abbey_props.is_empty():
+  return
+ var state:Dictionary=s.abbey_props
+ if s.journey_route=="priory":
+  for i in Abbey.POSTS.size():
+   var p:Vector2=Abbey.POSTS[i]
+   var charge:float=float(state.posts[i])/float(Abbey.CLAIM)
+   var lit:=charge<1.0
+   oval(s,p,30,12,Color("#191825",.88))
+   poly(s,[p+Vector2(-24,0),p+Vector2(-15,-15),p+Vector2(-15,-62),p+Vector2(15,-62),p+Vector2(15,-15),p+Vector2(24,0)],"#5c4c43")
+   HUD.bevel(s,Rect2(p+Vector2(-15,-70),Vector2(30,29)),5,Color("#f4aa5a") if lit else Color("#333544"),Color("#958371"),2)
+   if lit:
+    var wave:=.54+.13*sin(s.area_tick*.08+i)
+    var obstructed:=Abbey.wardens_near(s,p)
+    var tone:=Color("#e9ac68") if obstructed else Color("#9ee8d2")
+    snow_ring(s,p,Vector2(Abbey.RANGE,Abbey.RANGE),tone,wave)
+    if charge>0.0:
+     s.draw_arc(p,Abbey.RANGE+2.0,-PI/2,-PI/2+TAU*charge,36,Color("#e7ffec",.95),3.1,true)
+    var pulse:float=clampf(1.0-float(s.area_tick%146-109)/24.0,0.0,1.0)
+    if s.area_tick%146>=109 and pulse>0:
+     snow_ring(s,p,Vector2(280.0*maxf(.05,1.0-pulse),280.0*maxf(.05,1.0-pulse)),Color("#ffca87"),.44*pulse)
+ elif s.journey_route=="cathedral":
+  var p:Vector2=state.origin
+  if state.tell:
+   var warm:=.48+.26*sin(s.area_tick*.19)
+   snow_ring(s,p,Vector2(107,42),Color("#ffbc8e"),warm)
+   for i in range(3):
+    s.draw_arc(p-Vector2(0,37),45+i*13,PI+.56,TAU-.56,22,Color("#ffc9a8",warm*.86),2.4,true)
+  var radius:float=state.wave
+  if radius>0.0:
+   var aspect:=Vector2(radius,radius)/Abbey.WAVE_SCALE
+   for j in range(3):
+    var line:=PackedVector2Array()
+    var band:Vector2=aspect*(1.0-.035*j)
+    for i in range(73):
+     var angle:=TAU*i/72.0
+     line.append(p+Vector2(cos(angle),sin(angle))*band)
+    s.draw_polyline(line,Color("#ffe0a5",.81-j*.21),4.6-j*.9,true)
+
+static func front_scene(s)->void:
+ if s.front_props.is_empty():
+  return
+ var state:Dictionary=s.front_props
+ match s.journey_route:
+  "supply":
+   if not state.resolved:
+    for e in s.mobs:
+     if e.id==state.runner and e.hp>0:
+      var p:Vector2=e.p-Vector2(0,112+e.z)
+      s.draw_polyline(PackedVector2Array([p+Vector2(-10,-4),p+Vector2(-10,-16),p+Vector2(10,-16),p+Vector2(10,-4),p+Vector2(0,4),p+Vector2(-10,-4)]),Color("#ffd594"),2.8,true)
+      if state.retreat:
+       s.draw_line(p+Vector2(14,-6),p+Vector2(31,-6),Color("#ffd594"),2.8,true)
+      break
+   if state.retreat and not state.resolved:
+    snow_ring(s,Front.GOAL,Vector2(29,29),Color("#e5b58c"),.65)
+  "citadel":
+   var p:Vector2=state.horn
+   var live:bool=state.horn_hp>0
+   oval(s,p,29,11,Color("#171321",.87))
+   s.draw_line(p+Vector2(-14,0),p+Vector2(-11,-57 if live else -19),Color("#ad9477"),6.2,true)
+   s.draw_line(p+Vector2(-22,-17),p+Vector2(4,-17),Color("#57403b"),6.1,true)
+   if live:
+    poly(s,[p+Vector2(-25,-39),p+Vector2(-13,-38),p+Vector2(12,-62),p+Vector2(27,-59),p+Vector2(24,-31),p+Vector2(-7,-29)],"#b98150")
+    s.draw_line(p+Vector2(26,-63),p+Vector2(24,-30),Color("#ffc688"),4.1,true)
+    for i in state.horn_hp:
+     s.draw_rect(Rect2(p+Vector2(-15.0+16.0*i,-76),Vector2(13,4)),Color("#ffd396"))
+  "tomb":
+   for i in Front.PEDESTALS.size():
+    var p:Vector2=Front.PEDESTALS[i]
+    var active:bool=i==state.curse and (s.area_warning>0 or s.area_hit_life>0)
+    var c:=Color("#62e6aa") if active else Color("#5a796c")
+    oval(s,p,29,10,Color("#1b1a31",.89))
+    poly(s,[p+Vector2(-22,-3),p+Vector2(-13,-42),p+Vector2(6,-57),p+Vector2(17,-45),p+Vector2(24,-3)],"#514862")
+    s.draw_line(p+Vector2(-4,-31),p+Vector2(10,-42),c,3.0,true)
+    s.draw_line(p+Vector2(10,-42),p+Vector2(5,-17),c,3.0,true)
+    if active:
+     var alpha:float=.48+.18*sin(s.area_warning*.35) if s.area_warning>0 else float(s.area_hit_life)/23.0
+     snow_ring(s,p,Front.CROSS,c,alpha)
+     for j in range(6):
+      var offset:=Vector2.from_angle(TAU*j/6.0)*Front.CROSS*.74
+      s.draw_line(p+offset,p+offset-Vector2(0,11+5*sin(j+s.area_tick*.16)),Color(c,alpha*.86),2.0,true)
+
+static func end_scene(s)->void:
+ if s.end_props.is_empty():
+  return
+ var state:Dictionary=s.end_props
+ var active:bool=s.area_warning>0 or s.area_hit_life>0
+ for i in End.PRISMS.size():
+  var p:Vector2=End.PRISMS[i]
+  var energised:bool=active and state.index==i
+  var tone:=Color("#81f0c7") if state.reflected and energised else (Color("#ffa179") if energised else Color("#5b909e"))
+  oval(s,p,30,11,Color("#171d29",.90))
+  poly(s,[p+Vector2(-29,-3),p+Vector2(-15,-20),p+Vector2(17,-20),p+Vector2(29,-3)],"#6f6573")
+  poly(s,[p+Vector2(-21,-46),p+Vector2(0,-80),p+Vector2(22,-48),p+Vector2(0,-21)],tone.to_html())
+  s.draw_line(p+Vector2(0,-77),p+Vector2(5,-48),Color("#cbfde1",.78),2.8,true)
+  if not energised:continue
+  var end:float=1234.0 if state.face>0 else 48.0
+  var a:float=.41+.24*sin(s.area_tick*.24)
+  if s.area_warning>0:
+   s.draw_rect(Rect2(minf(p.x,end),p.y-End.LINE_HALF,absf(end-p.x),End.LINE_HALF*2.0),Color(tone,.21))
+   for y in [-End.LINE_HALF,End.LINE_HALF]:
+    s.draw_line(p+Vector2(0,y),Vector2(end,p.y+y),Color(tone,a),2.5,true)
+   var d:=absf(p.x-end)
+   for j in range(4):
+    var x:float=p.x+state.face*(30.0+fposmod(float(j*135)+s.area_tick*5.0,maxf(40.0,d-34.0)))
+    s.draw_polyline(PackedVector2Array([Vector2(x-10*state.face,p.y-10),Vector2(x,p.y),Vector2(x-10*state.face,p.y+10)]),Color(tone,a+.20),2.0,true)
+  else:
+   var f:float=float(s.area_hit_life)/float(End.LINE_TIME)
+   s.draw_line(p,Vector2(end,p.y),Color(tone,f*.38),17.0*f+2.0,true)
+   s.draw_line(p-Vector2(0,35),Vector2(end,p.y-35),Color(tone,f*.36),22.0*f+3.0,true)
+   s.draw_line(p-Vector2(0,35),Vector2(end,p.y-35),Color("#fff1d9",f*.75),10.0*f+2.0,true)
+
+static func adventure_warning(s)->void:
+ if s.journey_route.is_empty() or (s.area_warning==0 and s.area_hit_life==0):
+  return
+ var p: Vector2=s.area_target
+ var bright: float=.50+.20*sin(s.area_warning*.34)
+ var impact: bool=s.area_warning==0
+ var tone:=Color("#9aeb77") if s.area_pattern=="poison" else Color("#f2a671")
+ if s.area_pattern in ["rift","abyss","ordeal"]:
+  tone=Color("#e682ff")
+ if s.area_pattern in ["rail","bridge"]:
+  s.draw_rect(Rect2(95,p.y-42,1090,84),Color(tone,.19 if not impact else .39*s.area_hit_life/20.0))
+  s.draw_line(Vector2(95,p.y-42),Vector2(1185,p.y-42),Color(tone,bright),2,true)
+  s.draw_line(Vector2(95,p.y+42),Vector2(1185,p.y+42),Color(tone,bright),2,true)
+ else:
+  oval(s,p,s.area_radius,s.area_radius*.54,Color(tone,.17 if not impact else .51*s.area_hit_life/20.0))
+  rings(s,p,s.area_radius*2.0,tone,bright if not impact else s.area_hit_life/20.0)
 
 static func room_door(s)->void:
  if not door_checked:
@@ -139,10 +510,21 @@ static func room_door(s)->void:
   for side in [-1.0,1.0]:
    s.draw_line(at+Vector2(side*41.0,-120),base+Vector2(side*41.0,0),color,7.0,true)
  if s.exit_open:
-  HUD.write(s,at+Vector2(-69,-190),"结算" if s.room==s.ROOM_NAMES.size() else "下一关",18,HUD.IVORY,100,HORIZONTAL_ALIGNMENT_CENTER,4)
+  HUD.write(s,at+Vector2(-69,-190),"结算" if s.room==s.route_length() else "下一关",18,HUD.IVORY,100,HORIZONTAL_ALIGNMENT_CENTER,4)
 
 static func crossbow_guide(s,f)->void:
  var t:=clampf(float(f.age)/38.0,0.0,1.0)
+ if f.adventure_art==11:
+  var feet:Vector2=f.p+Vector2(f.face*Abbey.EMBER_REACH,0.0)
+  var limit:float=clampf(feet.x+660.0*f.face,41.0,1239.0)
+  var lane:=Rect2(minf(feet.x,limit),feet.y-29.0,absf(limit-feet.x),58.0)
+  s.draw_rect(lane,Color("#cf7661",.10+t*.14))
+  for k in [-29.0,29.0]:
+   s.draw_line(feet+Vector2(0,k),Vector2(limit,feet.y+k),Color("#efad93",.31+t*.47),1.6,true)
+  var crown:Vector2=f.p+Vector2(f.face*lerpf(39.0,Abbey.EMBER_REACH,t),-lerpf(137.0,Abbey.EMBER_HEIGHT,t))
+  s.draw_circle(crown,4.0+t*8.0,Color("#ffdba0",.44+t*.5))
+  s.draw_arc(crown,15.0+t*5.0,-1.12+t*TAU,2.6+t*TAU,22,Color("#ffb484",.39+t*.47),1.9,true)
+  return
  var muzzle: Vector2=f.p+Vector2(f.face*29.0,-36)
  var end:=Vector2(1225.0 if f.face>0 else 55.0,muzzle.y)
  s.draw_line(muzzle,end,Color("#ffc483",.20+t*.32),1.5,true)
@@ -150,6 +532,18 @@ static func crossbow_guide(s,f)->void:
 
 static func draw_bolts(s)->void:
  for b in s.bolts:
+  if bool(b.get("ember",false)):
+   var source:Vector2=b.p-Vector2(0,Abbey.EMBER_HEIGHT)
+   var energy:=float(b.life)*.20
+   for i in range(6):
+    var dx:float=(12.0+i*8.0)*b.face
+    var y:=sin(energy+float(i)*.7)*11.0
+    var node:=source-Vector2(dx,y)
+    s.draw_line(node,node-Vector2(b.face*13.0,-y*.32),Color("#ed8053",.77-float(i)*.09),2.2,true)
+   s.draw_circle(source,15.0,Color("#c95443",.43))
+   s.draw_circle(source,10.0,Color("#faad67",.77))
+   s.draw_circle(source,5.2,Color("#fff2ba"))
+   continue
   var at: Vector2=b.p-Vector2(0,36)
   var line:=Vector2(b.face*46.0,0)
   s.draw_line(at-line,at,Color("#c66b43",.42),6.0,true)
@@ -170,13 +564,30 @@ static func label(s,at: Vector2,t: String,size: int,col: Color=CREAM,width: floa
  s.draw_string(s.FontR,at,t,align,width,size,col)
 static func land_fill(s,points: Array,color: String)->void:
  poly(s,points,Color(color))
+static func room_plate_path(s,room_number: int)->String:
+ var art_id: int=s.room_art(room_number)
+ var path: String="res://assets/rooms/%s.webp"%ROOM_ART[clampi(art_id-1,0,ROOM_ART.size()-1)]
+ if art_id>=8:
+  var alt: bool=s.area_pattern in ["poison","rail","beacon","clergy","supply","rift"] if room_number==1 or room_number==s.route_length() else posmod(s.journey_seed+room_number,2)==0
+  path="res://assets/rooms/region_%d%s.webp"%[art_id,"_alt" if alt else ""]
+  if not ResourceLoader.exists(path):
+   path="res://assets/rooms/region_%d.webp"%art_id
+ var focus_path:=Forest.plate_for(s,room_number)
+ if focus_path.is_empty(): focus_path=Forge.plate_for(s,room_number)
+ if focus_path.is_empty(): focus_path=Snow.plate_for(s,room_number)
+ if focus_path.is_empty(): focus_path=Abbey.plate_for(s,room_number)
+ if focus_path.is_empty(): focus_path=Front.plate_for(s,room_number)
+ if focus_path.is_empty(): focus_path=End.plate_for(s,room_number)
+ return focus_path if not focus_path.is_empty() and ResourceLoader.exists(focus_path) else path
+
 static func landscape(s) -> void:
- if plate_room!=s.room:
-  plate_room=s.room
-  var path:="res://assets/rooms/%s.webp"%ROOM_ART[clampi(s.room-1,0,ROOM_ART.size()-1)]
-  plate=load(path) if ResourceLoader.exists(path) else null
+ var art_id: int=s.room_art()
+ var plate: Texture2D=s.room_plates.current_texture()
  if plate!=null:
   s.draw_texture_rect(plate,Rect2(0,0,1280,720),false)
+  if art_id>=8 and s.room>1:
+   var atmosphere:=Color("#265b4c") if art_id==8 else (Color("#5f3055") if art_id>=11 else Color("#365274"))
+   s.draw_rect(Rect2(0,0,1280,720),Color(atmosphere,.08*float(s.room-1)))
   # Fade only the HUD edge, leaving the rendered fighting plane visible.
   for i in range(10):
    s.draw_rect(Rect2(0,608+i*12,1280,12),Color("#0c1821",float(i)*.019))
@@ -307,7 +718,9 @@ static func person(s,f)->void:
   light=Color(.55,.83,1.0,clampf(float(f.total()-f.age)*.06,.0,.56))
  elif hero and f.move=="dodge" and f.invulnerable():
   light=Color(.61,.88,1.12,.80)
- if hero and draw_solo_sprite(s,f,anim,light):
+ if not hero and f.adventure_art>=8 and draw_adventure_foe(s,f,light):
+  pass
+ elif hero and draw_solo_sprite(s,f,anim,light):
   pass
  elif not hero and tex!=null and (f.impact_age>0 or f.z>4) and (f.move=="" or f.is_broken()):
   draw_reaction(s,f,tex,light)
@@ -341,6 +754,156 @@ static func person(s,f)->void:
    var reach: float=f.strike_reach()
    var x: float=f.p.x if f.face>0 else f.p.x-reach
    s.draw_rect(Rect2(x,feet.y-float(a[6]),reach,a[6]-a[5]),Color(1,.30,.27,.7) if f.live() else Color(1,.65,.24,.42),false,2)
+static func draw_thornhound(s,f,light: Color)->bool:
+ var tex:=Motion.clip_frame("bramble_bite",0)
+ if f.move in ["wolf_lunge","alpha_bite"]:
+  var age: float=f.visual_age(s.render_fraction)
+  var row: Array=Fighter.Action[f.move]
+  var onset: float=row[0]
+  var active: float=row[1]
+  var end: float=row[2]
+  var pose:=floori(age*11.0/onset) if age<onset else (11+floori((age-onset)*3.0/active) if age<onset+active else 14+floori((age-onset-active)*6.0/(end-onset-active-1.0)))
+  tex=Motion.clip_frame("bramble_bite",pose)
+ elif f.walking:
+  var stride:=Motion.clip_frame("bramble_run",Motion.loop_index(f.gait(s.render_fraction,124.0)+.17))
+  if stride!=null:
+   tex=stride
+ if tex==null:
+  return false
+ var foot: Vector2=f.visual_p(s.render_fraction)+camera_offset(s)-Vector2(0,f.visual_z(s.render_fraction))
+ var lean:=0.0
+ if f.impact_age>0 and f.move=="":
+  lean=-float(f.impact_age)*.005
+ s.draw_set_transform(foot,float(f.face)*lean,Vector2(-f.face,1.0))
+ var size:=1.50 if f.forest_alpha else 1.0
+ var bounds:=Rect2(Vector2(-110,-132)*size,Vector2(219,146)*size)
+ for dir in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
+  s.draw_texture_rect(tex,Rect2(bounds.position+dir*1.5,bounds.size),false,Color(.055,.039,.063,.76))
+ if f.forest_alpha and f.super_armor():
+  for dir in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN,Vector2.UP]:
+   s.draw_texture_rect(tex,Rect2(bounds.position+dir*2.1,bounds.size),false,Color(1.3,1.07,.63,.43))
+ s.draw_texture_rect(tex,bounds,false,light*Color(1.10,1.07,1.03,1.0))
+ s.draw_set_transform(camera_offset(s))
+ return true
+
+static func draw_abyss_duelist(s,f,light: Color)->bool:
+ var pose:=Motion.abyss_lance_pose(f.visual_age(s.render_fraction)) if f.move=="abyss_lance" else 0
+ var tex:=Motion.clip_frame("abyss_lance",pose)
+ if tex==null:
+  return false
+ var p: Vector2=f.visual_p(s.render_fraction)+camera_offset(s)-Vector2(0,f.visual_z(s.render_fraction))
+ var sway: float=f.visual_walk(s.render_fraction)*sin(f.gait(s.render_fraction,112.0)*TAU)*2.8 if f.move=="" else 0.0
+ s.draw_set_transform(p+Vector2(0,sway),0.0,Vector2(-f.face,1.0))
+ var box_at:=Rect2(-168,-226,336,249)
+ for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN,Vector2.UP]:
+  s.draw_texture_rect(tex,Rect2(box_at.position+side*2.0,box_at.size),false,Color(.04,.03,.07,.8))
+ if f.super_armor():
+  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN,Vector2.UP]:
+   s.draw_texture_rect(tex,Rect2(box_at.position+side*2.15,box_at.size),false,Color(1.33,1.01,.61,.38))
+ s.draw_texture_rect(tex,box_at,false,light)
+ s.draw_set_transform(camera_offset(s))
+ return true
+
+static func draw_chapel_caster(s,f,light:Color)->bool:
+ var age:float=f.visual_age(s.render_fraction)
+ var index:=Motion.chapel_cast_pose(age) if f.move=="sentry_fire" else 0
+ var tex:=Motion.clip_frame("chapel_cast",index)
+ if tex==null:return false
+ var p:Vector2=f.visual_p(s.render_fraction)+camera_offset(s)-Vector2(0,f.visual_z(s.render_fraction))
+ var gait_shift:float=sin(f.gait(s.render_fraction,128.0)*TAU)*f.visual_walk(s.render_fraction) if f.move=="" else 0.0
+ var box:=Rect2(-142,-172,284,190)
+ s.draw_set_transform(p+Vector2(0,gait_shift*1.7),0.0,Vector2(-f.face,1.0))
+ for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
+  s.draw_texture_rect(tex,Rect2(box.position+side*1.6,box.size),false,Color(.038,.029,.064,.81))
+ if f.super_armor():
+  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+   s.draw_texture_rect(tex,Rect2(box.position+side*1.85,box.size),false,Color(1.20,.90,.54,.37))
+ s.draw_texture_rect(tex,box,false,light)
+ s.draw_set_transform(camera_offset(s))
+ return true
+
+static func draw_stone_gargoyle(s,f,light:Color)->bool:
+ var age:float=f.visual_age(s.render_fraction)
+ var frame:=Motion.stone_stoop_pose(age) if f.move=="gargoyle_stoop" else 0
+ var tex:=Motion.clip_frame("stone_stoop",frame)
+ if f.walking and f.move=="":
+  var stride:=Motion.clip_frame("stone_walk",Motion.loop_index(f.gait(s.render_fraction,121.0)+.15))
+  if stride!=null:tex=stride
+ if tex==null:return false
+ var p:Vector2=f.visual_p(s.render_fraction)+camera_offset(s)-Vector2(0,f.visual_z(s.render_fraction))
+ var box:=Rect2(-142,-170,284,189)
+ s.draw_set_transform(p,0.0,Vector2(-f.face,1.0))
+ for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+  s.draw_texture_rect(tex,Rect2(box.position+side*1.5,box.size),false,Color(.04,.055,.11,.82))
+ s.draw_texture_rect(tex,box,false,light*Color(1.10,1.10,1.10,1.0))
+ s.draw_set_transform(camera_offset(s))
+ return true
+
+static func draw_frost_dragon(s,f,light:Color)->bool:
+ var age:float=f.visual_age(s.render_fraction)
+ var frame:=Motion.frost_dive_pose(age) if f.move=="warden_sky" else 0
+ var tex:=Motion.clip_frame("frost_dive",frame)
+ if tex==null:return false
+ var p:Vector2=f.visual_p(s.render_fraction)+camera_offset(s)-Vector2(0,f.visual_z(s.render_fraction))
+ var step:float=sin(f.gait(s.render_fraction,176.0)*TAU)*f.visual_walk(s.render_fraction) if f.move=="" else 0.0
+ var box:=Rect2(-216,-264,432,289)
+ s.draw_set_transform(p+Vector2(0,step*.85),0.0,Vector2(-f.face,1.0))
+ for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+  s.draw_texture_rect(tex,Rect2(box.position+side*2.0,box.size),false,Color(.04,.055,.11,.79))
+ if f.super_armor():
+  for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+   s.draw_texture_rect(tex,Rect2(box.position+side*2.1,box.size),false,Color(1.28,1.05,.54,.44))
+ s.draw_texture_rect(tex,box,false,light)
+ s.draw_set_transform(camera_offset(s))
+ return true
+
+static var adventure_figures: Dictionary={}
+static func draw_adventure_foe(s,f,light: Color)->bool:
+ if f.adventure_art==8 and (f.type=="raider" or f.forest_alpha) and draw_thornhound(s,f,light):
+  return true
+ var code: int=f.adventure_art
+ if code==11 and f.type=="sentry" and draw_chapel_caster(s,f,light):
+  return true
+ if code==10 and f.type=="raider" and f.move in ["gargoyle_stoop",""] and draw_stone_gargoyle(s,f,light):
+  return true
+ if code==10 and f.type=="warden" and f.move in ["warden_sky",""] and draw_frost_dragon(s,f,light):
+  return true
+ if code==13 and f.type=="warden" and f.move in ["abyss_lance",""] and draw_abyss_duelist(s,f,light):
+  return true
+ if not adventure_figures.has(code):
+  var path:="res://assets/crew/region_%d.webp"%code
+  adventure_figures[code]=load(path) if ResourceLoader.exists(path) else null
+ var variant: int=code+100 if f.type in (["guard","crusher","warden"] if code in [8,10,11] else (["raider"] if code==13 else ["sentry","raider"])) else code
+ if not adventure_figures.has(variant):
+  var alternate:="res://assets/crew/region_%d_alt.webp"%code
+  adventure_figures[variant]=load(alternate) if ResourceLoader.exists(alternate) else adventure_figures[code]
+ var art: Texture2D=adventure_figures[variant]
+ if art==null:
+  return false
+ var height: float=(168.0 if variant>=100 else 105.0) if code==8 else (232.0 if f.type=="warden" else (168.0 if f.type=="crusher" else 148.0))
+ var width: float=height*art.get_width()/float(art.get_height())
+ var p: Vector2=f.visual_p(s.render_fraction)+camera_offset(s)-Vector2(0,f.visual_z(s.render_fraction))
+ var lean:=0.0
+ if f.move in Fighter.Action:
+  var row: Array=Fighter.Action[f.move]
+  lean=Motion.support_transfer(f.visual_age(s.render_fraction),float(row[0]),14.0,4.0,float(row[2])-1.0)*.12
+ elif f.impact_age>0:
+  lean=float(f.impact_age)/15.0*-.12
+ var lift: float=absf(sin(f.gait(s.render_fraction,115.0)*TAU))*5.0*f.visual_walk(s.render_fraction)
+ s.draw_set_transform(p-Vector2(0,lift),float(f.face)*lean,Vector2(-f.face,1.0))
+ var bounds:=Rect2(-width*.52,-height,width,height)
+ for direction in [Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
+  s.draw_texture_rect(art,Rect2(bounds.position+direction*1.5,bounds.size),false,Color(.055,.039,.068,.75))
+ if f.super_armor():
+  for i in range(8):
+   s.draw_texture_rect(art,Rect2(bounds.position+Vector2.from_angle(i*TAU/8.0)*1.7,bounds.size),false,Color(1.35,1.08,.65,.31))
+ var body_light:=light
+ if code==8 and light==Color.WHITE:
+  body_light=Color(1.13,1.10,1.06)
+ s.draw_texture_rect(art,bounds,false,body_light)
+ s.draw_set_transform(camera_offset(s))
+ return true
+
 static func armor_edge(s,f,key: String,pose: int,destination: Rect2,opacity:=1.0)->void:
  if f.hp<=0 or f.echo_actor or not f.super_armor():
   return
@@ -391,26 +954,11 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  var scale: float=1.09+(f.p.y-510)*.00062
  feet.y+=Motion.walk_sole_offset(key,index)*scale
  var face: int=f.face if f.move!="dodge" or absf(f.dodge_dir.x)<.22 else int(signf(f.dodge_dir.x))
- var pose:=0.0
+ var weight_shift:=Vector2.ZERO
  if f.move in Motion.MOVES:
   var row: Array=Fighter.Action[f.move]
-  var active_onset: int=row[0]
-  var active_length: int=row[1]
-  if f.move=="rapid_thrust" and f.rapid_pulse()>=0:
-   var pulse: Array=f.attack_row()
-   active_onset=int(pulse[0])
-   active_length=int(pulse[1])
-  if f.move!="rapid_thrust" or f.rapid_pulse()>=0:
-   pose=Motion.accent(f.move,f.age,active_onset,active_length)
-  if f.move in ["pike3","spear_lift","pikeheavy","tide_break"]:
-   pose*=1.35
-  elif f.move in ["eddy_cast","ritual_cast"]:
-   pose=0.0
- var angle:=pose*.105
- if f.move in ["spear_lift","sky_chase"]:
-  angle=-pose*.22
- elif f.move in ["pike_dive","tide_break"]:
-  angle=pose*.24
+  weight_shift=Motion.body_pose(f.move,f.visual_age(s.render_fraction),row[0],row[1],row[2])
+ var angle:=weight_shift.y
  if f.move=="hurt":
   var settle:=1.0-smoothstep(.18,.96,float(f.age)/float(f.hurt_length))
   angle=-float(f.impact_face*face)*settle*.12
@@ -419,12 +967,14 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
   for n in range(1,4):
    s.draw_set_transform(feet-f.dodge_dir*(n*14.0+blur*5),0,Vector2(scale*face,scale))
    s.draw_texture_rect(tex,Rect2(-120,-194,314,208),false,Color(.42,.76,1.0,blur*.23/float(n)))
- feet.x+=face*pose*9.0
- if absf(pose)>.78 and f.move!="":
-  s.draw_set_transform(feet-Vector2(face*pose*18.0,0),float(face)*angle*.60,Vector2(scale*face,scale))
-  s.draw_texture_rect(tex,Rect2(-120,-194,314,208),false,Color(.39,.79,.85,.16))
- s.draw_set_transform(feet,float(face)*angle,Vector2(scale*face*(1.0+pose*.045),scale*(1.0-pose*.028)))
+ feet.x+=face*weight_shift.x
+ s.draw_set_transform(feet,float(face)*angle,Vector2(scale*face,scale))
  var sprite_bounds:=Rect2(-120,-194,314,208)
+ if f.move in ["pike1","pike2","pike3","pikeheavy","spear_lift","rapid_thrust"] and f.z<.5:
+  var elapsed: float=f.visual_age(s.render_fraction)
+  var rest: float=maxf(1.0-smoothstep(0.0,4.0,elapsed),smoothstep(float(f.total())-7.0,float(f.total())-1.0,elapsed))
+  # Standing and attack templates share a ground line, but their atlas boxes differ.
+  sprite_bounds=Rect2(sprite_bounds.position.lerp(Vector2(-137,-180),rest),sprite_bounds.size.lerp(Vector2(314,194),rest))
  s.draw_texture_rect(tex,sprite_bounds,false,light)
  armor_edge(s,f,key,index,sprite_bounds)
  s.draw_set_transform(camera_offset(s))
@@ -704,16 +1254,66 @@ static func rings(s,p: Vector2,width: float,c: Color,opacity: float)->void:
    var a:=TAU*n/48.0
    line.append(p+Vector2(cos(a)*r,sin(a)*r*.33))
   s.draw_polyline(line,Color(c,opacity*(.72-i*.11)),4.1-i*.75,true)
+static func abyss_lane(s,f,active: bool)->void:
+ var data: Array=Fighter.Action.abyss_lance
+ var head: Vector2=f.p
+ var face: float=f.face
+ var far: float=data[3]
+ var half: float=data[4]
+ var size_x: float=far+15.0
+ var x_min: float=head.x-15.0 if face>0.0 else head.x-far
+ var plane:=Rect2(x_min,head.y-half,size_x,half*2.0)
+ var outer:=Color("#bf61fa")
+ var thin:=Color("#ead3ff")
+ if not active:
+  var pct:=clampf(float(f.age)/float(data[0]),0.0,1.0)
+  s.draw_rect(plane,Color(outer,.12+.12*pct))
+  s.draw_rect(plane,Color(outer,.71),false,2.4,true)
+  for i in range(4):
+   var at:=head+Vector2(face*(45.0+85.0*i),0.0)
+   var shine:=.18+.59*smoothstep(float(i)*.20,float(i)*.20+.26,pct)
+   s.draw_polyline(PackedVector2Array([at-Vector2(face*7,-12),at+Vector2(face*8,0),at-Vector2(face*7,12)]),Color(thin,shine),2.8,true)
+  return
+ var time:=float(f.age)-float(data[0])
+ if time<0 or time>float(data[1])+9.0:
+  return
+ var fade:=1.0-smoothstep(2.0,float(data[1])+9.0,time)
+ if fade<=.001:
+  return
+ var end:=head+Vector2(face*far,0)
+ s.draw_rect(plane,Color(outer,fade*.17))
+ var a:=head-Vector2(0,53.0+f.z)
+ var b:=end-Vector2(0,53.0+f.z)
+ poly(s,[a+Vector2(0,16.0*fade),b+Vector2(-face*23.0,8.0*fade),b+Vector2(face*7.0,0),b+Vector2(-face*21.0,-9.0*fade),a-Vector2(0,16.0*fade)],Color(outer,.79*fade))
+ s.draw_line(a,b,Color(thin,fade*.97),maxf(1.0,6.0*fade),true)
+ for i in range(8):
+  var tip:=a.lerp(b,float(i)/8.0)+Vector2(face*time*2.1,(i%2*2-1)*(time*2.4+6.0))
+  s.draw_line(tip-Vector2(face*(12.0+i%3*6.0),0),tip,Color(outer,.71*fade),2,true)
+
 static func telegraph(s,f)->void:
  var a: Array=Fighter.Action[f.move]
  var width: float=a[3]+15
- if f.move=="warden_stomp":
+ if f.move=="furnace_step":
+  rings(s,f.p,63.0,Color("#e8ac72"),.63)
+  label(s,f.p+Vector2(-62,-215),"转向炉心",18,GOLD,124,HORIZONTAL_ALIGNMENT_CENTER)
+  return
+ if f.move=="abyss_lance":
+  abyss_lane(s,f,false)
+  return
+ if f.move=="alpha_howl":
+  var progress:=clampf(float(f.age)/43.0,0.0,1.0)
+  rings(s,f.p,45.0+86.0*progress,Color("#efb189"),.48+.32*progress)
+  label(s,f.p+Vector2(-60,-215),"召唤狼群",18,GOLD,120,HORIZONTAL_ALIGNMENT_CENTER)
+  return
+ if f.move in ["wolf_lunge","alpha_bite"]:
+  width+=79.0 if f.move=="wolf_lunge" else 144.0
+ if f.move in ["warden_stomp","warden_bell"]:
   var amount:=clampf(float(f.age)/38.0,0.0,1.0)
-  oval(s,f.p,225,103,Color("#db644c",.16+.15*amount))
+  oval(s,f.p,float(a[3]),float(a[4]),Color("#db644c",.16+.15*amount))
   var loop:=PackedVector2Array()
   for i in range(49):
    var t:=float(i)*TAU/48.0
-   loop.append(f.p+Vector2(225.0*cos(t),103.0*sin(t)))
+   loop.append(f.p+Vector2(float(a[3])*cos(t),float(a[4])*sin(t)))
   s.draw_polyline(loop,Color("#ffc193",.78),2.4,true)
   rings(s,f.p,224.0*(1.0-.54*amount),Color("#f6aa72"),.75)
   return
@@ -734,6 +1334,10 @@ static func telegraph(s,f)->void:
  if f.move=="sweep":
   label(s,Vector2(f.p.x-89,f.p.y-246),"跳过横扫",21,GOLD,178,HORIZONTAL_ALIGNMENT_CENTER)
 static func strike(s,f)->void:
+ if f.move=="abyss_lance":
+  return
+ if f.move in ["wolf_lunge","alpha_bite","alpha_howl"]:
+  return
  if f.type=="hero" and f.move in Motion.MOVES:
   solo_effect(s,f)
   return
@@ -756,19 +1360,54 @@ static func strike(s,f)->void:
  if s.debug_boxes:
   var body_depth: float=a[4]
   s.draw_rect(Rect2(f.p.x if f.face>0 else f.p.x-reach,f.p.y-body_depth,reach,body_depth*2),Color(col,.75),false,2)
+static func boss_break_fx(s,feet: Vector2,z: float,t: float)->void:
+ # One fracture, then flying armor fragments and a readable world-space cue.
+ var center:=feet-Vector2(0,83+z)
+ var fade:=1.0-smoothstep(.22,1.0,t)
+ var blast:=1.0-smoothstep(.04,.42,t)
+ var radius:=lerpf(29.0,227.0,1.0-pow(1.0-t,2.7))
+ rings(s,feet,radius,Color("#76e4ea"),.88*fade)
+ if blast>0.0:
+  var reach:=lerpf(39.0,156.0,1.0-pow(1.0-t,4.0))
+  for i in 6:
+   var axis:=Vector2.from_angle(.19+float(i)*TAU/6.0)
+   var side:=axis.orthogonal()
+   poly(s,[center+side*6.0,center+axis*reach,center-side*6.0,center-axis*18.0],Color("#a5ffff",blast*.68))
+  oval(s,center,35.0*blast,20.0*blast,Color("#fff5ce",blast*.75))
+ for i in 12:
+  var direction:=Vector2.from_angle(.17+float(i)*2.4)
+  var point:=center+direction*(19.0+sqrt(t)*(80.0+float(i%4)*24.0))+Vector2(0,58.0*t*t)
+  var spin:=direction.rotated(t*float(3+i%4))
+  var side:=spin.orthogonal()
+  var extent:=8.0+float(i%3)*3.0
+  poly(s,[point+spin*extent,point+side*4.0,point-spin*extent*.75,point-side*3.0],Color("#e5b871" if i%3==0 else "#95f1eb",fade*.91))
+ var title_pos:=Vector2(clampf(feet.x,113,1167),feet.y-z-174.0-22.0*smoothstep(0.0,.7,t))
+ var title_alpha:=1.0-smoothstep(.60,1.0,t)
+ var width:=172.0+38.0*blast
+ var title_center:=title_pos-Vector2(0,14)
+ poly(s,[title_center-Vector2(width*.5,0),title_center-Vector2(width*.40,24),
+  title_center+Vector2(width*.40,-24),title_center+Vector2(width*.5,0),
+  title_center+Vector2(width*.40,19),title_center+Vector2(-width*.40,19)],Color("#12252c",title_alpha*.88))
+ s.draw_line(title_center+Vector2(-width*.31,19),title_center+Vector2(width*.31,19),Color("#7bd9d8",title_alpha*.89),1.7,true)
+ HUD.write(s,title_pos-Vector2(95.0,2.0),"已击破",34,Color("#d8fffa",title_alpha),190,HORIZONTAL_ALIGNMENT_CENTER,6)
+
 static func particles(s)->void:
  for item in s.fx:
   var p: Vector2=item.p
   if item.kind=="armor":
    rings(s,p,52,Color("#ffbe69"),float(item.life)/12.0*.67)
    continue
-  if item.kind=="shatter":
-   var t:=1.0-float(item.life)/27.0
-   rings(s,p,lerpf(35.0,206.0,sqrt(t)),Color("#fae0ad"),(1.0-t)*.90)
-   for i in range(11):
-    var direction:=Vector2.from_angle(i*TAU/11.0)
-    var point:=p-Vector2(0,51)+direction*(20+t*122)
-    s.draw_line(point,point+direction*lerpf(19.0,3.0,t),Color("#ffe9b1",1.0-t),2.8,true)
+  if item.kind=="boss_break":
+   boss_break_fx(s,p,float(item.z),1.0-float(item.life)/float(s.BREAK_FX_TICKS))
+   continue
+  if item.kind=="search_reveal":
+   var t:=1.0-float(item.life)/32.0
+   var tint:Color={1:Color("#96daef"),2:Color("#db9cf9"),4:Color("#ffb86e"),5:Color("#ff7f68")}.get(item.tier,Color("#e8d9bc"))
+   rings(s,p,lerpf(30.,115.,sqrt(t)),tint,(1.0-t)*.8)
+   for i in range(10 if item.tier>=4 else 6):
+    var drift: float=float(i-2)*6.0
+    var hi:=Vector2(drift,-9.0-65.0*t)
+    s.draw_line(p+hi,p+hi+Vector2(drift*.15,-15.0*(1.0-t)),Color(tint,(1.0-t)*.8),2.0,true)
    continue
   if item.kind=="halo":
    rings(s,p,float(item.width),TINTS[item.slot],minf(1,item.life/15.0))
@@ -826,9 +1465,16 @@ static func particles(s)->void:
 static func hud(s)->void:
  var foe: Fighter=s.hud_enemy()
  if foe!=null:
-  HUD.health_target(s,foe,portrait(foe.type))
- HUD.write(s,Vector2(881,47),s.ROOM_NAMES[s.room-1],23,HUD.IVORY,269,HORIZONTAL_ALIGNMENT_RIGHT)
- HUD.write(s,Vector2(1154,47),"%02d/%02d"%[s.room,s.ROOM_NAMES.size()],15,HUD.GOLD,50,HORIZONTAL_ALIGNMENT_CENTER)
+  var mug: Texture2D=portrait(foe.type)
+  if foe.adventure_art==8 and (foe.forest_alpha or foe.type=="raider"):
+   if not adventure_figures.has(8):
+    adventure_figures[8]=load("res://assets/crew/region_8.webp")
+   mug=adventure_figures[8]
+  elif foe.adventure_art>=8 and adventure_figures.get(foe.adventure_art)!=null:
+   mug=adventure_figures[foe.adventure_art]
+  HUD.health_target(s,foe,mug)
+ HUD.write(s,Vector2(881,47),s.ROOM_NAMES[s.room-1] if s.journey_route.is_empty() else s.adventure_title(),23,HUD.IVORY,269,HORIZONTAL_ALIGNMENT_RIGHT)
+ HUD.write(s,Vector2(1154,47),"%02d/%02d"%[s.room,s.route_length()],15,HUD.GOLD,50,HORIZONTAL_ALIGNMENT_CENTER)
  var sound_origin:=Vector2(1230,38)
  poly(s,[sound_origin+Vector2(-11,-4),sound_origin+Vector2(-5,-4),sound_origin+Vector2(2,-10),sound_origin+Vector2(2,10),sound_origin+Vector2(-5,4),sound_origin+Vector2(-11,4)],HUD.BONE)
  if s.muted:
@@ -847,6 +1493,8 @@ static func hud(s)->void:
  var ticks_left: Dictionary={"lift":s.hero.skill_cd,"skill":s.hero.second_cd,"dodge":s.hero.dodge_cd,"launch":s.hero.lift_cd,"rush":s.hero.rush_cd,"eddy":s.hero.eddy_cd,"chase":s.hero.chase_cd,"break":s.hero.break_cd,"ult":s.hero.ult_cd}
  var full_cd: Dictionary={"lift":s.RAPID_CD,"skill":s.SECOND_CD,"dodge":s.DODGE_CD,"launch":s.LIFT_CD,"rush":s.RUSH_CD,"eddy":s.EDDY_CD,"chase":s.CHASE_CD,"break":s.BREAK_CD,"ult":s.ULT_CD}
  for key in s.Pad:
+  if not s.action_unlocked(key):
+   continue
   var art_key: String="dive" if key=="skill" and s.hero.z>1.0 else key
   var tex: Texture2D=Motion.clip_frame("skills",SKILL_ICONS[art_key]) if SKILL_ICONS.has(art_key) else NEW_SKILL_ICONS.get(art_key)
   var ticks: float=float(ticks_left.get(key,0))
@@ -893,7 +1541,7 @@ static func overlay(s)->void:
  HUD.badge(s,Vector2(640,380),9.0,Color("#6b5347"),HUD.GOLD)
  HUD.bevel(s,Rect2(465,482,350,69),13,Color("#301f26"),HUD.BRASS,2.0)
  HUD.bevel(s,Rect2(471,488,338,57),10,Color("#231922"),Color("#80624c7f"))
- HUD.write(s,Vector2(467,523),{"title":"进入外堤","lost":"再次上岸","won":"再打一轮"}[s.phase],25,HUD.IVORY,346,HORIZONTAL_ALIGNMENT_CENTER,4)
+ HUD.write(s,Vector2(467,523),{"title":"前往灰鹭港","lost":"回到灰鹭港","won":"回到灰鹭港"}[s.phase],25,HUD.IVORY,346,HORIZONTAL_ALIGNMENT_CENTER,4)
  if s.phase=="title" and not s.preview_build:
   HUD.bevel(s,Rect2(1030,37,203,54),9,Color("#1c161cde"),HUD.BRASS)
   HUD.write(s,Vector2(1030,70),"检查更新",20,HUD.IVORY,203,HORIZONTAL_ALIGNMENT_CENTER,4)

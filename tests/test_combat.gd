@@ -212,7 +212,8 @@ func run()->void:
  s.phase="title"
  finger(0,Vector2(630,512),true)
  finger(0,Vector2(630,512),false)
- check(s.phase=="fight","title works by touch")
+ check(s.phase=="harbor","title opens the harbor by touch")
+ s.start_run()
  finger(4,Vector2(130,582),true)
  var d:=InputEventScreenDrag.new()
  d.index=4
@@ -543,6 +544,10 @@ func run()->void:
  action("launch")
  advance(17)
  check(b.is_broken() and b.poise==0 and not b.super_armor() and b.z>0.0,"breaking hit stops boss attacks and launches normally")
+ check(s.fx.filter(func(event):return event.kind=="boss_break").size()==1,"breaking hit spawns exactly one distinct visual")
+ check(s.audio.has("boss_break") and s.audio.boss_break.get_length()>.4,"boss break has its own sound")
+ s.damage_poise(b,99)
+ check(s.fx.filter(func(event):return event.kind=="boss_break").size()==1,"hits during break cannot spawn another break visual")
  b.stagger=99
  b.juggle_age=99
  b.z=19.0
@@ -693,9 +698,24 @@ func run()->void:
   for other in s.Pad:
    if id!=other:
     check(s.Pad[id].distance_to(s.Pad[other])>=s.PadR[id]+s.PadR[other],"new thumb buttons leave existing targets clear: "+id+" "+other)
+ # The new multiplier applies to every ordinary enemy and elite, but never to the boss or player.
+ var prior_waves: Array=[[127,136,192],[149,177,149,160],[231,160,160,220],[254,254,188,180],[251,144,157],[213,149,248],[925,153,190]]
+ s.start_run()
+ for stage_index in prior_waves.size():
+  s.room=stage_index+1
+  s.spawn_wave()
+  for j in prior_waves[stage_index].size():
+   var multiplier:=2.5 if s.mobs[j].type=="warden" else 1.75
+   check(s.mobs[j].max_hp==roundi(prior_waves[stage_index][j]*multiplier),"encounter HP increase is exact for room %d actor %d"%[s.room,j])
+ # Each contact is aligned with a deliberate key pose, and reaches the matching rest frame.
+ for key in ["pikeheavy","spear_lift","pike_dive","tide_break"]:
+  var row: Array=Fighter.Action[key]
+  check(motion.pose_index(key,row[0],row[0],row[1],row[2])>=10,"contact has fully committed body pose: "+key)
+  check(motion.body_pose(key,float(row[2]),row[0],row[1],row[2]).is_zero_approx(),"art settles within the action: "+key)
+ check(motion.pose_index("rapid_thrust",24,10,0,43)==17,"third stab reaches the extended key pose")
  # Basic-only holding, no skill or dodge, through the actual rooms.
  s.start_run()
- check(s.hero.hp==200 and s.hero.max_hp==200 and s.mobs[0].max_hp==127,"initial health and measured +8% first monster vitality")
+ check(s.hero.hp==200 and s.hero.max_hp==200 and s.mobs[0].max_hp==222,"initial hero HP stays at 200; first mob gets +75%")
  check(s.ULT_CD==1224 and s.ULT_CD>s.EDDY_CD and Fighter.Action.tide_break[7]>Fighter.Action.pikeheavy[7] and Fighter.Action.pikeheavy[7]>Fighter.Action.pike3[7],"damage and cooldown ladder reflects heavy attacks")
  s.touch(6,s.Pad.attack,true)
  var suffered:=false
@@ -723,35 +743,42 @@ func run()->void:
  s.start_run()
  var max_room:=1
  var saw_break:=false
- for i in 7700:
+ for i in 15000:
   if s.phase=="fight":
    s.autoplay()
    var closest: Fighter=null
    for m2 in s.mobs:
     if m2.hp>0 and (closest==null or s.hero.p.distance_squared_to(m2.p)<s.hero.p.distance_squared_to(closest.p)):
      closest=m2
-   if closest!=null and closest.move in ["enemy","guard","boss","sweep","crusher_slam","warden_charge","warden_stomp","raider_counter","guard_counter","warden_counter"]:
-    var a: Array=Fighter.Action[closest.move]
-    var ground_attack: bool=closest.move in ["sweep","warden_stomp"]
-    var warn: int=int(a[0])-closest.age
-    if closest.type=="warden" and closest.p.distance_to(s.hero.p)<480.0 and warn> -int(a[1]) and warn<=33:
-     # A live player can react to the telegraph instead of queuing
-     # another long skill through the boss's attack.
+   var warden: Fighter=null
+   for actor in s.mobs:
+    if actor.type=="warden" and actor.hp>0:
+     warden=actor
+     break
+   if warden!=null and warden.move in ["boss","sweep","warden_charge","warden_stomp","warden_counter"]:
+    var a: Array=Fighter.Action[warden.move]
+    var warn: int=int(a[0])-warden.age
+    var dx: float=s.hero.p.x-warden.p.x
+    var dy: float=s.hero.p.y-warden.p.y
+    if warn>=-int(a[1]) and absf(dx)<520.0:
      s.buffer.clear()
-     var y_away:=1.0 if closest.p.y<s.hero.p.y else -1.0
-     if s.hero.p.y>566.0:
-      y_away=-1.0
-     if s.hero.p.y<444.0:
-      y_away=1.0
-     if ground_attack and warn<=22 and warn>=2:
+     var side:=1.0 if dy>=0.0 else -1.0
+     if s.hero.p.y>559.0 or s.hero.p.y<453.0:
+      side=-signf(dy) if absf(dy)>25 else (1.0 if s.hero.p.y<500.0 else -1.0)
+     var away:=signf(dx) if absf(dx)>10.0 else float(-warden.face)
+     if s.hero.p.x<235.0 or s.hero.p.x>1040.0:
+      away=1.0 if s.hero.p.x<235.0 else -1.0
+     var low: bool=warden.move in ["sweep","warden_stomp"]
+     s.input_vec=Vector2(away,side*.85).normalized()
+     if low and warn>=7 and warn<=17 and absf(dx)<float(a[3])+45.0 and absf(dy)<float(a[4])+17.0:
       s.queue_action("jump")
-     elif not ground_attack:
-      s.input_vec=Vector2(0,y_away)
-      if warn>0 and warn<=7 and absf(closest.p.y-s.hero.p.y)<float(a[4])+5.0:
+     if warn<=9 and warn>=-4 and absf(dx)<float(a[3])+65.0 and absf(dy)<float(a[4])+11.0 and (not low or s.hero.z<55.0):
+      if s.hero.move=="" and s.hero.dodge_cd==0:
        s.queue_action("dodge")
-    elif warn==13 and ground_attack:
-     s.queue_action("jump")
-    elif warn==8 and not ground_attack:
+   elif closest!=null and closest.move in ["enemy","guard","crusher_slam","raider_counter","guard_counter"]:
+    var a: Array=Fighter.Action[closest.move]
+    var warn: int=int(a[0])-closest.age
+    if warn==8:
      s.queue_action("dodge")
    s.step(s.input_vec)
   else:
@@ -764,7 +791,7 @@ func run()->void:
  if s.phase!="won":
   print(s.trace.slice(maxi(0,s.trace.size()-12)))
  check(max_room==s.ROOM_NAMES.size() and s.phase=="won","complete all seven encounters through actual combat")
- check(s.mobs[0].max_hp==925,"final boss has 925 health")
+ check(s.mobs[0].max_hp==2313,"final boss gets +150% HP, rounded half up")
  check(saw_break,"full final fight reaches a real break without test-only meter changes")
  s.queue_free()
  await process_frame
