@@ -31,7 +31,10 @@ static var cache_icons:Texture2D
 static var job_copy:Dictionary={}
 const CACHE_KEYS:=["seal","silver","relic","stone","thread","plate","compass","mandate","chalice","truce","opal","astrolabe"]
 
+const VoidRiftSalvageArt=preload("res://world/void_rift_salvage_art.gd")
+
 static func cache_icon(s,key:String,r:Rect2,modulate:Color=Color.WHITE)->bool:
+ if VoidRiftSalvageArt.draw_icon(s,key,r,modulate):return true
  if cache_icons==null:
   var path:="res://assets/equipment/cache_icons.webp"
   if ResourceLoader.exists(path):cache_icons=load(path)
@@ -42,6 +45,16 @@ static func cache_icon(s,key:String,r:Rect2,modulate:Color=Color.WHITE)->bool:
  s.draw_texture_rect_region(cache_icons,final,Rect2(index%4*192,index/4*192,192,192),modulate,false,true)
  return true
 
+
+const COIN_ICON=preload("res://assets/salvage/coin.png")
+const IRON_ICON=preload("res://assets/salvage/iron.png")
+
+static func draw_wallet(s,at:Vector2,spacing:float,font_size:int)->void:
+ for i in range(2):
+  var origin:=at+Vector2(float(i)*spacing,0)
+  var icon:Texture2D=COIN_ICON if i==0 else IRON_ICON
+  s.draw_texture_rect(icon,Rect2(origin-Vector2(0,16),Vector2(30,30)),false)
+  HUD.write(s,origin+Vector2(34,6),str(s.harbor.state.gold if i==0 else s.harbor.state.iron),font_size,HUD.GOLD,spacing-36)
 
 static func row_rect(i: int)->Rect2:
  return Rect2(483,239+i*55,664,48)
@@ -128,7 +141,8 @@ static func interact(s,index:int=-1)->void:
 static func street(s)->void:
  backdrop(s)
  display(s,Vector2(69,70),HUB_NAMES[current_hub(s.harbor_region)],43)
- display(s,Vector2(74,104),"赤翎   等级 %d    ·    %d 金币"%[s.harbor.level(),s.harbor.state.gold],19,HUD.GOLD)
+ display(s,Vector2(74,104),"赤翎   等级 %d"%s.harbor.level(),19,HUD.GOLD)
+ draw_wallet(s,Vector2(74,127),132,18)
  action(s,STREET_GEAR,"物品栏")
  action(s,STREET_STATS,"属性")
  action(s,STREET_JOURNAL,"手记")
@@ -172,7 +186,7 @@ static func town(s)->void:
  display(s,Vector2(69,76),town_name,48)
  display(s,Vector2(74,114),"赤翎   等级 %d"%p.level(),21,HUD.GOLD)
  HUD.bevel(s,Rect2(718,33,360,59),12,INK,LINE)
- display(s,Vector2(743,69),"金币  %d     精铁  %d"%[p.state.gold,p.state.iron],24,HUD.GOLD)
+ draw_wallet(s,Vector2(743,62),164,23)
  var section:String=["委托","杂货铺","铁匠作坊","装备","选择副本","世界地图"][s.harbor_tab]
  display(s,Vector2(72,177),section,28,HUD.GOLD)
  action(s,STREET_EXIT,"返回街道")
@@ -339,8 +353,8 @@ static func comparison(s)->void:
   var x:=331+(i/4)*319
   var y:=300+(i%4)*28
   s.draw_rect(Rect2(x,y-18,305,26),Color("#2d2533"))
-  display(s,Vector2(x+8,y),str(data[0]),16,HUD.BONE)
-  HUD.write(s,Vector2(x+105,y),"%s → %s"%[data[1],data[2]],17,HUD.JADE if data[3] else Color("#efa189"),188,HORIZONTAL_ALIGNMENT_RIGHT)
+  display(s,Vector2(x+8,y),str(data[0]),16,Inventory.BETTER if data[3] else Inventory.WORSE)
+  HUD.write(s,Vector2(x+105,y),"%s → %s"%[data[1],data[2]],17,Inventory.BETTER if data[3] else Inventory.WORSE,188,HORIZONTAL_ALIGNMENT_RIGHT)
  if compare_rows.is_empty():display(s,Vector2(331,332),"基础属性不变",17,HUD.BONE)
  var traits:Array=Stats.item_affixes(key,item).get("traits",{}).keys()
  if not traits.is_empty():
@@ -466,8 +480,6 @@ static func search_hud(s)->void:
  if s.loot_overlay:
   bag(s)
   return
- if s.journey_loot_notice_ticks>0:
-  Salvage.reveal(s,s.HarborMenu)
  if not s.exit_open or s.journey_search_index>=s.search_count():
   return
  if s.near_search():
@@ -480,27 +492,12 @@ static func result(s)->void:
  s.draw_rect(Rect2(0,0,1280,720),Color("#120f19d8"))
  HUD.bevel(s,Rect2(402,188,476,401),17,SHELL,HUD.GOLD)
  var won: bool=s.phase=="journey_clear"
- var epic: bool=won and s.journey_result.get("drop","")=="moon_spear"
  var deep_reward:Dictionary=s.journey_result.get("abyss_reward",{})
- var result_title: String=("史诗装备" if epic else ("深渊挑战完成" if not deep_reward.is_empty() else ("安全撤离" if s.journey_route=="salvage" else "委托完成"))) if won else ("结算待保存" if s.phase=="journey_retry" else "返回"+HUB_NAMES[current_hub(s.harbor_region)])
- if epic:
-  var age: float=float(s.journey_result_ticks)
-  var glow:=1.0-smoothstep(21.0,112.0,age)
-  for i in range(7):
-   var angle:=PI+float(i)*PI/6.0
-   var axis:=Vector2.from_angle(angle)
-   s.draw_line(Vector2(640,282)+axis*48.0,Vector2(640,282)+axis*(57.0+i%2*17.0+glow*21.0),Color("#ffd883",.23+.56*glow),1.5,true)
- HUD.write(s,Vector2(402,281),result_title,46,Color("#ffe093") if epic else HUD.IVORY,476,HORIZONTAL_ALIGNMENT_CENTER,7)
+ var result_title: String=("深渊挑战完成" if not deep_reward.is_empty() else ("安全撤离" if s.journey_route=="salvage" else "委托完成")) if won else ("结算待保存" if s.phase=="journey_retry" else "返回"+HUB_NAMES[current_hub(s.harbor_region)])
+ HUD.write(s,Vector2(402,281),result_title,46,HUD.IVORY,476,HORIZONTAL_ALIGNMENT_CENTER,7)
  var gain: Dictionary=s.journey_result
  if won:
   HUD.write(s,Vector2(402,334),"金币 +%d    精铁 +%d    经验 +%d"%[gain.gold,gain.iron,gain.xp],21,HUD.GOLD,476,HORIZONTAL_ALIGNMENT_CENTER)
-  var depth_item:String=deep_reward.get("item","")
-  if not depth_item.is_empty():
-   var prize:String=Progress.ITEMS[depth_item].name
-   if gain.drop!="":prize+="  ·  "+Progress.ITEMS[gain.drop].name
-   HUD.write(s,Vector2(402,377),prize,22,CARGO_COLORS[Progress.ITEMS[depth_item].rarity],476,HORIZONTAL_ALIGNMENT_CENTER)
-  elif gain.drop!="":
-   HUD.write(s,Vector2(402,377),Progress.ITEMS[gain.drop].name,22,CARGO_COLORS[Progress.ITEMS[gain.drop].rarity],476,HORIZONTAL_ALIGNMENT_CENTER)
   var findings:PackedStringArray=[]
   if int(gain.get("abyss_ticket",0))>0:
    findings.append("当地深渊挑战书 +1")
@@ -508,14 +505,12 @@ static func result(s)->void:
    findings.append("深渊精铁 %d"%deep_reward.iron)
   if gain.cargo>0:
    findings.append("收藏品 %d 件"%gain.cargo)
-  if not gain.get("loot_gear",[]).is_empty():
-   findings.append("带出装备 %d 件"%gain.loot_gear.size())
   if not gain.get("fragments",[]).is_empty():
    findings.append("手记收录 1 篇")
   if not findings.is_empty():
-   HUD.write(s,Vector2(414,399),"  ·  ".join(findings.slice(0,3)),16,HUD.IVORY,452,HORIZONTAL_ALIGNMENT_CENTER)
+   HUD.write(s,Vector2(414,383),"  ·  ".join(findings.slice(0,3)),16,HUD.IVORY,452,HORIZONTAL_ALIGNMENT_CENTER)
   if findings.size()>3:
-   HUD.write(s,Vector2(414,422),"  ·  ".join(findings.slice(3)),15,HUD.IVORY,452,HORIZONTAL_ALIGNMENT_CENTER)
+   HUD.write(s,Vector2(414,410),"  ·  ".join(findings.slice(3)),15,HUD.IVORY,452,HORIZONTAL_ALIGNMENT_CENTER)
   if gain.get("shard",0)>0 or gain.get("crest",0)>0:
    HUD.write(s,Vector2(402,440),"深渊碎片 +%d    异界徽记 +%d"%[gain.shard,gain.crest],19,HUD.GOLD,476,HORIZONTAL_ALIGNMENT_CENTER)
   elif gain.get("captures",0)>0:

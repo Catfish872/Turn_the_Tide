@@ -180,7 +180,12 @@ def paint_weapon(size, grip, aim, ribbon_angle, reference, grip_fraction):
     return shaft_layer, tip
 
 
-def register_spear(frame,old_weapon,grip,offset,factor,angle,ribbon_angle,blade_extent,reference,grip_fraction=.49):
+def smoothstep(value, low, high):
+    t = np.clip((value-low)/(high-low),0.0,1.0)
+    return t*t*(3.0-2.0*t)
+
+
+def register_spear(frame,old_weapon,grip,offset,factor,angle,ribbon_angle,blade_extent,reference,grip_fraction=.49,draw_grip=None):
     """Replace the flattened short spear, pinning the hand and full-body cel."""
     original = np.asarray(frame)
     height, width = original.shape[:2]
@@ -224,13 +229,23 @@ def register_spear(frame,old_weapon,grip,offset,factor,angle,ribbon_angle,blade_
         clean[possible_remnant & ~major] = 0.0
     assert np.array_equal(clean[TOP_PAD+SAFE_TOP+27:],raw[TOP_PAD+SAFE_TOP+27:]), "Unrelated lower-body change"
 
+    # For inbetweens, move the local cuff with the grip. Re-render the rigid
+    # shaft at that point rather than warping or blending the spear silhouette.
+    if draw_grip is not None:
+        movement = draw_grip - grip
+        weight = (1.0-smoothstep(np.hypot(x-draw_grip[0],y-draw_grip[1]),8.0,39.0))
+        clean = sample_rgba(clean,y-movement[1]*weight,x-movement[0]*weight)
+        grip = draw_grip
+    else:
+        movement = (0.0,0.0)
+
     spear, new_tip = paint_weapon(frame.size,grip,np.deg2rad(angle),ribbon_angle,reference,grip_fraction)
     if angle==RUN_ANGLE:
         assert FLOOR+TOP_PAD-new_tip[1]>=6.0, "Point intersects the ground"
     draw = spear + clean*(1.0-spear[...,3:])
     # Original cuff and fingers in front again, with no shifted hand anchor.
     grip_mask = np.exp(-((x-grip[0])**2/4.5**2+(y-grip[1]+1.0)**2/4.2**2)**2)
-    hand = raw*grip_mask[...,None]
+    hand = (sample_rgba(raw,y-movement[1],x-movement[0]) if draw_grip is not None else raw)*grip_mask[...,None]
     draw = hand+draw*(1.0-hand[...,3:])
     draw[..., :3] /= np.maximum(draw[...,3:],1.0/255.0)
     return Image.fromarray(np.uint8(np.clip(draw*255+.5,0,255)))
@@ -285,30 +300,33 @@ def iterate_sheet(path, cols, rows):
 
 
 def build_run(reference):
-    keys, points, offsets = [], [], []
+    keys, points, offsets, grips = [], [], [], []
     for i, frame in enumerate(iterate_sheet(SOURCE, 4, 3)):
         key, position = register(frame, HIPS[i], FLOORS[i])
         keys.append(key)
         offsets.append(np.array(position)+(LEFT_PAD,TOP_PAD))
         points.append(np.array(FEET[i], dtype=np.float32) * FACTOR + position)
+        grips.append(np.array(RUN_GRIP[i]) * FACTOR + offsets[-1])
     packed, registration = [], []
-    for i in range(12):
-        j = (i + 1) % 12
-        for k in range(EXTRA[i] + 1):
-            t = k / (EXTRA[i] + 1)
+    for i in range(len(keys)):
+        j = (i + 1) % len(keys)
+        exposures = 2 * (EXTRA[i] + 1)
+        for k in range(exposures):
+            t = k / exposures
             target = points[i] * (1-t) + points[j] * t
             base = i if t <= .5 else j
             body = keys[i] if k == 0 else lower_intermediate(keys[base], points[base], target)
             packed.append(register_spear(
                 add_padding(body),RUN_WEAPON[base],RUN_GRIP[base],offsets[base],FACTOR,
                 RUN_ANGLE,58.0+3.0*np.sin((i+t)*np.pi/6),52.0,reference,
+                draw_grip=grips[i]*(1-t)+grips[j]*t if k else None,
             ))
             registration.append((i+t, tuple(np.round(target[2], 2)), tuple(np.round(target[5], 2))))
-    assert len(packed) == 24
-    save("run_polearm", packed)
+    assert len(packed) == 48
+    save("run_polearm", packed, cols=6)
     for i, row in enumerate(registration):
         print(i, row)
-    for phase, group in enumerate([registration[:12], registration[12:]]):
+    for phase, group in enumerate([registration[:24], registration[24:]]):
         p0 = group[0][phase+1][0]
         steps = [round(float(p0 - row[phase+1][0]) * 208 / 256 * .89, 2)
                  for row in group if row[0] <= 4+6*phase]

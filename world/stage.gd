@@ -33,15 +33,10 @@ var journey_rooms: Array=[]
 var journey_detour:=false
 var journey_seed:=0
 var journey_result: Dictionary={}
-var journey_result_ticks:=0
 var journey_fragments:Array[String]=[]
-var journey_fragment_notice:=""
 var journal_page:=-1
 var journal_selection:=""
 var journey_search_index:=0
-var journey_loot_notice:=""
-var journey_loot_key:=""
-var journey_loot_notice_ticks:=0
 var stat_rng:=RandomNumberGenerator.new()
 var journey_attack:=1.0
 var journey_guard:=0
@@ -181,7 +176,6 @@ var bolts: Array[Dictionary]=[]
 var exit_fade:=0
 const AudioCredits=preload("res://world/audio_credits.gd")
 const GameAudio=preload("res://world/game_audio.gd")
-const SOUND_BUTTON:=Rect2(1209,15,57,52)
 var soundtrack:GameAudio
 var audio_credit_open:=false
 var audio_credit_group:=0
@@ -355,11 +349,7 @@ func start_run(route: String="",difficulty: int=0,abyss_nonce:int=0,abyss_room:i
  area_warning=0
  area_hit_life=0
  journey_search_index=0
- journey_loot_notice=""
- journey_loot_notice_ticks=0
- journey_loot_key=""
  journey_fragments.clear()
- journey_fragment_notice=""
  loot_bag.clear()
  reset_loot_source()
  journey_coin_total=0
@@ -580,7 +570,6 @@ func _notification(what: int)->void:
   if what==NOTIFICATION_APPLICATION_PAUSED:soundtrack.set_suspended(true)
   elif what==NOTIFICATION_APPLICATION_RESUMED:soundtrack.set_suspended(false)
 func _physics_process(delta: float) -> void:
- if phase=="journey_clear": journey_result_ticks+=1
  input_vec=keyboard()
  if stick_id!=-999:
   input_vec=stick_now
@@ -633,8 +622,6 @@ func _process(delta: float) -> void:
 
 func step(motion: Vector2) -> void:
  tick+=1
- if journey_loot_notice_ticks>0:
-  journey_loot_notice_ticks-=1
  if phase!="fight":
   return
  if exit_fade>0:
@@ -714,15 +701,7 @@ func step(motion: Vector2) -> void:
  if transition<39:
   transition+=1
   if transition==39:
-   if is_abyss_room():
-    journey_abyss_defeated=true
-    journey_loot_notice="深渊奖匣出现了"
-    journey_loot_key=""
-    journey_loot_notice_ticks=115
-   elif boss_cache():
-    journey_loot_notice="首领倒下了 · 门前留下奖匣"
-    journey_loot_key=""
-    journey_loot_notice_ticks=115
+   if is_abyss_room():journey_abyss_defeated=true
    play("good")
    exit_open=true
    area_warning=0
@@ -751,7 +730,6 @@ func finish_run() -> void:
  stop_scan_audio()
  exit_fade=0
  if not journey_route.is_empty():
-  journey_result_ticks=0
   var recovered:=loot_bag.duplicate()
   for id in journey_fragments:
    recovered.append({"key":"","fragment":id})
@@ -2087,9 +2065,6 @@ func touch(index: int,at: Vector2,down: bool)->void:
   audio_credit_open=true
   play("ui_click")
   return
- if phase in ["title","harbor"] and SOUND_BUTTON.has_point(at):
-  toggle_sound()
-  return
  if not supply_menu and not loot_overlay and journal_page<0 and phase in ["harbor","fight"] and StatsPanel.touch(self,at):
   play("ui_click")
   return
@@ -2162,9 +2137,6 @@ func touch(index: int,at: Vector2,down: bool)->void:
   if HarborMenu.SEARCH_BUTTON.has_point(at) and exit_open and journey_search_index<search_count() and near_search():
    begin_search()
    return
- if SOUND_BUTTON.has_point(at):
-  toggle_sound()
-  return
  if not journey_route.is_empty():
   var quick:=ForgedUI.quick_at(at)
   if quick>=0:
@@ -2178,7 +2150,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
   begin_move_stick(index,at)
 func town_sound_state()->Array:
  var inv:Dictionary=get_meta("town_inventory",{})
- return [harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{}))]
+ return [harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{})),inv.get("vault_open",false),hash(inv.get("vault_page",[])),inv.get("vault_side",-1),str(inv.get("notice","")),hash(harbor.vault_contents())]
 
 func has_detour()->bool:
  return journey_abyss_nonce==0 and not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
@@ -2297,6 +2269,7 @@ func stop_scan_audio()->void:
  if is_instance_valid(scanner):
   scanner.stream_paused=false
   scanner.stop()
+ if is_instance_valid(soundtrack):soundtrack.reset_loot_duck()
 
 func reset_loot_source()->void:
  loot_source.clear()
@@ -2329,18 +2302,16 @@ func take_loot(id:int,target:=Rect2i())->bool:
      loot_message="保存失败，金币仍在箱中"
      return false
     journey_coin_total+=int(row.amount)
-    loot_message="金币 +%d · 已入账"%int(row.amount)
    "fragment":
     var fragment:String=row.fragment
     if not journey_fragments.has(fragment):journey_fragments.append(fragment)
-    loot_message="收好手记残页"
    _:
     if not store_in_bag(row,target):
      loot_message="行囊空间不足，物品仍在箱中"
      return false
-    loot_message="放入行囊：%s"%str(row.name)
   loot_source.remove_at(index)
-  play("ui_confirm")
+  loot_message=""
+  if str(row.kind)=="coin":play("coin_receive")
   loot_selected=-1
   return true
  return false
@@ -2413,9 +2384,6 @@ func play(key: String)->void:
 func _draw()->void:
  if hero!=null:
   Painter.paint(self)
-  if phase in ["title","harbor"] and not update_ui:
-   ForgedUI.button(self,FontR,SOUND_BUTTON,"",true,not muted)
-   Painter.sound_icon(self,SOUND_BUTTON.get_center())
   if phase=="title" and not update_ui:
    HarborMenu.action(self,AudioCredits.OPEN,"音乐与音效署名")
   if audio_credit_open:AudioCredits.draw(self)

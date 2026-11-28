@@ -1,7 +1,7 @@
 extends RefCounted
 ## Sprite templates and their visual timing, separate from input and cooldowns.
 const PACKS := {
- "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4], "run_polearm":[24,4], "run_polearm_entry":[4,4], "ground_sweep":[21,4],
+ "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4], "run_polearm":[48,6], "run_polearm_entry":[4,4], "ground_sweep":[21,4],
  "thrust_fx": [6, 3], "sweep_fx": [6, 3], "heavy_fx": [6, 3],
  "bramble_run":[16,4], "bramble_bite":[21,4], "abyss_lance":[21,4], "frost_dive":[22,4], "stone_walk":[16,4], "stone_stoop":[21,4], "chapel_cast":[22,4],
  "sentry_walk":[16,4], "crusher_walk":[16,4], "sentry_attack":[16,4], "crusher_attack":[16,4],
@@ -91,10 +91,11 @@ const RUN_NOMINAL_SCALE := 1.09
 # Plant portions are measured on the painted sole, not distributed uniformly.
 # Lift and flight portions smoothly bridge to the opposite heel strike.
 const RUN_SITES := [
- 0.0,13.98,27.96,41.94,50.89,59.84,67.34,74.84,86.96,99.07,111.0,123.0,
- 136.0,150.40,164.80,179.21,186.52,193.85,216.99,235.16,253.33,266.0,278.0,289.0
+ 0.000,6.990,13.980,20.970,27.960,34.950,41.940,46.415,50.890,55.365,59.840,63.590,
+ 67.340,71.090,74.840,80.900,86.960,93.015,99.070,105.035,111.000,117.000,123.000,129.500,
+ 136.000,143.200,150.400,157.600,164.800,172.005,179.210,182.865,186.520,190.185,193.850,205.420,
+ 216.990,226.075,235.160,244.245,253.330,259.665,266.000,272.000,278.000,283.500,289.000,294.500
 ]
-
 static func hero_run_phase(distance:float) -> float:
  # Perspective affects drawing only. Re-scaling accumulated travel on a
  # depth change would reverse or skip cels on long diagonal runs.
@@ -107,10 +108,14 @@ static func hero_run_index(phase: float) -> int:
    return i
  return RUN_SITES.size()-1
 
+static func hero_run_has_support(phase: float) -> bool:
+ # The original intervals without a planted sole are in travel units rather
+ # than frame indices, so adding samples cannot move a footfall.
+ return not ((phase>=105.035 and phase<129.5) or phase>=259.665)
+
 static func hero_run_pivot(phase: float, index: int) -> float:
- # The small whole-cel correction reduces foot drift between authored
- # registrations without dragging the head, grip or shaft independently.
- if index in [10,11,21,22,23]:
+ # Keep head, grip and shaft on the same whole-cel correction as the boot.
+ if not hero_run_has_support(phase):
   return 0.0
  return clampf(RUN_SITES[index]-phase,-4.0,4.0)
 

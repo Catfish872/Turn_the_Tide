@@ -22,3 +22,13 @@ The original Kenney filenames below were retrieved from the [CC0 original-audio 
 | `step_dirt_1..3.ogg` | Nox_Sound: source windows 0.990–1.250, 2.105–2.405 and 3.285–3.585 seconds | Gritty dirt or gravel trail |
 
 Trigger footsteps on an actual grounded foot plant, choose a non-repeating variant, and keep them below combat impacts. Do not restart them from an input held down without movement.
+
+## Revised physical interface clicks
+
+CC0 Kenney RPG Audio, https://opengameart.org/content/50-rpg-sound-effects . Source and trim parameters follow the same format as the revised combat cue recipe.
+
+| Cue | Peak dBFS | Duration | Source and edits |
+|---|---:|---:|---|
+| ui_click.ogg | -14 | 0.104s | F/metalClick.ogg @ 0.000, 0.61, 1.00, 0.064, 130–10000; F/bookPlace2.ogg @ 0.009, 0.43, 1.17, 0.083, 130–10000 |
+| ui_confirm.ogg | -13 | 0.166s | F/metalLatch.ogg @ 0.000, 0.66, 1.02, 0.130, 130–10000; F/bookClose.ogg @ 0.022, 0.37, 1.06, 0.132, 130–10000 |
+| ui_cancel.ogg | -14 | 0.147s | F/bookFlip3.ogg @ 0.000, 1.00, 1.06, 0.135, 130–10000; F/cloth2.ogg @ 0.015, 0.42, 1.02, 0.112, 130–10000 |

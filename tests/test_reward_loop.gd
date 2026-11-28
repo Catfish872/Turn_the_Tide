@@ -20,6 +20,51 @@ func touch(s,point:Vector2)->void:
 func reveal_all(s)->void:
  for i in 1200: UI.Salvage.tick_grid(s)
 
+func verify_collectible_pools(p:P)->void:
+ var rules:Dictionary={}
+ for entry:Array in P.CollectibleCatalog.ENTRIES:
+  check(not rules.has(entry[0]),"new art IDs are unique")
+  rules[entry[0]]=entry
+ var seen:Dictionary={}
+ var preserves_roll:=true
+ var tight_economy:=true
+ var higher_match:=true
+ var global_drift:=0.0
+ for route:String in ["warehouse","hunt","rail","bridge","priory","citadel","abyss"]:
+  var spec:Dictionary=P.ROUTES[route]
+  var level:int=spec.level
+  var region:=int(spec.get("region",0))
+  for risky:bool in [false,true]:
+   var base_sum:=0
+   var actual_sum:=0
+   var associated:=0
+   var ported:=0
+   for seed_value in 4096:
+    var base_key:=P.cache_item(seed_value,2,0,risky,2)
+    var chest:=p.chest_loot(route,seed_value,2,0,risky,false,2,[])
+    var rolled:Dictionary=chest[0]
+    var key:String=rolled.key.get_slice("@",0)
+    var base:=P.cargo_info(P.cargo_key(base_key,level))
+    preserves_roll=preserves_roll and (key==base_key or P.CARGO_FAMILIES.get(base_key,[]).has(key)) and rolled.rarity==base.rarity and rolled.size==base.size
+    preserves_roll=preserves_roll and P.valid_cargo_key(P.cargo_key(key,25)) and rolled.icon==key and not str(rolled.description).is_empty()
+    base_sum+=int(base.price)
+    actual_sum+=int(rolled.value)
+    if key!=base_key:seen[key]=true
+    if rules.has(key):
+     ported+=1
+     if int(rules[key][5]) & (1<<region):associated+=1
+   var drift:=absf(float(actual_sum-base_sum)/maxf(1.0,float(base_sum)))
+   global_drift=maxf(global_drift,drift)
+   tight_economy=tight_economy and drift<.025
+   higher_match=higher_match and associated>ported*.60
+ var missing:=[]
+ for key in rules:
+  if not seen.has(key):missing.append(key)
+ check(preserves_roll,"actual chest rolls keep rarity, shape and persisted keys for every item")
+ check(tight_economy and higher_match,"themed items have a majority local preference and mean sale value stays near the original")
+ check(missing.is_empty() and seen.size()==rules.size()+12,"every new and legacy variant is reachable through actual chest rolls: "+str(missing))
+ print("COLLECTIBLES: ",seen.size()," variants; maximum regional/open/sealed mean value shift ",snappedf(global_drift*100.0,.01),"%")
+
 func run()->void:
  var p:=P.new("")
  var old:=1550
@@ -41,6 +86,7 @@ func run()->void:
  check(p.clear_xp("warehouse",2)<P.ROUTES.warehouse.xp*.07,"overleveled King starter farming awards under 7% of the original normal XP")
  check(P.gear_sale_price("veteran_spear")>P.gear_sale_price("watch_spear") and P.cargo_info("compass@45").price>2*P.cargo_info("compass").price,"equipment and similar collectible value scale with level")
  check(P.valid_cargo_key("compass@45") and not P.valid_cargo_key("compass@045") and not P.valid_cargo_key("compass@999"),"only valid legacy and leveled collectibles load")
+ verify_collectible_pools(p)
  var drops:=[0,0,0]
  for rank in range(3):
   for seed in 512:
@@ -50,7 +96,8 @@ func run()->void:
  print("BOSS_CHEST 512 seeds per rank: ",drops)
  var stage=Scene.instantiate()
  root.add_child(stage)
- stage.harbor=P.new("")
+ var save_path:="user://saves/expanded_collectible_test_%d.json"%Time.get_ticks_usec()
+ stage.harbor=P.new(save_path)
  stage.set_physics_process(false)
  var ignored:=P.new("")
  var untouched:Dictionary=ignored.state.duplicate(true)
@@ -71,7 +118,11 @@ func run()->void:
  var hp:int=stage.hero.hp
  stage.hurt_hero(10,1,false,0.0,"physical","",false,true)
  check(hp-stage.hero.hp>=roundi(float(stage.hero.max_hp)*.0375),"King mob hit cannot be fully erased by flat guard")
- stage.start_adventure("warehouse",7)
+ var reuse_seed:=7
+ var expanded:Dictionary={}
+ for entry:Array in P.CollectibleCatalog.ENTRIES:expanded[entry[0]]=true
+ while reuse_seed<100 and not expanded.has(stage.harbor.chest_loot("warehouse",reuse_seed,5,0,false,true,0,[])[0].key):reuse_seed+=1
+ stage.start_adventure("warehouse",reuse_seed)
  while stage.room<stage.route_length():stage.next_room()
  check(stage.boss_cache() and stage.search_count()==1,"each terminal fight has a recoverable boss chest")
  for m in stage.mobs:m.hp=0
@@ -109,6 +160,12 @@ func run()->void:
  check(Grid.valid_cells(stage.loot_bag,Grid.BAG_SIZE) and stage.harbor.state.cargo.is_empty(),"auto pickup packs valid shapes; cargo still needs extraction")
  stage.finish_run()
  check(stage.phase=="journey_clear" and stage.harbor.state.cargo.has(cargo.key) and stage.journey_result.coin_pickups==coins.amount,"successful clear banks cargo and records already paid coins")
+ var reloaded:=P.new(save_path)
+ check(expanded.has(cargo.key) and int(reloaded.state.cargo.get(cargo.key,0))==1,"ported collectible survives actual pickup, extraction and save reload")
+ var cargo_token:String="cargo:"+str(cargo.key)
+ check(reloaded.move_vault(cargo_token,true)=="已存入仓库" and not reloaded.state.cargo.has(cargo.key) and int(P.new(save_path).vault_contents().cargo.get(cargo.key,0))==1 and reloaded.inventory_sale_quote({cargo_token:1})==0,"ported collectible survives a persisted warehouse transfer and is protected from sale")
+ check(reloaded.move_vault(cargo_token,false)=="已取回物品栏" and reloaded.inventory_sale_quote({cargo_token:1})==int(cargo.value),"returned collectible retains its exact displayed sale value")
+ stage.harbor=reloaded
  var credited:int=stage.harbor.state.gold
  stage.finish_run()
  check(stage.harbor.state.gold==credited,"cleared run cannot be settled twice")
@@ -128,6 +185,7 @@ func run()->void:
  touch(stage,inv.slot_rect(0).get_center())
  touch(stage,inv.SELL_ONE.get_center())
  check(v.offer.is_empty() and stage.harbor.state.owned.has("watch_spear") and stage.harbor.state.equipped.weapon=="watch_spear","equipped items cannot be sold")
+ DirAccess.remove_absolute(save_path)
  stage.queue_free()
  await process_frame
  print("REWARD LOOP ",checks," checks, ",failures," failures")

@@ -121,6 +121,77 @@ func run()->void:
  var prior:Dictionary=p.state.equipped.duplicate()
  tap(shop_slot.get_center())
  check(not stage.harbor_compare.is_empty() and p.state.equipped==prior,"shop item row also previews except on its action button")
+ tap(Vector2(913,192))
+ stage.harbor_tab=-1
+ tap(UI.STREET_GEAR.get_center())
+ tap(I.VAULT.get_center())
+ check(v.vault_open and I.vault_rows(stage,v,0).all(func(row):return not row.worn),"warehouse side-by-side split excludes worn gear from transfers")
+ for token in ["gear:leather_coat","cargo:seal@25"]:
+  var bag:=I.vault_rows(stage,v,0)
+  var position:=bag.find_custom(func(row):return row.id==token)
+  check(position>=0,"can locate "+token+" in carried grid")
+  v.vault_page[0]=floori(float(position)/I.VAULT_PAGE_SIZE)
+  tap(I.vault_cell(0,position%I.VAULT_PAGE_SIZE).get_center())
+  tap(I.VAULT_DEPOSIT.get_center())
+ check(p.is_stored("leather_coat") and p.state.owned.has("leather_coat") and p.vault_contents().cargo["seal@25"]==2 and not p.state.cargo.has("seal@25"),"gear and stack moved safely while preserving ownership")
+ check(p.sell_inventory({"gear:leather_coat":1})==0 and not p.can_wear("leather_coat"),"stored gear cannot be sold or equipped through any normal entry point")
+ check(P.new(path).is_stored("leather_coat") and P.new(path).vault_contents().cargo["seal@25"]==2,"warehouse survives reload")
+ check(not p.move_vault("gear:watch_spear",true).is_empty() and not p.is_stored("watch_spear"),"equipped item stays out of warehouse")
+ tap(I.VAULT_BACK.get_center())
+ var quick_gold:int=p.state.gold
+ var offer:=p.unequipped_sale()
+ var quick_price:=p.inventory_sale_quote(offer)
+ tap(I.SELL_UNWORN.get_center())
+ check(v.offer==offer and p.state.gold==quick_gold and quick_price>0,"one-tap chooses all unworn carried equipment and previews sale")
+ check(not v.offer.has("gear:leather_coat") and not v.offer.has("gear:watch_spear") and not v.offer.has("cargo:compass@15"),"warehouse, equipped gear and collectibles are outside gear quick-sale")
+ tap(I.SALE_CONFIRM.get_center())
+ check(p.state.gold==quick_gold+quick_price and p.state.owned.size()==3 and p.state.cargo["compass@15"]==2,"quick-sale only sells its confirmed quote")
+ tap(I.VAULT.get_center())
+ var held:=I.vault_rows(stage,v,1)
+ var stored_position:=held.find_custom(func(row):return row.id=="gear:leather_coat")
+ tap(I.vault_cell(1,stored_position).get_center())
+ tap(I.VAULT_TAKE.get_center())
+ check(not p.is_stored("leather_coat") and p.unequipped_sale().has("gear:leather_coat"),"withdrawal returns gear to editable and sellable bag")
+ var stored_cargo_position:=I.vault_rows(stage,v,1).find_custom(func(row):return row.id=="cargo:seal@25")
+ tap(I.vault_cell(1,stored_cargo_position).get_center())
+ p.blocked=true
+ tap(I.VAULT_TAKE.get_center())
+ check(not p.state.cargo.has("seal@25") and p.vault_contents().cargo["seal@25"]==2,"failed save never removes stored stack")
+ p.blocked=false
+ var bad:=p.state.duplicate(true)
+ bad.vault.gear=["watch_spear"]
+ check(not P.valid(bad),"save validator rejects inconsistent equipped-and-stored data")
+ var stale:=p.unequipped_sale()
+ check(stale.has("gear:leather_coat"),"withdrawn gear can enter a new quote")
+ check(p.move_vault("gear:leather_coat",true)=="已存入仓库","gear can return to warehouse")
+ check(p.sell_inventory(stale)==0 and p.is_stored("leather_coat"),"an obsolete quote cannot sell newly protected gear")
+ var duplicate_key:="watch_spear"
+ var duplicate_token:="gear:"+duplicate_key
+ var recovered:=p.complete("warehouse",117,[P.gear_loot(duplicate_key),P.gear_loot(duplicate_key)])
+ check(recovered.get("loot_gear",[]).count(duplicate_key)==2 and p.gear_amount(duplicate_key)==3,"extraction saves both duplicate copies alongside the equipped one")
+ var counted:=I.vault_rows(stage,v,0).filter(func(row):return row.id==duplicate_token)
+ check(counted.size()==1 and counted[0].count==2,"warehouse grid groups only the two movable spare copies")
+ var spare_index:=I.vault_rows(stage,v,0).find_custom(func(row):return row.id==duplicate_token)
+ if spare_index>=0:
+  v.vault_page[0]=floori(float(spare_index)/I.VAULT_PAGE_SIZE)
+  tap(I.vault_cell(0,spare_index%I.VAULT_PAGE_SIZE).get_center())
+  tap(I.VAULT_DEPOSIT.get_center())
+ check(p.stored_gear_amount(duplicate_key)==1 and p.sellable_gear_amount(duplicate_key)==1 and p.state.equipped.weapon==duplicate_key,"deposit moves one spare and keeps the equipped copy")
+ tap(I.VAULT_BACK.get_center())
+ tap(I.SELL_UNWORN.get_center())
+ check(v.offer.get(duplicate_token,0)==1 and p.inventory_sale_quote({duplicate_token:2})==0,"quick-sale selects exactly one loose copy, not the worn or stored copies")
+ tap(I.SALE_CONFIRM.get_center())
+ var reloaded:=P.new(path)
+ check(not reloaded.blocked and reloaded.gear_amount(duplicate_key)==2 and reloaded.stored_gear_amount(duplicate_key)==1 and reloaded.state.equipped.weapon==duplicate_key,"reload after sale retains one equipped copy and one separately stored")
+ check(p.move_vault(duplicate_token,false)=="已取回物品栏" and p.sellable_gear_amount(duplicate_key)==1,"withdrawal restores the spare, still protecting the equipped copy")
+ var capacity:=p.state.duplicate(true)
+ capacity.vault.cargo.clear()
+ for key in P.CARGO:
+  for lv in range(5,51):
+   if P.cargo_key(key,lv)!="compass@15" and capacity.vault.gear.size()+capacity.vault.cargo.size()<P.VAULT_CAPACITY:
+    capacity.vault.cargo[P.cargo_key(key,lv)]=1
+ check(p.commit(capacity),"warehouse persists a full grid")
+ check(p.move_vault("cargo:compass@15",true)=="仓库已满" and p.state.cargo["compass@15"]==2,"warehouse overflow preserves carried stack")
  DirAccess.remove_absolute(path)
  stage.queue_free()
  await process_frame

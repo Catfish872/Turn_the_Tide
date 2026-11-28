@@ -41,7 +41,7 @@ func exercise(s,face:int)->void:
   previous=phase
   last_origin=origin
   seen[index]=true
- check(seen.size()==24 and wraps>=2,"two complete exposed loops in facing %d"%face)
+ check(seen.size()>=40 and wraps>=2,"at least forty distinct exposures across two full-speed loops in facing %d"%face)
  check(biggest_reverse<.001,"no backward visual-root jump through seam in facing %d"%face)
  check(is_equal_approx(s.hero.locomotion.x,366.0*face),"ground speed stays unchanged in facing %d"%face)
  for frame in 10:s.step(Vector2.ZERO)
@@ -79,7 +79,7 @@ func run()->void:
  var content:Dictionary={}
  var atlas_image:Image=null
  var clean:=true
- for i in 24:
+ for i in 48:
   var tex:=Motion.clip_frame("run_polearm",i) as AtlasTexture
   if tex==null:continue
   cells[tex.region.position]=true
@@ -89,8 +89,8 @@ func run()->void:
   content[hash(cel.get_data())]=true
   var silhouette:=cel.get_used_rect()
   clean=clean and silhouette.size.y>190 and silhouette.position.x>0 and silhouette.end.x<cel.get_width()
- check(cells.size()==24,"24 full-body run atlas regions loaded")
- check(content.size()==24 and clean,"24 distinct uncut complete silhouettes, including both borders of the spear")
+ check(cells.size()==48,"48 full-body run atlas regions loaded")
+ check(content.size()==48 and clean,"48 distinct uncut complete silhouettes, including both borders of the spear")
  var registration:=Motion.RUN_ART_RECT.position+Motion.RUN_ART_PADDING*Motion.RUN_ART_SCALE
  check(registration.is_equal_approx(Vector2(-190.0,-239.0)*Motion.RUN_ART_SCALE),"new blade padding leaves every existing body and foot at its prior projection")
  var entry:Dictionary={}
@@ -107,22 +107,28 @@ func run()->void:
   entry_inside=entry_inside and bounds.position.x>5 and bounds.position.y>5 and bounds.end.x<int(tex.region.size.x)-5
  check(entry.size()==4 and entry_inside,"4 intact grip changes with uncropped blade clearance")
  var exact:=true
- for i in 24:
+ for i in 48:
   var phase:float=Motion.RUN_SITES[i]
   exact=exact and Motion.hero_run_index(phase)==i and Motion.hero_run_pivot(phase,i)==0.0
  check(exact,"all cel registrations select exact their own exposure")
+ var max_site_gap:=Motion.RUN_PERIOD-float(Motion.RUN_SITES[-1])
+ for i in range(1,Motion.RUN_SITES.size()):
+  max_site_gap=maxf(max_site_gap,float(Motion.RUN_SITES[i])-float(Motion.RUN_SITES[i-1]))
+ check(max_site_gap<12.0,"no prolonged hold between the denser exposures")
+ check(Motion.RUN_SITES[24]==Motion.RUN_HALF and Motion.RUN_ENTRY_DISTANCE==21.0,
+  "the opposite footfall and startup still occur at their original travel distances")
  var pre:=Motion.RUN_PERIOD-.0001
  var end:=Motion.hero_run_phase(Motion.RUN_PERIOD*Motion.RUN_NOMINAL_SCALE)
- check(Motion.hero_run_index(pre)==23 and Motion.hero_run_index(end)==0,"both ends cross exactly once into the next lead plant")
- check(Motion.hero_run_pivot(pre,23)==0.0 and Motion.hero_run_pivot(end,0)==0.0,"loop boundary returns to the same body registration")
+ check(Motion.hero_run_index(pre)==47 and Motion.hero_run_index(end)==0,"both ends cross exactly once into the next lead plant")
+ check(Motion.hero_run_pivot(pre,47)==0.0 and Motion.hero_run_pivot(end,0)==0.0,"loop boundary returns to the same body registration")
  var maximum_drift:=0.0
  for point in range(ceilf(Motion.RUN_PERIOD*20.0)):
   var phase:=float(point)/20.0
   var index:=Motion.hero_run_index(phase)
-  if index in [10,11,21,22,23]:continue
+  if not Motion.hero_run_has_support(phase):continue
   var drift:float=phase-Motion.RUN_SITES[index]+Motion.hero_run_pivot(phase,index)
   maximum_drift=maxf(maximum_drift,absf(drift))
- check(maximum_drift<9.5,"distance sampling stays close to measured support-sole registration")
+ check(maximum_drift<3.0,"distance sampling stays close to measured support-sole registration")
  var s=Level.instantiate()
  root.add_child(s)
  s.set_physics_process(false)

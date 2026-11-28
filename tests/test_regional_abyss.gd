@@ -2,6 +2,50 @@ extends "res://tests/test_adventure.gd"
 const Regional=preload("res://world/regional_abyss.gd")
 const NormalMap="warehouse"
 
+func check_king_reward_floor()->void:
+ var shelf:=P.new("")
+ var fractions:=[0,0,0]
+ var floors:=true
+ var packing:=true
+ var levels:=true
+ for rank in range(3):
+  for route:String in ["warehouse","hunt","rail","bridge","priory","citadel"]:
+   var region:int=int(P.ROUTES[route].get("region",0))
+   var lv:int=P.ROUTES[route].level
+   var regional_key:String=P.Catalog.REGIONAL_DROPS[region]
+   for seed in 256:
+    var drops:Array=shelf.abyss_chest_loot(route,seed,rank,[])
+    fractions[rank]+=int(drops.any(func(row):return row.key==regional_key))
+    if rank==2:
+     floors=floors and drops.any(func(row):return row.kind=="gear" and row.rarity>=2)
+     packing=packing and s.LootGrid.pack(drops).size()==drops.size()
+     levels=levels and not drops.any(func(row):return row.kind=="gear" and row.key!=regional_key and int(P.ITEMS[row.key].get("level",1))>lv+4)
+ check(floors and packing and levels,"all six regional King pools guarantee packable equipment at purple or above")
+ for rank in range(3):
+  var actual:float=float(fractions[rank])*100.0/1536.0
+  check(absf(actual-float(P.Catalog.REGIONAL_ODDS[rank]))<5.0,"regional unique drop retains independent listed probability")
+ var regional:String=P.Catalog.REGIONAL_DROPS[0]
+ var misses:=0
+ while P.abyss_loot_roll(NormalMap,misses)<int(P.Catalog.REGIONAL_ODDS[2]):misses+=1
+ var fallback:Array=shelf.abyss_chest_loot(NormalMap,misses,2,[])
+ check(fallback.any(func(row):return row.kind=="gear" and row.key!=regional and row.rarity>=2),"King regional random miss yields ordinary purple gear when available")
+ for key in P.ITEMS:shelf.state.owned.append(key)
+ var collector:Array=shelf.abyss_chest_loot(NormalMap,misses,2,fallback)
+ check(collector==fallback and not collector.any(func(row):return row.kind=="cargo"),"duplicate gear still drops with the same seed even when owned and carried")
+ var terminal:=P.new("")
+ var moon_count:=0
+ var no_white:=true
+ var terminal_floor:=true
+ for seed in 500:
+  var drops:Array=terminal.chest_loot("abyss",seed,7,0,false,true,2,[])
+  moon_count+=int(drops.any(func(row):return row.key=="moon_spear"))
+  no_white=no_white and not drops.any(func(row):return row.kind=="gear" and row.rarity<2)
+  terminal_floor=terminal_floor and drops.any(func(row):return row.kind=="gear" and row.rarity>=2) and s.LootGrid.pack(drops).size()==drops.size()
+ check(moon_count==100 and no_white and terminal_floor,"King Abyss Gate guarantees purple gear without inflating the 20% epic")
+ terminal.state.owned=["moon_spear"]
+ check(terminal.chest_loot("abyss",0,7,0,false,true,2,[P.gear_loot("moon_spear")]).any(func(row):return row.key=="moon_spear"),"owned and carried epic can drop on a subsequent eligible roll")
+ print("REGIONAL RATE (six routes × 256 seeds) ",fractions,"; King Gate epic ",moon_count,"/500")
+
 func run()->void:
  s=Level.instantiate()
  root.add_child(s)
@@ -9,6 +53,7 @@ func run()->void:
  s.set_process_input(false)
  var path:="user://saves/abyss_test_%d.json"%Time.get_ticks_usec()
  s.harbor=P.new(path)
+ check_king_reward_floor()
  check(not s.harbor.abyss_available(NormalMap),"old/no-ticket profile cannot accidentally spend on launch")
  s.start_adventure(NormalMap,8,0,true)
  check(s.journey_abyss_nonce==0,"no ticket means no challenge")
@@ -78,6 +123,28 @@ func run()->void:
  var refused:Dictionary=reserve.state.duplicate(true)
  refused["abyssTickets"]={"6":1}
  check(not reserve.commit(refused),"invalid terminal ticket keys are rejected")
+ reserve.buy_abyss_ticket(0)
+ var king_miss:=0
+ while P.abyss_loot_roll(NormalMap,king_miss)<int(P.Catalog.REGIONAL_ODDS[2]):king_miss+=1
+ var repeat_key: String=""
+ for candidate in reserve.abyss_chest_loot(NormalMap,king_miss,2,[]):
+  if candidate.kind=="gear":repeat_key=candidate.key
+ if not repeat_key.is_empty() and not reserve.state.owned.has(repeat_key):reserve.state.owned.append(repeat_key)
+ var copies_before:int=reserve.gear_amount(repeat_key)
+ s.harbor=reserve
+ s.start_adventure(NormalMap,king_miss,2,true)
+ s.room=s.journey_abyss_room
+ s.spawn_wave()
+ for m in s.mobs:m.hp=0
+ for i in 40:s.step(Vector2.ZERO)
+ var king_recovery:=LootFixture.search_all(s) if s.abyss_cache() else false
+ check(king_recovery and s.loot_bag.any(func(row):return row.key==repeat_key and row.kind=="gear" and row.rarity>=2) and reserve.gear_amount(repeat_key)==copies_before,"actual King regional chest yields a repeated purple through the loot grid before extraction")
+ s.room=s.route_length()
+ s.spawn_wave()
+ for m in s.mobs:m.hp=0
+ for i in 40:s.step(Vector2.ZERO)
+ s.finish_run()
+ check(s.phase=="journey_clear" and reserve.gear_amount(repeat_key)==copies_before+1,"actual King settlement saves the extra equipment copy")
  for route:String in ["beacon","priory","supply","citadel","forge"]:
   var selected:int=P.ROUTES[route].region
   reserve.buy_abyss_ticket(selected)

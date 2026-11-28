@@ -3,6 +3,7 @@ extends RefCounted
 ## explicit action buttons may mutate the profile; slots always select.
 const P=preload("res://world/harbor_progress.gd")
 const Stats=preload("res://world/character_stats.gd")
+const InventorySkin=preload("res://world/inventory_skin.gd")
 const HUD=preload("res://world/battle_hud.gd")
 const Forged=preload("res://world/forged_ui.gd")
 const HERO=preload("res://assets/crew/hero1.png")
@@ -17,6 +18,14 @@ const SORT_PANEL:=Rect2(667,157,180,174)
 const SELL_STACK:=Rect2(878,559,317,47)
 const BATCH:=Rect2(418,600,157,42)
 const PREVIEW_SALE:=Rect2(591,600,254,42)
+const VAULT:=Rect2(81,613,295,41)
+const SELL_UNWORN:=PREVIEW_SALE
+const VAULT_BACK:=Rect2(1000,67,124,49)
+const VAULT_DEPOSIT:=Rect2(878,462,317,49)
+const VAULT_TAKE:=Rect2(878,518,317,49)
+const VAULT_PAGE_SIZE:=30
+const BETTER:=Color("#cfe569")
+const WORSE:=Color("#ff6866")
 const SALE_PANEL:=Rect2(407,219,466,282)
 const SALE_CONFIRM:=Rect2(652,423,182,49)
 const SALE_CANCEL:=Rect2(446,423,182,49)
@@ -33,7 +42,7 @@ static var hero_region:=Rect2()
 
 static func state(s)->Dictionary:
  if not s.has_meta("town_inventory"):
-  s.set_meta("town_inventory",{"tab":0,"sort":0,"slot":-1,"sort_popup":false,"page":0,"selected":"","basket":{},"batch":false,"offer":{},"notice":"","rows":[],"key":[]})
+  s.set_meta("town_inventory",{"tab":0,"sort":0,"slot":-1,"sort_popup":false,"page":0,"selected":"","basket":{},"batch":false,"offer":{},"notice":"","rows":[],"key":[],"vault_open":false,"vault_page":[0,0],"vault_side":-1,"vault_key":[],"vault_rows":[[],[]]})
  return s.get_meta("town_inventory")
 
 static func reset(s)->void:
@@ -44,6 +53,9 @@ static func reset(s)->void:
  v.basket={}
  v.batch=false
  v.notice=""
+ v.vault_open=false
+ v.vault_page=[0,0]
+ v.vault_side=-1
 
 static func open(s)->void:
  s.clear_combat_input()
@@ -63,19 +75,22 @@ static func close(s)->void:
  if s.harbor_tab==3:s.harbor_tab=-1
  s.harbor_notice=""
 
-static func item_grid(p,category:int,sort:int,slot:=-1)->Array[Dictionary]:
+static func item_grid(p,category:int,sort:int,slot:=-1,stored:=false)->Array[Dictionary]:
  var items:Array[Dictionary]=[]
  if category!=2:
   for key:String in p.state.owned:
+   var count:int=p.stored_gear_amount(key) if stored else p.carried_gear_amount(key)
+   if count==0:continue
    var item:Dictionary=P.ITEMS[key]
    if slot!=-1 and P.SLOTS.find(item.slot)!=slot:continue
-   items.append({"id":"gear:"+key,"key":key,"kind":"gear","name":item.name,"level":int(item.get("level",1)),"rarity":int(item.rarity),"slot":P.SLOTS.find(item.slot),"price":P.gear_sale_price(key),"count":1,"worn":p.state.equipped.get(item.slot,"")==key})
+   items.append({"id":"gear:"+key,"key":key,"kind":"gear","name":item.name,"level":int(item.get("level",1)),"rarity":int(item.rarity),"slot":P.SLOTS.find(item.slot),"price":P.gear_sale_price(key),"count":count,"sellable":0 if stored else p.sellable_gear_amount(key),"worn":not stored and p.state.equipped.get(item.slot,"")==key})
  if category!=1 and slot==-1:
-  for key:String in p.state.cargo:
-   var n:=int(p.state.cargo[key])
+  var cargo:Dictionary=p.vault_contents().cargo if stored else p.state.cargo
+  for key:String in cargo:
+   var n:=int(cargo[key])
    if n<1:continue
    var item:=P.cargo_info(key)
-   items.append({"id":"cargo:"+key,"key":key,"kind":"cargo","name":item.name,"level":maxi(1,int(key.get_slice("@",1))),"rarity":int(item.rarity),"slot":P.SLOTS.size(),"price":int(item.price),"count":n,"worn":false})
+   items.append({"id":"cargo:"+key,"key":key,"kind":"cargo","name":item.name,"level":maxi(1,int(key.get_slice("@",1))),"rarity":int(item.rarity),"slot":P.SLOTS.size(),"price":int(item.price),"count":n,"sellable":0 if stored else n,"worn":false})
  var by:String=["rarity","level","slot","price"][sort]
  items.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
   if a[by]!=b[by]:return int(a[by])<int(b[by]) if by=="slot" else int(a[by])>int(b[by])
@@ -89,7 +104,7 @@ static func rows(s,v:Dictionary)->Array:
  # commit() replaces the profile dictionary; comparing the actual collections
  # also handles a caller editing a test fixture or reloading a save.
  var p=s.harbor
- var signature:=[int(v.tab),int(v.sort),int(v.slot),p.state.owned,p.state.cargo,p.state.equipped]
+ var signature:=[int(v.tab),int(v.sort),int(v.slot),p.state.owned,p.state.get("gearCopies",{}),p.state.cargo,p.state.equipped,p.vault_contents().gear]
  if signature!=v.key:
   v.rows=item_grid(p,v.tab,v.sort,v.slot)
   v.key=signature.duplicate(true)
@@ -124,8 +139,7 @@ static func chosen(s,v:Dictionary)->Dictionary:
 static func draw_cell(s,ui:Script,r:Rect2,row:Dictionary,selected:bool,marked:=false)->void:
  var rarity:int=row.get("rarity",-1)
  var hue:Color=ui.CARGO_COLORS[rarity] if rarity>=0 else Color("#384153")
- var bg:=Color("#152131").lerp(hue,.20 if selected else .07)
- HUD.bevel(s,r,5,bg,HUD.GOLD if selected else hue.darkened(.33),2.0 if selected else 1.0)
+ InventorySkin.socket(s,r,hue,selected)
  if row.get("kind","")=="gear":
   var slot:String=P.SLOTS[int(row.slot)]
   ui.gear_icon(s,slot,r.grow(-5),rarity,str(row.get("key","")))
@@ -137,20 +151,22 @@ static func draw_cell(s,ui:Script,r:Rect2,row:Dictionary,selected:bool,marked:=f
  if int(row.get("count",1))>1:
   HUD.write(s,Vector2(r.position.x+2,r.end.y-5),"×%d"%int(row.count),13,HUD.GOLD,r.size.x-6,HORIZONTAL_ALIGNMENT_RIGHT,2)
  if marked:
-  s.draw_rect(Rect2(r.end-Vector2(21,21),Vector2(18,18)),Color("#784e31"))
-  HUD.write(s,r.end-Vector2(17,6),"✓",14,HUD.IVORY)
+  var badge:=Vector2(r.end.x-21,r.position.y+3)
+  s.draw_rect(Rect2(badge,Vector2(18,18)),Color("#784e31"))
+  HUD.write(s,badge+Vector2(4,15),"✓",14,HUD.IVORY)
 
 static func draw(s,ui:Script)->void:
  var v:=state(s)
+ if v.vault_open:
+  draw_vault(s,ui,v)
+  return
  var p=s.harbor
  var all:=rows(s,v)
  var page_count:=pages(all)
  v.page=clampi(int(v.page),0,page_count-1)
- s.draw_rect(Rect2(0,0,1280,720),Color("#080d17bc"))
- HUD.bevel(s,PANEL,15,Color("#141c29"),Color("#ac875d"),1.45)
- HUD.bevel(s,PANEL.grow(-6),11,Color.TRANSPARENT,Color("#5d4a3e"),1)
+ InventorySkin.window(s,PANEL)
  HUD.write(s,Vector2(82,93),"物品栏",30,HUD.GOLD)
- HUD.write(s,Vector2(879,92),"金币  %d"%int(p.state.gold),19,HUD.GOLD)
+ ui.draw_wallet(s,Vector2(772,79),168,18)
  ui.action(s,CLOSE,"关闭")
  for x in [398,860]:
   s.draw_line(Vector2(x,108),Vector2(x,641),Color("#544c45"),1,true)
@@ -172,6 +188,7 @@ static func draw(s,ui:Script)->void:
   HUD.write(s,Vector2(r.position.x,r.end.y+11),P.SLOT_NAMES[i],11,HUD.BONE,r.size.x,HORIZONTAL_ALIGNMENT_CENTER,1)
  ui.action(s,STATS,"人物属性")
  ui.action(s,SUPPLIES,"消耗品")
+ ui.action(s,VAULT,"仓库")
  for i in TABS.size():ui.action(s,tab_rect(i),TABS[i],true,int(v.tab)==i)
  ui.action(s,SORT,"排序 · "+ORDER[int(v.sort)])
  HUD.write(s,Vector2(420,192),"%d 项"%all.size(),16,HUD.BONE)
@@ -186,6 +203,8 @@ static func draw(s,ui:Script)->void:
  ui.action(s,BATCH,"退出批量" if v.batch else "批量出售",true,v.batch)
  if v.batch:
   ui.action(s,PREVIEW_SALE,"结算 %d 项 · %d 金币"%[v.basket.size(),p.inventory_sale_quote(v.basket)],not v.basket.is_empty(),true)
+ else:
+  ui.action(s,SELL_UNWORN,"一键出售未穿戴",not p.unequipped_sale().is_empty(),false)
  draw_detail(s,ui,v)
  if not str(v.notice).is_empty():HUD.write(s,Vector2(878,637),v.notice,16,HUD.GOLD,317)
  if v.sort_popup:
@@ -214,15 +233,17 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   var y:=306
   for field in [["atk","基础攻击",4.5],["hp","生命",1.0],["guard","减伤",1.0]]:
    var amount:=int(item.get(field[0],0))
-   if amount<=0:continue
    var old:int=P.ITEMS.get(now,{}).get(field[0],0)
+   if amount==0 and old==0:continue
    var change:=roundi(float(amount-old)*float(field[2]))
-   HUD.write(s,Vector2(878,y),"%s +%d"%[field[1],roundi(float(amount)*float(field[2]))],17,HUD.IVORY)
-   if change!=0:HUD.write(s,Vector2(1052,y),"%+d"%change,17,HUD.JADE if change>0 else Color("#efa189"))
+   HUD.write(s,Vector2(878,y),"%s +%d"%[field[1],roundi(float(amount)*float(field[2]))],17,HUD.IVORY if change==0 else (BETTER if change>0 else WORSE))
+   if change!=0:HUD.write(s,Vector2(1052,y),"%+d"%change,17,BETTER if change>0 else WORSE)
    y+=28
   var traits:Dictionary=preview.get("traits",{})
   if not traits.is_empty():HUD.write(s,Vector2(878,416),Stats.TRAIT_NAMES.get(traits.keys()[0],""),15,HUD.JADE,317)
-  HUD.write(s,Vector2(878,474),"售价 %d 金币"%row.price,17,HUD.GOLD)
+  var gear_price: String="售价 %d 金币"%row.price
+  if row.count>1:gear_price+=" · 可售 %d 件"%row.sellable
+  HUD.write(s,Vector2(878,474),gear_price,17,HUD.GOLD)
   if not v.batch:
    ui.action(s,COMPARE,"详细属性")
    ui.action(s,EQUIP,"已穿戴" if row.worn else ("更换" if p.can_wear(row.key) else "无法穿戴"),not row.worn and p.can_wear(row.key),not row.worn)
@@ -233,11 +254,12 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   HUD.write(s,Vector2(878,268),P.CARGO_NOTES.get(str(row.key).get_slice("@",0),""),16,HUD.BONE,317)
   HUD.write(s,Vector2(878,319),"单件售价  %d 金币"%row.price,17,HUD.IVORY)
   HUD.write(s,Vector2(878,351),"整组售价  %d 金币"%(int(row.price)*int(row.count)),18,HUD.GOLD)
+ var sellable:int=row.sellable
  if v.batch:
-  ui.action(s,SELL_STACK,"移出出售清单" if v.basket.has(row.id) else "加入出售清单（%d 件）"%row.count,not row.worn,true)
+  ui.action(s,SELL_STACK,"移出出售清单" if v.basket.has(row.id) else "加入出售清单（%d 件）"%sellable,sellable>0 or v.basket.has(row.id),true)
  else:
-  ui.action(s,SELL_ONE,"穿戴中" if row.worn else ("卖 1 件" if row.count>1 else "出售"),not row.worn)
-  if row.kind=="cargo" and row.count>1:ui.action(s,SELL_STACK,"卖整组 ×%d"%row.count,true,true)
+  ui.action(s,SELL_ONE,"穿戴中" if sellable==0 else ("卖 1 件" if row.count>1 else "出售"),sellable>0)
+  if sellable>1:ui.action(s,SELL_STACK,"卖整组 ×%d"%sellable,true,true)
 
 static func draw_sale(s,ui:Script,v:Dictionary)->void:
  s.draw_rect(PANEL,Color("#080c14cc"))
@@ -254,6 +276,8 @@ static func draw_sale(s,ui:Script,v:Dictionary)->void:
   line="%s ×%d"%[item.name,amount]
  HUD.write(s,Vector2(444,335),line,20,HUD.IVORY,390)
  HUD.write(s,Vector2(444,376),"将获得 %d 金币"%value,19,HUD.GOLD)
+ if not v.batch and v.offer.size()>1:
+  HUD.write(s,Vector2(444,402),"只出售随身未穿戴的装备",15,HUD.BONE)
  ui.action(s,SALE_CANCEL,"取消")
  ui.action(s,SALE_CONFIRM,"确认出售",value>0,true)
 
@@ -262,6 +286,9 @@ static func touch(s,at:Vector2)->void:
  var p=s.harbor
  if not PANEL.has_point(at) or CLOSE.has_point(at):
   close(s)
+  return
+ if v.vault_open:
+  touch_vault(s,v,at)
   return
  if not v.offer.is_empty():
   if SALE_CONFIRM.has_point(at):
@@ -279,6 +306,15 @@ static func touch(s,at:Vector2)->void:
     v.selected=""
     break
   v.sort_popup=false
+  return
+ if VAULT.has_point(at):
+  v.vault_open=true
+  v.vault_side=-1
+  v.vault_page=[0,0]
+  v.selected=""
+  v.notice=""
+  v.basket.clear()
+  v.batch=false
   return
  if STATS.has_point(at):
   s.stat_page=0
@@ -320,8 +356,9 @@ static func touch(s,at:Vector2)->void:
   v.batch=not v.batch
   if not v.batch:v.basket.clear()
   return
- if v.batch and PREVIEW_SALE.has_point(at):
-  if p.inventory_sale_quote(v.basket)>0:v.offer=v.basket.duplicate()
+ if PREVIEW_SALE.has_point(at):
+  var selection:Dictionary=v.basket if v.batch else p.unequipped_sale()
+  if p.inventory_sale_quote(selection)>0:v.offer=selection.duplicate()
   return
  for i in mini(PAGE_ITEMS,all.size()-int(v.page)*PAGE_ITEMS):
   if grid_rect(i).has_point(at):
@@ -337,12 +374,107 @@ static func touch(s,at:Vector2)->void:
  if not v.batch and row.kind=="gear" and COMPARE.has_point(at):
   s.harbor_compare=row.key
   return
- if row.worn:return
  if v.batch:
   if SELL_STACK.has_point(at):
    if v.basket.has(row.id):v.basket.erase(row.id)
-   else:v.basket[row.id]=row.count
- elif row.kind=="gear" and EQUIP.has_point(at):
+   elif int(row.sellable)>0:v.basket[row.id]=row.sellable
+ elif row.kind=="gear" and not row.worn and EQUIP.has_point(at):
   if p.can_wear(row.key):v.notice=p.equip(row.key)
- elif SELL_ONE.has_point(at):v.offer={row.id:1}
- elif row.kind=="cargo" and row.count>1 and SELL_STACK.has_point(at):v.offer={row.id:row.count}
+ elif int(row.sellable)>0 and SELL_ONE.has_point(at):v.offer={row.id:1}
+ elif int(row.sellable)>1 and SELL_STACK.has_point(at):v.offer={row.id:row.sellable}
+
+
+static func vault_cell(side:int,index:int)->Rect2:
+ return Rect2(83+side*395+(index%6)*57,222+floori(index/6.0)*57,53,53)
+
+static func vault_nav(side:int,forward:bool)->Rect2:
+ return Rect2(83+side*395+(226 if forward else 0),529,114,44)
+
+static func vault_rows(s,v:Dictionary,side:int)->Array[Dictionary]:
+ var p=s.harbor
+ var signature:=[int(v.sort),p.state.owned,p.state.get("gearCopies",{}),p.state.cargo,p.state.equipped,p.vault_contents()]
+ if signature!=v.vault_key:
+  var carried:=item_grid(p,0,int(v.sort))
+  var eligible:=carried.filter(func(row):return int(row.sellable)>0)
+  for row in eligible:
+   row.count=row.sellable
+   row.worn=false
+  v.vault_rows=[eligible,item_grid(p,0,int(v.sort),-1,true)]
+  v.vault_key=signature.duplicate(true)
+ var result:Array[Dictionary]=[]
+ result.assign(v.vault_rows[side])
+ return result
+
+static func vault_selected(s,v:Dictionary)->Dictionary:
+ var side:=int(v.vault_side)
+ if side<0:return {}
+ for row in vault_rows(s,v,side):
+  if row.id==v.selected:return row
+ return {}
+
+static func draw_vault(s,ui:Script,v:Dictionary)->void:
+ InventorySkin.window(s,PANEL)
+ HUD.write(s,Vector2(82,99),"城镇仓库",30,HUD.GOLD)
+ ui.draw_wallet(s,Vector2(668,82),154,18)
+ ui.action(s,VAULT_BACK,"返回物品栏")
+ ui.action(s,CLOSE,"关闭")
+ for side in range(2):
+  var x:=83+side*395
+  InventorySkin.tray(s,Rect2(x-13,130,369,482))
+  HUD.write(s,Vector2(x,174),"随身物品" if side==0 else "仓库存放",23,HUD.GOLD)
+  var all:=vault_rows(s,v,side)
+  var count:=maxi(1,ceili(float(all.size())/VAULT_PAGE_SIZE))
+  v.vault_page[side]=clampi(int(v.vault_page[side]),0,count-1)
+  var stored:Dictionary=s.harbor.vault_contents()
+  HUD.write(s,Vector2(x,202),"%d 项可转移"%all.size() if side==0 else "%d / %d 格"%[stored.gear.size()+stored.cargo.size(),P.VAULT_CAPACITY],16,HUD.BONE)
+  var start:=int(v.vault_page[side])*VAULT_PAGE_SIZE
+  for i in range(VAULT_PAGE_SIZE):
+   var row:Dictionary=all[start+i] if start+i<all.size() else {}
+   draw_cell(s,ui,vault_cell(side,i),row,int(v.vault_side)==side and not row.is_empty() and v.selected==row.id)
+  ui.action(s,vault_nav(side,false),"上一页",int(v.vault_page[side])>0)
+  ui.action(s,vault_nav(side,true),"下一页",int(v.vault_page[side])<count-1)
+  HUD.write(s,Vector2(x+119,557),"%d / %d"%[int(v.vault_page[side])+1,count],17,HUD.BONE,100,HORIZONTAL_ALIGNMENT_CENTER)
+ HUD.write(s,Vector2(878,174),"所选物品",23,HUD.IVORY)
+ var row:=vault_selected(s,v)
+ if row.is_empty():
+  HUD.write(s,Vector2(878,223),"点选物品，再存入或取回",17,HUD.BONE)
+ else:
+  draw_cell(s,ui,Rect2(878,194,60,60),row,false)
+  HUD.write(s,Vector2(952,226),row.name,21,ui.CARGO_COLORS[int(row.rarity)],238)
+  HUD.write(s,Vector2(878,296),"%d 级 · %s"%[row.level,P.item_category(row.key)] if row.kind=="gear" else "收藏品 · ×%d"%row.count,18,HUD.BONE,310)
+  HUD.write(s,Vector2(878,338),"仓库里的物品不参与出售。",16,HUD.BONE,310)
+ ui.action(s,VAULT_DEPOSIT,"存入仓库",not row.is_empty() and int(v.vault_side)==0,true)
+ ui.action(s,VAULT_TAKE,"取回物品栏",not row.is_empty() and int(v.vault_side)==1)
+ if not str(v.notice).is_empty():HUD.write(s,Vector2(878,609),v.notice,16,HUD.GOLD,317)
+
+static func touch_vault(s,v:Dictionary,at:Vector2)->void:
+ if VAULT_BACK.has_point(at):
+  v.vault_open=false
+  v.selected=""
+  v.vault_side=-1
+  v.notice=""
+  return
+ var deposit:=VAULT_DEPOSIT.has_point(at)
+ var withdraw:=VAULT_TAKE.has_point(at)
+ if deposit or withdraw:
+  if (deposit and int(v.vault_side)==0 or withdraw and int(v.vault_side)==1) and not vault_selected(s,v).is_empty():
+   v.notice=s.harbor.move_vault(str(v.selected),deposit)
+   v.selected=""
+   v.vault_side=-1
+  return
+ for side in range(2):
+  var all:=vault_rows(s,v,side)
+  var count:=maxi(1,ceili(float(all.size())/VAULT_PAGE_SIZE))
+  var page:=clampi(int(v.vault_page[side]),0,count-1)
+  var prev:=vault_nav(side,false).has_point(at)
+  if prev or vault_nav(side,true).has_point(at):
+   v.vault_page[side]=clampi(page+(-1 if prev else 1),0,count-1)
+   v.selected=""
+   v.vault_side=-1
+   return
+  var start:=page*VAULT_PAGE_SIZE
+  for i in range(mini(VAULT_PAGE_SIZE,all.size()-start)):
+   if vault_cell(side,i).has_point(at):
+    v.selected=all[start+i].id
+    v.vault_side=side
+    return

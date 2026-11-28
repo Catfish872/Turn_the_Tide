@@ -2,34 +2,30 @@ extends RefCounted
 const Progress=preload("res://world/harbor_progress.gd")
 const HUD=preload("res://world/battle_hud.gd")
 const LootPanel=preload("res://world/loot_panel.gd")
-const LootGrid=preload("res://world/loot_grid.gd")
+const VoidArt=preload("res://world/void_rift_salvage_art.gd")
 const Cell:=272
-const REVEAL_TICKS:=115
 const SEARCH_BUTTON:=Rect2(460,486,260,56)
 const BAG_CLOSE:=LootPanel.CLOSE
 const JOURNAL_BUTTON:=Rect2(986,28,105,49)
 const JOURNAL_CLOSE:=Rect2(983,135,122,46)
 const COLORS:=[Color("#e9dcc5"),Color("#85d3f0"),Color("#cfa5fb"),Color("#ee93b0"),Color("#ffc575"),Color("#ff8062")]
-const RANKS:=["寻常","优良","稀有","珍稀","珍品","至宝"]
 static var chest_atlas:Texture2D
 
 static func chest_state(s,index:int)->int:
  if index<s.journey_search_index or (index==s.journey_search_index and s.loot_has_source):return 2
  return 0
 
-static func chest(s,at:Vector2,kind:int,state:int,extent:float,glow:=0.0,tween:=0.0)->void:
- if chest_atlas==null:
-  chest_atlas=load("res://assets/salvage/chest_atlas.webp")
- if chest_atlas==null:return
+static func chest(s,at:Vector2,kind:int,state:int,extent:float,glow:=0.0,art_key:="")->void:
  var floor_shadow:=PackedVector2Array()
  for i in range(20):
   var a:=TAU*float(i)/20.0
   floor_shadow.append(at+Vector2(cos(a)*extent*.48,sin(a)*extent*.115))
  s.draw_colored_polygon(floor_shadow,Color("#110b16a3"))
  var r:=Rect2(at-Vector2(extent*.5,extent*.973),Vector2.ONE*extent)
- if tween>0.0 and state>0:
-  s.draw_texture_rect_region(chest_atlas,r,Rect2((state-1)*Cell,kind*Cell,Cell,Cell),Color(1,1,1,1.0-tween),false,true)
- s.draw_texture_rect_region(chest_atlas,r,Rect2(state*Cell,kind*Cell,Cell,Cell),Color(1,1,1,tween if tween>0.0 and state>0 else 1.0),false,true)
+ if not VoidArt.draw_chest(s,art_key,r,state>0):
+  if chest_atlas==null:chest_atlas=load("res://assets/salvage/chest_atlas.webp")
+  if chest_atlas!=null:
+   s.draw_texture_rect_region(chest_atlas,r,Rect2(state*Cell,kind*Cell,Cell,Cell),Color.WHITE,false,true)
  if glow>0.0:
   var spark:=at+Vector2(-2,-extent*.39)
   s.draw_line(spark-Vector2(8,0)*glow,spark+Vector2(8,0)*glow,Color("#ffd696",glow),2.0,true)
@@ -48,13 +44,16 @@ static func draw_prop(s,prop:Dictionary)->void:
  var point:Vector2=prop.p
  var index:int=prop.index
  if index<0:
-  chest(s,point,0,0,72.0)
+  chest(s,point,0,0,72.0,0.0,"wooden")
   return
  var state:=chest_state(s,index)
  var pulse:=.75+.25*sin(float(s.tick)*.095)
  var ready:bool=index==s.journey_search_index and s.exit_open
- chest(s,point,1 if s.boss_cache() or s.abyss_cache() or s.search_risky_at(index) else 0,state,108.0,pulse if ready else 0.0)
- if ready:
+ var risky:bool=s.search_risky_at(index)
+ var boss:bool=s.boss_cache()
+ var abyss:bool=s.abyss_cache()
+ chest(s,point,1 if boss or abyss or risky else 0,state,108.0,pulse if ready and state==0 else 0.0,VoidArt.stage_container_key(s,index))
+ if ready and state==0:
   var dh:=sin(float(s.tick)*.095)*3.0
   var p:=point+Vector2(0,-79+dh)
   s.draw_colored_polygon(PackedVector2Array([p+Vector2(0,7),p+Vector2(-6,-1),p-Vector2(0,7),p+Vector2(6,-1)]),Color("#ffe0a8",pulse))
@@ -79,44 +78,6 @@ static func action(s,active:bool,risky:bool,progress:=0.0)->void:
  s.draw_circle(lock+Vector2(0,1),1.3,tint)
  var title: String=("检查封签" if risky else "翻找货箱") if active else ("撬开封柜 · 可能惊动守卫" if risky else "搜查货箱")
  HUD.write(s,r.position+Vector2(54,33),title,17 if risky and not active else 22,HUD.IVORY)
-
-static func reveal(s,ui:Script)->void:
- var age:int=REVEAL_TICKS-s.journey_loot_notice_ticks
- var fragment:String=s.journey_fragment_notice
- if s.journey_loot_key.is_empty():
-  var title:String=s.journey_loot_notice if fragment.is_empty() else "找到手记残页 · 行囊已满"
-  frame(s,Rect2(430,124,420,67),Color("#25212b"),HUD.GOLD)
-  HUD.write(s,Vector2(430,165),title,24,HUD.GOLD,420,HORIZONTAL_ALIGNMENT_CENTER)
-  return
- var item:Dictionary=Progress.CARGO[s.journey_loot_key]
- var tier:int=item.rarity
- var tint:Color=COLORS[tier]
- var a:=minf(smoothstep(0.0,5.0,float(age)),smoothstep(0.0,19.0,float(s.journey_loot_notice_ticks)))
- var slide:=lerpf(16.0,0.0,smoothstep(0.0,13.0,float(age)))
- var r:=Rect2(431,126+slide,418,135 if fragment.is_empty() else 163)
- var burst:=1.0-smoothstep(2.0,31.0,float(age))
- if tier>=2:
-  for i in (15 if tier>=4 else 8):
-   var theta:=i*2.399963
-   var axis:=Vector2.from_angle(theta)
-   var at:=r.get_center()+axis*(140.0+(i%5)*13.0+float(age)*1.4)*Vector2(1,.64)
-   s.draw_line(at-axis*(4.0+float(i%5)),at+axis*9.0,Color(tint,burst*(.37+.12*(i%4))),1.5,true)
- frame(s,r,Color("#25212b"),tint,a)
- var socket:=Rect2(r.position+Vector2(17,17),Vector2(101,101))
- HUD.bevel(s,socket,9,Color("#111723",a),Color(tint,.8*a),1.5)
- ui.cache_icon(s,s.journey_loot_key,socket.grow(-10.0),Color(1,1,1,a))
- var tx:=r.position+Vector2(136,0)
- HUD.write(s,tx+Vector2(0,32),RANKS[tier]+"  ·  收藏品",15,Color(tint,a))
- HUD.write(s,tx+Vector2(0,68),item.name,26,Color("#ffefd5",a))
- HUD.write(s,tx+Vector2(0,103),"%d × %d 格  ·  %d 金币"%[item.size.x,item.size.y,item.price],17,Color("#dfd1bb",a))
- if not fragment.is_empty():
-  var row:Array=Progress.Journal.FRAGMENTS[fragment]
-  s.draw_line(r.position+Vector2(18,124),r.position+Vector2(398,124),Color(HUD.BRASS,.7*a),1.1,true)
-  HUD.write(s,r.position+Vector2(27,147),"手记残页：%s"%row[1],17,Color(HUD.GOLD,a))
- if burst>0.0:
-  s.draw_line(r.position+Vector2(20,1),r.position+Vector2(r.size.x-20,1),Color(tint,.85*burst),2.5,true)
-  if tier>=4:
-   s.draw_circle(socket.get_center(),70.0*float(age)/31.0,Color(tint,burst*.35),false,2.0,true)
 
 static func bag(s,ui:Script)->void:
  LootPanel.paint(s,ui)

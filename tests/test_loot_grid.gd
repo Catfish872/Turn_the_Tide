@@ -1,5 +1,6 @@
 extends SceneTree
 const Grid=preload("res://world/loot_grid.gd")
+const Progress=preload("res://world/harbor_progress.gd")
 const SearchUI=preload("res://world/loot_panel.gd")
 
 class Probe:
@@ -41,6 +42,27 @@ func _initialize()->void:
  call_deferred("run")
 
 func run()->void:
+ var trays:=[SearchUI.SOURCE_TRAY,SearchUI.BAG_TRAY,SearchUI.DETAIL_TRAY]
+ for i in range(trays.size()):
+  assert(trays[i].position.y==SearchUI.TRAY_TOP and trays[i].end.y==SearchUI.TRAY_TOP+SearchUI.TRAY_HEIGHT)
+  assert(SearchUI.PANEL.encloses(trays[i]))
+  if i>0:assert(trays[i].position.x-trays[i-1].end.x==SearchUI.COLUMN_GAP)
+ assert(SearchUI.SOURCE_ORIGIN.x-SearchUI.SOURCE_TRAY.position.x==SearchUI.TRAY_PAD)
+ assert(SearchUI.BAG_TRAY.end.x-(SearchUI.BAG_ORIGIN.x+Grid.BAG_SIZE.x*SearchUI.STRIDE)==SearchUI.TRAY_PAD)
+ assert(SearchUI.BAG_ORIGIN.y+Grid.BAG_SIZE.y*SearchUI.STRIDE+SearchUI.TRAY_PAD==SearchUI.SORT.position.y)
+ for hit:Rect2 in [SearchUI.TAKE_ALL,SearchUI.SORT,SearchUI.PICK,SearchUI.MOVE]:
+  assert(hit.position.y==SearchUI.FOOTER_Y and hit.size.y>=44 and hit.end.y+SearchUI.TRAY_PAD==SearchUI.DETAIL_TRAY.end.y)
+ assert(not SearchUI.PICK.intersects(SearchUI.MOVE) and not SearchUI.AUTO.intersects(SearchUI.CLOSE))
+ var font:=preload("res://assets/ui.otf")
+ var long_desc:="观测所从一棵遭雷击的古树上取下了这块木样。年轮里留着分叉焦痕，外层涂有透明保护树脂。"
+ var lines:=SearchUI.description_lines(font,long_desc,SearchUI.DETAILS_RIGHT-SearchUI.DETAILS_X)
+ assert(lines.size()>1 and lines.size()<=4 and "".join(lines)==long_desc)
+ for line in lines:
+  assert(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x<=SearchUI.DETAILS_RIGHT-SearchUI.DETAILS_X)
+ for id:String in Progress.CARGO_NOTES:
+  var item_lines:=SearchUI.description_lines(font,Progress.CARGO_NOTES[id],SearchUI.DETAILS_RIGHT-SearchUI.DETAILS_X)
+  assert(item_lines.size()<=4,"description fits detail pane: "+id)
+  assert(font.get_string_size(Progress.CARGO[id].name,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x<=288,"collectible name fits detail heading: "+id)
  var source:=[item(10,"cargo",Vector2i(2,1),40),item(11,"coin",Vector2i.ONE,16),item(12,"gear",Vector2i(2,2),82,5),item(13,"cargo",Vector2i.ONE,8)]
  source[1]["amount"]=16
  var packed:=Grid.pack(source)
@@ -84,7 +106,7 @@ func run()->void:
  for n in 17:SearchUI.tick(probe)
  assert(ui.flights[0].landed and ui.arrivals.has(ui.flights[0].uid))
  for n in 240:SearchUI.tick(probe)
- assert(probe.sounds==["extract_common","extract_common","extract_red","extract_common"])
+ assert(probe.sounds==["extract_common","loot_pickup","extract_common","extract_red","extract_common"])
  assert(SearchUI.eligible_ids(probe.loot_source)==[11,12,13])
  SearchUI.touch(probe,SearchUI.rect_at(SearchUI.SOURCE_ORIGIN,initial_coin_cell).get_center())
  assert(probe.cash==0)
@@ -95,10 +117,11 @@ func run()->void:
  for n in 23:SearchUI.tick(probe)
  SearchUI.touch(probe,SearchUI.rect_at(SearchUI.BAG_ORIGIN,probe.loot_bag[0].rect).get_center())
  assert(ui.selected.scope=="bag")
- SearchUI.touch(probe,SearchUI.MOVE.get_center())
+ SearchUI.touch(probe,SearchUI.MOVE_BAG.get_center())
  SearchUI.touch(probe,SearchUI.ROTATE.get_center())
  SearchUI.touch(probe,SearchUI.BAG_ORIGIN+Vector2(5.5,4.5)*SearchUI.STRIDE)
  assert(probe.loot_bag[0].rect==Rect2i(5,4,1,2) and ui.moves.size()==1)
+ assert(probe.sounds.back()=="loot_move")
  SearchUI.touch(probe,SearchUI.CLOSE.get_center())
  assert(probe.closed)
  var precise:=Probe.new()
@@ -118,5 +141,6 @@ func run()->void:
  assert(auto_probe.accepted.is_empty() and auto_probe.loot_source[0].discovered)
  SearchUI.tick(auto_probe)
  assert(auto_probe.accepted==[1] and auto_probe.loot_reveal_id==2)
+ assert(auto_probe.sounds==["extract_common","loot_pickup"])
  print("LOOT GRID: exact Void timings, overlapping scans, resume, fixed detail selection, transfer and arrival, coin accounting, move and rotate PASS")
  quit(0)

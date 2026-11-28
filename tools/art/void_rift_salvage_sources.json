@@ -1,0 +1,2398 @@
+{
+  "repository": "Catfish872/gachaWeb",
+  "source_release": "android-v3.0.0",
+  "source_commit": "199a629fa8bef875de9dec51e942f2f70df7483d",
+  "notes": "Existing art reused from the same owner’s Void Rift project at the pinned release on explicit request. No external images, interface sprites, or physics are imported. Only alpha cropping, resize and lossless packing for item icons and container scenery.",
+  "atlases": {
+    "void_rift_items": {
+      "cell": 128,
+      "columns": 6,
+      "grounded": false,
+      "entries": {
+        "seal": {
+          "path": "godot/assets/items/extraction/guardian_seal.png",
+          "blob": "a6b1188950bd935aa1cf5a342af797e0a9409fa3",
+          "stem": "guardian_seal"
+        },
+        "relic": {
+          "path": "godot/assets/items/expedition_v230/cleanse_censer.png",
+          "blob": "f5f0981ca5055005d1efe5aa25fdf33fda1f5fc8",
+          "stem": "cleanse_censer"
+        },
+        "compass": {
+          "path": "godot/assets/items/extraction/compass.png",
+          "blob": "21d4fb5d2d72b42519820c22088918c9b2864ae9",
+          "stem": "compass"
+        },
+        "mandate": {
+          "path": "godot/assets/items/extraction/silk_scroll.png",
+          "blob": "68995c394815531e45f3660c7a39296adcc1959a",
+          "stem": "silk_scroll"
+        },
+        "truce": {
+          "path": "godot/assets/content_v270/loot/lantern_signet.png",
+          "blob": "cf0804ca6cc6cd7b2ca0fb478a1262f475bd10d6",
+          "stem": "lantern_signet"
+        },
+        "astrolabe": {
+          "path": "godot/assets/items/extraction/astral_clock.png",
+          "blob": "2c709ff94531aa37c01455e1890f178c1307c56a",
+          "stem": "astral_clock"
+        },
+        "copper_token": {
+          "path": "godot/assets/items/extraction/lucky_coin.png",
+          "blob": "adf342db983ae1bd3494bfb1556dc6c09d50222a",
+          "stem": "lucky_coin"
+        },
+        "tinned_cup": {
+          "path": "godot/assets/items/extraction/tin_cup.png",
+          "blob": "72e7112156f58b7de3001f816388af0777def0e7",
+          "stem": "tin_cup"
+        },
+        "dock_rope": {
+          "path": "godot/assets/items/extraction/rope.png",
+          "blob": "947aff781f675ea983ee7f40b204060cbf645aa5",
+          "stem": "rope"
+        },
+        "canvas_roll": {
+          "path": "godot/assets/items/extraction/cloth.png",
+          "blob": "955dfb79b719c279dac3678b474a5f4508e23aee",
+          "stem": "cloth"
+        },
+        "trade_compass": {
+          "path": "godot/assets/content_v280/loot/windpass_compass.png",
+          "blob": "fc0170538a92470c333d71acf3d3b2d2df70d2dc",
+          "stem": "windpass_compass"
+        },
+        "oracle_slate": {
+          "path": "godot/assets/items/extraction/oracle_tablet.png",
+          "blob": "ef269fbcff218de7e30928fb18d4eeb027cdd946",
+          "stem": "oracle_tablet"
+        },
+        "porcelain_vase": {
+          "path": "godot/assets/items/extraction/vintage_vase.png",
+          "blob": "9ea118e05aba83974e36c04ffe71902391f023ff",
+          "stem": "vintage_vase"
+        },
+        "ivory_idol": {
+          "path": "godot/assets/items/extraction/ivory_statue.png",
+          "blob": "3ef7515f956505fc2a898e9c860d01087c69b221",
+          "stem": "ivory_statue"
+        },
+        "jade_pendant": {
+          "path": "godot/assets/items/extraction/jade_pendant.png",
+          "blob": "78e592b53c9dabc583a039aa716e32c3d39d35eb",
+          "stem": "jade_pendant"
+        },
+        "silver_moon": {
+          "path": "godot/assets/items/extraction/silver_chain.png",
+          "blob": "daaf4684705a12ffb0ada8c16417011a08da3f28",
+          "stem": "silver_chain"
+        },
+        "ruby_necklace": {
+          "path": "godot/assets/items/extraction/ruby_necklace.png",
+          "blob": "5b96f01670245b03f70f69a8a3b20ce5550e723f",
+          "stem": "ruby_necklace"
+        },
+        "sunken_diadem": {
+          "path": "godot/assets/items/extraction/sunken_crown.png",
+          "blob": "e631077d9d0a574860912861e8208d462bb1c26f",
+          "stem": "sunken_crown"
+        }
+      }
+    },
+    "void_rift_containers": {
+      "cell": 272,
+      "columns": 4,
+      "grounded": true,
+      "entries": {
+        "wooden": {
+          "path": "godot/assets/extraction/containers/wooden_chest.png",
+          "blob": "1c29ff5b19f080348788d4dc977d5a02d8c46b4d",
+          "stem": "wooden_chest"
+        },
+        "iron": {
+          "path": "godot/assets/extraction/containers/iron_reliquary.png",
+          "blob": "555542c044640e51f2e201fb5f4977fd85e0e982",
+          "stem": "iron_reliquary"
+        },
+        "treasury": {
+          "path": "godot/assets/content_v280/containers/windpass_treasury.png",
+          "blob": "c6b03593bfef208411f57df4ae576a56dcbb4398",
+          "stem": "windpass_treasury"
+        },
+        "vault": {
+          "path": "godot/assets/extraction/containers/rune_vault.png",
+          "blob": "a0a7b1ede8062b8d981e7f26947ca20cb3df5eb3",
+          "stem": "rune_vault"
+        }
+      }
+    },
+    "void_rift_items_extra_1": {
+      "cell": 96,
+      "columns": 8,
+      "grounded": false,
+      "entries": {
+        "general_processor_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            37,
+            39,
+            200,
+            200
+          ]
+        },
+        "general_processor_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            291,
+            38,
+            194,
+            194
+          ]
+        },
+        "general_processor_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            541,
+            34,
+            200,
+            200
+          ]
+        },
+        "general_crystal_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            786,
+            30,
+            209,
+            209
+          ]
+        },
+        "general_crystal_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1051,
+            35,
+            200,
+            200
+          ]
+        },
+        "general_crystal_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1298,
+            32,
+            209,
+            209
+          ]
+        },
+        "general_signal_decoder_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            38,
+            284,
+            199,
+            199
+          ]
+        },
+        "general_signal_decoder_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            290,
+            280,
+            202,
+            202
+          ]
+        },
+        "general_signal_decoder_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            532,
+            272,
+            216,
+            216
+          ]
+        },
+        "general_rare_ore_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            796,
+            287,
+            196,
+            196
+          ]
+        },
+        "general_rare_ore_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1039,
+            278,
+            220,
+            220
+          ]
+        },
+        "general_rare_ore_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1296,
+            278,
+            215,
+            215
+          ]
+        },
+        "general_jade_pendant_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            33,
+            526,
+            208,
+            208
+          ]
+        },
+        "general_jade_pendant_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            288,
+            528,
+            204,
+            204
+          ]
+        },
+        "general_jade_pendant_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            540,
+            527,
+            202,
+            202
+          ]
+        },
+        "general_silk_scroll_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            786,
+            517,
+            216,
+            216
+          ]
+        },
+        "general_silk_scroll_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1041,
+            524,
+            208,
+            208
+          ]
+        },
+        "general_silk_scroll_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1291,
+            522,
+            218,
+            218
+          ]
+        },
+        "general_hologram_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            536,
+            774,
+            199,
+            199
+          ]
+        },
+        "general_thermal_chip_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            794,
+            776,
+            196,
+            196
+          ]
+        },
+        "general_thermal_chip_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1054,
+            779,
+            187,
+            187
+          ]
+        },
+        "general_thermal_chip_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_01.png",
+          "blob": "d1aeb2d9003a8ce1d7fca39389c74c1ef31448f7",
+          "stem": "atlas_01",
+          "crop": [
+            1294,
+            768,
+            213,
+            213
+          ]
+        },
+        "general_servo_arm_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            33,
+            26,
+            214,
+            214
+          ]
+        },
+        "general_research_notes_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            784,
+            28,
+            222,
+            222
+          ]
+        },
+        "general_research_notes_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            1044,
+            30,
+            216,
+            216
+          ]
+        },
+        "general_research_notes_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            1304,
+            28,
+            209,
+            209
+          ]
+        },
+        "general_gold_watch_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            40,
+            281,
+            196,
+            196
+          ]
+        },
+        "general_gold_watch_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            292,
+            280,
+            196,
+            196
+          ]
+        },
+        "general_gold_watch_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            536,
+            276,
+            204,
+            204
+          ]
+        },
+        "general_idol_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            796,
+            280,
+            202,
+            202
+          ]
+        },
+        "general_idol_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            1050,
+            272,
+            208,
+            208
+          ]
+        },
+        "general_idol_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            1312,
+            280,
+            198,
+            198
+          ]
+        },
+        "general_crown_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            34,
+            522,
+            205,
+            205
+          ]
+        },
+        "general_crown_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            280,
+            520,
+            210,
+            210
+          ]
+        },
+        "general_crown_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            536,
+            514,
+            210,
+            210
+          ]
+        },
+        "general_platinum_bar_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            796,
+            529,
+            191,
+            191
+          ]
+        },
+        "general_platinum_bar_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            1050,
+            521,
+            208,
+            208
+          ]
+        },
+        "general_platinum_bar_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            1311,
+            525,
+            196,
+            196
+          ]
+        },
+        "general_diamond_ring_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            40,
+            780,
+            193,
+            193
+          ]
+        },
+        "general_diamond_ring_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            290,
+            778,
+            190,
+            190
+          ]
+        },
+        "general_diamond_ring_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            536,
+            770,
+            207,
+            207
+          ]
+        },
+        "general_antique_camera_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_02.png",
+          "blob": "91b3df72510c8ec62f25d0b40a4e84ee3b1a2809",
+          "stem": "atlas_02",
+          "crop": [
+            1308,
+            774,
+            199,
+            199
+          ]
+        },
+        "general_star_map_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            32,
+            30,
+            220,
+            220
+          ]
+        },
+        "general_star_map_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            286,
+            46,
+            190,
+            190
+          ]
+        },
+        "general_star_map_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            535,
+            38,
+            198,
+            198
+          ]
+        },
+        "general_fusion_battery_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            802,
+            46,
+            186,
+            186
+          ]
+        },
+        "general_ivory_statue_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            33,
+            278,
+            204,
+            204
+          ]
+        },
+        "general_ivory_statue_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            286,
+            278,
+            204,
+            204
+          ]
+        },
+        "general_ivory_statue_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            546,
+            286,
+            196,
+            196
+          ]
+        },
+        "general_ruby_necklace_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            780,
+            274,
+            226,
+            226
+          ]
+        },
+        "general_ruby_necklace_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            1051,
+            276,
+            197,
+            197
+          ]
+        },
+        "general_ruby_necklace_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            1294,
+            282,
+            210,
+            210
+          ]
+        },
+        "general_quantum_server_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            542,
+            525,
+            202,
+            202
+          ]
+        },
+        "general_vintage_vase_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            802,
+            529,
+            187,
+            187
+          ]
+        },
+        "general_vintage_vase_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            1051,
+            525,
+            197,
+            197
+          ]
+        },
+        "general_vintage_vase_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            1296,
+            522,
+            202,
+            202
+          ]
+        },
+        "general_red_core_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            42,
+            768,
+            196,
+            196
+          ]
+        },
+        "general_red_core_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            294,
+            768,
+            183,
+            183
+          ]
+        },
+        "general_red_core_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            543,
+            774,
+            174,
+            174
+          ]
+        },
+        "general_archive_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            790,
+            768,
+            196,
+            196
+          ]
+        },
+        "general_archive_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            1046,
+            768,
+            199,
+            199
+          ]
+        },
+        "general_archive_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_03.png",
+          "blob": "ed1fa4cac3f162977f00646f1968e743497cd02c",
+          "stem": "atlas_03",
+          "crop": [
+            1304,
+            772,
+            182,
+            182
+          ]
+        },
+        "general_dragon_egg_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            24,
+            25,
+            221,
+            221
+          ]
+        },
+        "general_dragon_egg_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            280,
+            36,
+            209,
+            209
+          ]
+        }
+      }
+    },
+    "void_rift_items_extra_2": {
+      "cell": 96,
+      "columns": 8,
+      "grounded": false,
+      "entries": {
+        "general_dragon_egg_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            529,
+            22,
+            222,
+            222
+          ]
+        },
+        "general_astral_clock_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            782,
+            22,
+            224,
+            224
+          ]
+        },
+        "general_astral_clock_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1038,
+            19,
+            230,
+            230
+          ]
+        },
+        "general_astral_clock_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1292,
+            24,
+            225,
+            225
+          ]
+        },
+        "general_genesis_disk_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            23,
+            279,
+            209,
+            209
+          ]
+        },
+        "general_genesis_disk_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            262,
+            269,
+            236,
+            236
+          ]
+        },
+        "general_genesis_disk_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            530,
+            278,
+            215,
+            215
+          ]
+        },
+        "general_meteor_heart_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            784,
+            275,
+            218,
+            218
+          ]
+        },
+        "general_meteor_heart_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1044,
+            278,
+            214,
+            214
+          ]
+        },
+        "general_meteor_heart_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1298,
+            274,
+            219,
+            219
+          ]
+        },
+        "general_royal_scepter_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            16,
+            519,
+            218,
+            218
+          ]
+        },
+        "general_royal_scepter_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            270,
+            518,
+            226,
+            226
+          ]
+        },
+        "general_royal_scepter_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            524,
+            522,
+            219,
+            219
+          ]
+        },
+        "general_sunken_crown_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            786,
+            518,
+            222,
+            222
+          ]
+        },
+        "general_sunken_crown_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1042,
+            521,
+            222,
+            222
+          ]
+        },
+        "general_sunken_crown_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1292,
+            520,
+            224,
+            224
+          ]
+        },
+        "general_void_fossil_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            26,
+            782,
+            209,
+            209
+          ]
+        },
+        "general_void_fossil_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            280,
+            782,
+            208,
+            208
+          ]
+        },
+        "general_void_fossil_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            530,
+            776,
+            220,
+            220
+          ]
+        },
+        "general_phoenix_feather_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            778,
+            768,
+            236,
+            236
+          ]
+        },
+        "general_phoenix_feather_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1046,
+            774,
+            215,
+            215
+          ]
+        },
+        "general_phoenix_feather_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_04.png",
+          "blob": "31b7134f2b83448d15ef46ab5ce4a35504f5fdb9",
+          "stem": "atlas_04",
+          "crop": [
+            1301,
+            784,
+            211,
+            211
+          ]
+        },
+        "general_world_seed_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            42,
+            44,
+            182,
+            182
+          ]
+        },
+        "general_world_seed_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            290,
+            28,
+            202,
+            202
+          ]
+        },
+        "general_world_seed_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            540,
+            32,
+            200,
+            200
+          ]
+        },
+        "general_eternal_flame_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            800,
+            30,
+            203,
+            203
+          ]
+        },
+        "general_eternal_flame_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            1049,
+            24,
+            207,
+            207
+          ]
+        },
+        "general_eternal_flame_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            1306,
+            32,
+            203,
+            203
+          ]
+        },
+        "general_oracle_tablet_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            26,
+            274,
+            213,
+            213
+          ]
+        },
+        "general_oracle_tablet_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            284,
+            282,
+            205,
+            205
+          ]
+        },
+        "general_oracle_tablet_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_05.png",
+          "blob": "606e24baf2e0a7def0ecf4dcc3fc8eb8c65de36f",
+          "stem": "atlas_05",
+          "crop": [
+            535,
+            276,
+            208,
+            208
+          ]
+        },
+        "general_wire_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            61,
+            64,
+            159,
+            159
+          ]
+        },
+        "general_wire_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            296,
+            52,
+            182,
+            182
+          ]
+        },
+        "general_wire_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            550,
+            53,
+            180,
+            180
+          ]
+        },
+        "general_bolts_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            804,
+            50,
+            179,
+            179
+          ]
+        },
+        "general_bolts_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1040,
+            35,
+            213,
+            213
+          ]
+        },
+        "general_bolts_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1308,
+            51,
+            188,
+            188
+          ]
+        },
+        "general_circuit_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            38,
+            282,
+            203,
+            203
+          ]
+        },
+        "general_circuit_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            292,
+            290,
+            193,
+            193
+          ]
+        },
+        "general_circuit_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            554,
+            292,
+            172,
+            172
+          ]
+        },
+        "general_lens_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            810,
+            299,
+            169,
+            169
+          ]
+        },
+        "general_lens_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1056,
+            290,
+            186,
+            186
+          ]
+        },
+        "general_lens_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1312,
+            290,
+            183,
+            183
+          ]
+        },
+        "general_lucky_coin_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            52,
+            546,
+            170,
+            170
+          ]
+        },
+        "general_lucky_coin_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            299,
+            546,
+            171,
+            171
+          ]
+        },
+        "general_lucky_coin_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            558,
+            550,
+            165,
+            165
+          ]
+        },
+        "general_battery_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            810,
+            542,
+            174,
+            174
+          ]
+        },
+        "general_battery_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1062,
+            548,
+            168,
+            168
+          ]
+        },
+        "general_battery_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1308,
+            533,
+            193,
+            193
+          ]
+        },
+        "general_sensor_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            44,
+            795,
+            187,
+            187
+          ]
+        },
+        "general_sensor_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            300,
+            799,
+            177,
+            177
+          ]
+        },
+        "general_sensor_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            557,
+            805,
+            166,
+            166
+          ]
+        },
+        "general_silver_chain_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            804,
+            796,
+            183,
+            183
+          ]
+        },
+        "general_silver_chain_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1070,
+            810,
+            158,
+            158
+          ]
+        },
+        "general_silver_chain_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_06.png",
+          "blob": "80a68ea566e357001dfe6a1b211cef0be33e817f",
+          "stem": "atlas_06",
+          "crop": [
+            1308,
+            794,
+            188,
+            188
+          ]
+        },
+        "general_tape_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            792,
+            524,
+            191,
+            191
+          ]
+        },
+        "general_tape_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            1042,
+            528,
+            187,
+            187
+          ]
+        },
+        "general_tape_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            1284,
+            522,
+            202,
+            202
+          ]
+        },
+        "general_pliers_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            62,
+            772,
+            176,
+            176
+          ]
+        },
+        "general_pliers_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            303,
+            768,
+            183,
+            183
+          ]
+        },
+        "general_pliers_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            546,
+            768,
+            192,
+            192
+          ]
+        },
+        "general_toolbox_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            776,
+            768,
+            216,
+            216
+          ]
+        },
+        "general_toolbox_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            1024,
+            768,
+            219,
+            219
+          ]
+        },
+        "general_toolbox_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_07.png",
+          "blob": "64a085baca1786e20f4b29e9c80d7cba599b346f",
+          "stem": "atlas_07",
+          "crop": [
+            1280,
+            768,
+            200,
+            200
+          ]
+        }
+      }
+    },
+    "void_rift_items_extra_3": {
+      "cell": 96,
+      "columns": 8,
+      "grounded": false,
+      "entries": {
+        "general_scrap_plate_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_08.png",
+          "blob": "bf31b2ca59c5c1c29c2505e021aa3a1de37c7173",
+          "stem": "atlas_08",
+          "crop": [
+            46,
+            44,
+            192,
+            192
+          ]
+        },
+        "general_scrap_plate_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_08.png",
+          "blob": "bf31b2ca59c5c1c29c2505e021aa3a1de37c7173",
+          "stem": "atlas_08",
+          "crop": [
+            541,
+            40,
+            193,
+            193
+          ]
+        },
+        "general_hard_drive_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_08.png",
+          "blob": "bf31b2ca59c5c1c29c2505e021aa3a1de37c7173",
+          "stem": "atlas_08",
+          "crop": [
+            546,
+            290,
+            188,
+            188
+          ]
+        },
+        "general_insulin_case_3": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_08.png",
+          "blob": "bf31b2ca59c5c1c29c2505e021aa3a1de37c7173",
+          "stem": "atlas_08",
+          "crop": [
+            1300,
+            278,
+            209,
+            209
+          ]
+        },
+        "general_spark_plug_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_08.png",
+          "blob": "bf31b2ca59c5c1c29c2505e021aa3a1de37c7173",
+          "stem": "atlas_08",
+          "crop": [
+            46,
+            790,
+            181,
+            181
+          ]
+        },
+        "general_spark_plug_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_08.png",
+          "blob": "bf31b2ca59c5c1c29c2505e021aa3a1de37c7173",
+          "stem": "atlas_08",
+          "crop": [
+            298,
+            790,
+            180,
+            180
+          ]
+        },
+        "general_memory_card_1": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_09.png",
+          "blob": "02c5e88ee96ab08321e709525a9f53c42d0dde17",
+          "stem": "atlas_09",
+          "crop": [
+            1130,
+            68,
+            269,
+            269
+          ]
+        },
+        "general_memory_card_2": {
+          "path": "godot/assets/extraction/v300/general_loot/atlas_09.png",
+          "blob": "02c5e88ee96ab08321e709525a9f53c42d0dde17",
+          "stem": "atlas_09",
+          "crop": [
+            62,
+            416,
+            258,
+            258
+          ]
+        },
+        "thunder_city_ferry_tokens": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            46,
+            60,
+            174,
+            174
+          ]
+        },
+        "thunder_city_wading_boots": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            296,
+            52,
+            182,
+            182
+          ]
+        },
+        "thunder_city_ginger_tea": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            537,
+            44,
+            208,
+            208
+          ]
+        },
+        "thunder_city_shutter_latch": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            806,
+            48,
+            191,
+            191
+          ]
+        },
+        "thunder_city_street_stamps": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            286,
+            288,
+            194,
+            194
+          ]
+        },
+        "thunder_city_flood_diary": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            546,
+            284,
+            194,
+            194
+          ]
+        },
+        "thunder_city_rescue_kite": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            1054,
+            288,
+            192,
+            192
+          ]
+        },
+        "thunder_city_opera_relief": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            1303,
+            284,
+            199,
+            199
+          ]
+        },
+        "thunder_city_gate_seal": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            40,
+            536,
+            188,
+            188
+          ]
+        },
+        "thunder_city_physician_case": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            291,
+            534,
+            197,
+            197
+          ]
+        },
+        "thunder_city_fulgurite_slides": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            545,
+            537,
+            187,
+            187
+          ]
+        },
+        "thunder_city_canal_model": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            1046,
+            531,
+            200,
+            200
+          ]
+        },
+        "thunder_city_rescue_registry": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            284,
+            778,
+            203,
+            203
+          ]
+        },
+        "thunder_city_storm_standard": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            538,
+            784,
+            192,
+            192
+          ]
+        },
+        "thunder_city_first_bell": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            798,
+            779,
+            199,
+            199
+          ]
+        },
+        "thunder_city_canal_charter": {
+          "path": "godot/assets/extraction/v300/thunder_loot/atlas.png",
+          "blob": "2a45c4ce175af70b2bffd34638b6075e0a1e2764",
+          "stem": "atlas",
+          "crop": [
+            1054,
+            781,
+            196,
+            196
+          ]
+        },
+        "thunder_city_badge": {
+          "path": "godot/assets/extraction/v300/thunder_loot/legacy_redesign.png",
+          "blob": "7b3f52160f8afb93354e5157ce8b3fb05d13eedd",
+          "stem": "legacy_redesign",
+          "crop": [
+            481,
+            54,
+            366,
+            366
+          ]
+        },
+        "thunder_city_amulet": {
+          "path": "godot/assets/extraction/v300/thunder_loot/legacy_redesign.png",
+          "blob": "7b3f52160f8afb93354e5157ce8b3fb05d13eedd",
+          "stem": "legacy_redesign",
+          "crop": [
+            1356,
+            50,
+            361,
+            361
+          ]
+        },
+        "thunder_city_amber": {
+          "path": "godot/assets/extraction/v300/thunder_loot/legacy_redesign.png",
+          "blob": "7b3f52160f8afb93354e5157ce8b3fb05d13eedd",
+          "stem": "legacy_redesign",
+          "crop": [
+            45,
+            470,
+            365,
+            365
+          ]
+        },
+        "thunder_city_plans": {
+          "path": "godot/assets/extraction/v300/thunder_loot/legacy_redesign.png",
+          "blob": "7b3f52160f8afb93354e5157ce8b3fb05d13eedd",
+          "stem": "legacy_redesign",
+          "crop": [
+            468,
+            471,
+            368,
+            368
+          ]
+        },
+        "thunder_city_crown": {
+          "path": "godot/assets/extraction/v300/thunder_loot/legacy_redesign.png",
+          "blob": "7b3f52160f8afb93354e5157ce8b3fb05d13eedd",
+          "stem": "legacy_redesign",
+          "crop": [
+            923,
+            468,
+            369,
+            369
+          ]
+        },
+        "thunder_city_boundary": {
+          "path": "godot/assets/extraction/v300/thunder_loot/ceremonial_flute_vertical.png",
+          "blob": "61c6f900033e6e4117443ab03c328dab891767e5",
+          "stem": "ceremonial_flute_vertical",
+          "crop": [
+            115,
+            59,
+            487,
+            1956
+          ]
+        },
+        "lantern_wick": {
+          "path": "godot/assets/content_v270/loot/lantern_wick.png",
+          "blob": "49e8566eea438a377f2c9d726605873f5401bee3",
+          "stem": "lantern_wick"
+        },
+        "lantern_chain": {
+          "path": "godot/assets/content_v270/loot/lantern_chain.png",
+          "blob": "8c7e63cd317e40eb6eea9914ad8da30975a7b3e2",
+          "stem": "lantern_chain"
+        },
+        "lantern_mantle": {
+          "path": "godot/assets/content_v270/loot/lantern_mantle.png",
+          "blob": "4e35a96b7907296da6d209f8b37ad4567a7fe903",
+          "stem": "lantern_mantle"
+        },
+        "lantern_pitch_tube": {
+          "path": "godot/assets/content_v270/loot/lantern_pitch_tube.png",
+          "blob": "9c550fd438bb8c87078958210e4ff1e42c2da20f",
+          "stem": "lantern_pitch_tube"
+        },
+        "lantern_lens": {
+          "path": "godot/assets/content_v270/loot/lantern_lens.png",
+          "blob": "cfbd9916086694501f8c81c891975d9075828c47",
+          "stem": "lantern_lens"
+        },
+        "lantern_regulator": {
+          "path": "godot/assets/content_v270/loot/lantern_regulator.png",
+          "blob": "0cdc8b889ae88674f9422977fc50a28a9ddda43b",
+          "stem": "lantern_regulator"
+        },
+        "lantern_tongs": {
+          "path": "godot/assets/content_v270/loot/lantern_tongs.png",
+          "blob": "2583de4260e50aa29c3b50050bc6b6dbaec5dfb4",
+          "stem": "lantern_tongs"
+        },
+        "lantern_bellows": {
+          "path": "godot/assets/content_v270/loot/lantern_bellows.png",
+          "blob": "aea5044cddb36da9d9725d3f425c1017d0021503",
+          "stem": "lantern_bellows"
+        },
+        "lantern_cell": {
+          "path": "godot/assets/content_v270/loot/lantern_cell.png",
+          "blob": "a6c5d8b9a417973fbba16a9c9a978ab8855ab263",
+          "stem": "lantern_cell"
+        },
+        "lantern_prism": {
+          "path": "godot/assets/content_v270/loot/lantern_prism.png",
+          "blob": "c71cf3d1e64242be29810d5a7364ffacabe2dc4b",
+          "stem": "lantern_prism"
+        },
+        "lantern_rotor": {
+          "path": "godot/assets/content_v270/loot/lantern_rotor.png",
+          "blob": "47ec1f0c4c18bd2e128fc6752044ab85f668fbd2",
+          "stem": "lantern_rotor"
+        },
+        "lantern_toolcase": {
+          "path": "godot/assets/content_v270/loot/lantern_toolcase.png",
+          "blob": "d1bfc1776a2cc3cd1680b46ca6cdf02db485fc22",
+          "stem": "lantern_toolcase"
+        },
+        "lantern_seal": {
+          "path": "godot/assets/content_v270/loot/lantern_seal.png",
+          "blob": "8e384bf69160a2b768cf9cbeafbaaf1424b4d013",
+          "stem": "lantern_seal"
+        },
+        "lantern_glass": {
+          "path": "godot/assets/content_v270/loot/lantern_glass.png",
+          "blob": "0af9a19140d6e67a5665df234ff228b7cfa45047",
+          "stem": "lantern_glass"
+        },
+        "lantern_verse": {
+          "path": "godot/assets/content_v270/loot/lantern_verse.png",
+          "blob": "41190ac38fa25e5e056050f3fac13028b992391e",
+          "stem": "lantern_verse"
+        },
+        "lantern_ore": {
+          "path": "godot/assets/content_v270/loot/lantern_ore.png",
+          "blob": "239a4fcc59eba33e8bda0076f48281798bedb6f8",
+          "stem": "lantern_ore"
+        },
+        "lantern_statue": {
+          "path": "godot/assets/content_v270/loot/lantern_statue.png",
+          "blob": "91f0aa1f2961d2e4eb9130b5b09a09495eede9fc",
+          "stem": "lantern_statue"
+        },
+        "lantern_reliquary": {
+          "path": "godot/assets/content_v270/loot/lantern_reliquary.png",
+          "blob": "b14f2ba3360f75f5e2da705afd9ce05db0d25f58",
+          "stem": "lantern_reliquary"
+        },
+        "lantern_orrery": {
+          "path": "godot/assets/content_v270/loot/lantern_orrery.png",
+          "blob": "fa461989d616c8b77022512729eea134e4c721b7",
+          "stem": "lantern_orrery"
+        },
+        "lantern_heart": {
+          "path": "godot/assets/content_v270/loot/lantern_heart.png",
+          "blob": "d8bcb6341ba1b60bd3ac3a265cc6a9c4b6bd47b5",
+          "stem": "lantern_heart"
+        },
+        "lantern_archive": {
+          "path": "godot/assets/content_v270/loot/lantern_archive.png",
+          "blob": "d6ad6b4070862b7e1b9435b6afa18f0756cb5f4b",
+          "stem": "lantern_archive"
+        },
+        "lantern_sun": {
+          "path": "godot/assets/content_v270/loot/lantern_sun.png",
+          "blob": "ca853726028e792970f7a3da0f55f370214896b7",
+          "stem": "lantern_sun"
+        },
+        "lantern_feather": {
+          "path": "godot/assets/content_v270/loot/lantern_feather.png",
+          "blob": "6261b418297ff44c1e862007d29245702c8116bf",
+          "stem": "lantern_feather"
+        },
+        "windpass_rope": {
+          "path": "godot/assets/content_v280/loot/windpass_rope.png",
+          "blob": "f7cad7253c7552bee97fd564f29d852b1db8f2b6",
+          "stem": "windpass_rope"
+        },
+        "windpass_canvas": {
+          "path": "godot/assets/content_v280/loot/windpass_canvas.png",
+          "blob": "49a79acc6e8b4d3d45a5e260d03b5d2364afbd95",
+          "stem": "windpass_canvas"
+        },
+        "windpass_pins": {
+          "path": "godot/assets/content_v280/loot/windpass_pins.png",
+          "blob": "cced9402b7bf05f3018714ba119185e7802b951e",
+          "stem": "windpass_pins"
+        },
+        "windpass_clapper": {
+          "path": "godot/assets/content_v280/loot/windpass_clapper.png",
+          "blob": "bc671cc25b95e3e767b52aa8d3458332e8b12d4b",
+          "stem": "windpass_clapper"
+        },
+        "windpass_wax": {
+          "path": "godot/assets/content_v280/loot/windpass_wax.png",
+          "blob": "40583ac619b45da9996039062bc2c07882669005",
+          "stem": "windpass_wax"
+        },
+        "windpass_herbs": {
+          "path": "godot/assets/content_v280/loot/windpass_herbs.png",
+          "blob": "0e2ceec3da52a5c93f005c31f3a02baac865dea7",
+          "stem": "windpass_herbs"
+        },
+        "windpass_bushing": {
+          "path": "godot/assets/content_v280/loot/windpass_bushing.png",
+          "blob": "3b19799c2505a2be97b441bc3640ad4cc0bda0ff",
+          "stem": "windpass_bushing"
+        },
+        "windpass_feather": {
+          "path": "godot/assets/content_v280/loot/windpass_feather.png",
+          "blob": "013402db50ad08ca12d35889253d78c8858375bd",
+          "stem": "windpass_feather"
+        },
+        "windpass_lens": {
+          "path": "godot/assets/content_v280/loot/windpass_lens.png",
+          "blob": "c3c1f08861350fe6313d0d813fea0fda3ff62992",
+          "stem": "windpass_lens"
+        },
+        "windpass_anemometer": {
+          "path": "godot/assets/content_v280/loot/windpass_anemometer.png",
+          "blob": "cbf3c48156516cbe73c3065438d22f8229d958c6",
+          "stem": "windpass_anemometer"
+        },
+        "windpass_badge": {
+          "path": "godot/assets/content_v280/loot/windpass_badge.png",
+          "blob": "89b7c7dab48db104740ef824111a4d9331468c07",
+          "stem": "windpass_badge"
+        }
+      }
+    },
+    "void_rift_items_extra_4": {
+      "cell": 96,
+      "columns": 8,
+      "grounded": false,
+      "entries": {
+        "windpass_star_rule": {
+          "path": "godot/assets/content_v280/loot/windpass_star_rule.png",
+          "blob": "39747f2cd6cf798e6a89f83517df60cc0e2c1706",
+          "stem": "windpass_star_rule"
+        },
+        "windpass_flute": {
+          "path": "godot/assets/content_v280/loot/windpass_flute.png",
+          "blob": "27f170d559e80dc47c1b1a08cfd6dd9d4839e788",
+          "stem": "windpass_flute"
+        },
+        "windpass_bridge_chart": {
+          "path": "godot/assets/content_v280/loot/windpass_bridge_chart.png",
+          "blob": "3acf9fdd51b225005efb481ceff6300e76b2f33f",
+          "stem": "windpass_bridge_chart"
+        },
+        "windpass_charm": {
+          "path": "godot/assets/content_v280/loot/windpass_charm.png",
+          "blob": "1a9099c435fb375613e9ce5b4ee06db3c7a9ff12",
+          "stem": "windpass_charm"
+        },
+        "windpass_wheel": {
+          "path": "godot/assets/content_v280/loot/windpass_wheel.png",
+          "blob": "b8c025c1a56b0818d5be7d61d7f5c76579691f46",
+          "stem": "windpass_wheel"
+        },
+        "windpass_amber": {
+          "path": "godot/assets/content_v280/loot/windpass_amber.png",
+          "blob": "aa8d7781dadf429042a2d4d6972a3ad4360bb6d6",
+          "stem": "windpass_amber"
+        },
+        "windpass_royal_chart": {
+          "path": "godot/assets/content_v280/loot/windpass_royal_chart.png",
+          "blob": "07bee369fa640da7012abc8cd0c24df705672707",
+          "stem": "windpass_royal_chart"
+        },
+        "windpass_string_frame": {
+          "path": "godot/assets/content_v280/loot/windpass_string_frame.png",
+          "blob": "a9c853b92db3e91270152ce8de6af4dad270aeec",
+          "stem": "windpass_string_frame"
+        },
+        "windpass_sky_eye": {
+          "path": "godot/assets/content_v280/loot/windpass_sky_eye.png",
+          "blob": "73fe13531ff305d204ad0d5192a77d7934a4deed",
+          "stem": "windpass_sky_eye"
+        },
+        "windpass_first_instrument": {
+          "path": "godot/assets/content_v280/loot/windpass_first_instrument.png",
+          "blob": "68826707b089b09a0aeb1e1c06b99b80797f8c6a",
+          "stem": "windpass_first_instrument"
+        },
+        "windpass_feather_crown": {
+          "path": "godot/assets/content_v280/loot/windpass_feather_crown.png",
+          "blob": "6c19a7562e68f96e9b9320687d8948e69bef58b3",
+          "stem": "windpass_feather_crown"
+        },
+        "windpass_heartwood": {
+          "path": "godot/assets/content_v280/loot/windpass_heartwood.png",
+          "blob": "ac541fcacae8a9560f58cd8146b84d453dfced8f",
+          "stem": "windpass_heartwood"
+        }
+      }
+    },
+    "void_rift_containers_extra": {
+      "cell": 224,
+      "columns": 6,
+      "grounded": true,
+      "entries": {
+        "ruins_royal_coffer": {
+          "path": "godot/assets/extraction/v260/objects_atlas.png",
+          "blob": "a7d94772a8e9fcfe3960d243f2471115a1a34518",
+          "stem": "objects_atlas",
+          "crop": [
+            12,
+            92,
+            306,
+            238
+          ],
+          "descriptor": "godot/assets/extraction/v260/containers/ruins_royal_coffer.tres",
+          "descriptor_blob": "f013af4534a0b6c4762bda33229f17e9f8ce3afd"
+        },
+        "ruins_ember_urn": {
+          "path": "godot/assets/extraction/v260/objects_atlas.png",
+          "blob": "a7d94772a8e9fcfe3960d243f2471115a1a34518",
+          "stem": "objects_atlas",
+          "crop": [
+            348,
+            40,
+            238,
+            298
+          ],
+          "descriptor": "godot/assets/extraction/v260/containers/ruins_ember_urn.tres",
+          "descriptor_blob": "93835fe347bbae6c73e328506b597751c5f50da9"
+        },
+        "forest_root_hollow": {
+          "path": "godot/assets/extraction/v260/objects_atlas.png",
+          "blob": "a7d94772a8e9fcfe3960d243f2471115a1a34518",
+          "stem": "objects_atlas",
+          "crop": [
+            606,
+            55,
+            290,
+            276
+          ],
+          "descriptor": "godot/assets/extraction/v260/containers/forest_root_hollow.tres",
+          "descriptor_blob": "23aaf885663791d29e41bbc3f28f71b3a18c5865"
+        },
+        "forest_spore_pod": {
+          "path": "godot/assets/extraction/v260/objects_atlas.png",
+          "blob": "a7d94772a8e9fcfe3960d243f2471115a1a34518",
+          "stem": "objects_atlas",
+          "crop": [
+            916,
+            41,
+            263,
+            299
+          ],
+          "descriptor": "godot/assets/extraction/v260/containers/forest_spore_pod.tres",
+          "descriptor_blob": "9089fda13161af09a4fde6a75a7985fd35356d2a"
+        },
+        "sanctum_astral_casket": {
+          "path": "godot/assets/extraction/v260/objects_atlas.png",
+          "blob": "a7d94772a8e9fcfe3960d243f2471115a1a34518",
+          "stem": "objects_atlas",
+          "crop": [
+            1204,
+            122,
+            304,
+            212
+          ],
+          "descriptor": "godot/assets/extraction/v260/containers/sanctum_astral_casket.tres",
+          "descriptor_blob": "381c76124a29a936eab75723f82b2e608b74c407"
+        },
+        "sanctum_prayer_cabinet": {
+          "path": "godot/assets/extraction/v260/objects_atlas.png",
+          "blob": "a7d94772a8e9fcfe3960d243f2471115a1a34518",
+          "stem": "objects_atlas",
+          "crop": [
+            1544,
+            31,
+            183,
+            308
+          ],
+          "descriptor": "godot/assets/extraction/v260/containers/sanctum_prayer_cabinet.tres",
+          "descriptor_blob": "0112500272db239630ce0bfbfff9558187d8e0e1"
+        },
+        "lantern_chain_coffer": {
+          "path": "godot/assets/content_v270/containers/lantern_chain_coffer.png",
+          "blob": "163c8781541b33e32af60fb2915d2dfe2a574ee3",
+          "stem": "lantern_chain_coffer"
+        },
+        "lantern_medicine": {
+          "path": "godot/assets/content_v270/containers/lantern_medicine.png",
+          "blob": "4def77eed6608ee27da7e5fdbd129473bb8d15d2",
+          "stem": "lantern_medicine"
+        },
+        "lantern_tool_cabinet": {
+          "path": "godot/assets/content_v270/containers/lantern_tool_cabinet.png",
+          "blob": "e9ac0a3320b5ef5453b8a8a0e62de32cc4c73a95",
+          "stem": "lantern_tool_cabinet"
+        },
+        "lantern_ash_altar": {
+          "path": "godot/assets/content_v270/containers/lantern_ash_altar.png",
+          "blob": "15617bd219eaa6e80d81011f7071de7e078b9c1e",
+          "stem": "lantern_ash_altar"
+        },
+        "lantern_amber_chest": {
+          "path": "godot/assets/content_v270/containers/lantern_amber_chest.png",
+          "blob": "58ec8d2f2ffbf0b277d2537b323c37ac9499c0d6",
+          "stem": "lantern_amber_chest"
+        },
+        "lantern_core_vault": {
+          "path": "godot/assets/content_v270/containers/lantern_core_vault.png",
+          "blob": "793d4013a75641320cd36e70811426aa127363b7",
+          "stem": "lantern_core_vault"
+        },
+        "windpass_mailbox": {
+          "path": "godot/assets/content_v280/containers/windpass_mailbox.png",
+          "blob": "1a569efb7ee93627562fae44288668e72b990a53",
+          "stem": "windpass_mailbox"
+        },
+        "windpass_herb_basket": {
+          "path": "godot/assets/content_v280/containers/windpass_herb_basket.png",
+          "blob": "19e1a2a44519d4dbdac4194c56e26e1d165a2639",
+          "stem": "windpass_herb_basket"
+        },
+        "windpass_tool_cabinet": {
+          "path": "godot/assets/content_v280/containers/windpass_tool_cabinet.png",
+          "blob": "18720098bf6c8ba259d5cbbabafbfc655919de65",
+          "stem": "windpass_tool_cabinet"
+        },
+        "windpass_chime_altar": {
+          "path": "godot/assets/content_v280/containers/windpass_chime_altar.png",
+          "blob": "821e63ea3f178feeed5ea3b0ea888776029c68b7",
+          "stem": "windpass_chime_altar"
+        },
+        "windpass_chart_case": {
+          "path": "godot/assets/content_v280/containers/windpass_chart_case.png",
+          "blob": "63a014b27d7e66da270a690236737cb73e543368",
+          "stem": "windpass_chart_case"
+        },
+        "thunder_city_supply": {
+          "path": "godot/assets/content_v290/atlases/thunder_containers_atlas.png",
+          "blob": "0acf7aad51b59cf21ca12636c2e5f61c12aef7d4",
+          "stem": "thunder_containers_atlas",
+          "crop": [
+            0,
+            0,
+            512,
+            512
+          ],
+          "descriptor": "godot/assets/content_v290/containers/thunder_city_supply.tres",
+          "descriptor_blob": "18850fd8462abc3d3172bef59ed0a98ead8bf5fc"
+        },
+        "thunder_city_medicine": {
+          "path": "godot/assets/content_v290/atlases/thunder_containers_atlas.png",
+          "blob": "0acf7aad51b59cf21ca12636c2e5f61c12aef7d4",
+          "stem": "thunder_containers_atlas",
+          "crop": [
+            512,
+            0,
+            512,
+            512
+          ],
+          "descriptor": "godot/assets/content_v290/containers/thunder_city_medicine.tres",
+          "descriptor_blob": "685961b92d5ddf9c2c2b9525d45c98837d396636"
+        },
+        "thunder_city_tools": {
+          "path": "godot/assets/content_v290/atlases/thunder_containers_atlas.png",
+          "blob": "0acf7aad51b59cf21ca12636c2e5f61c12aef7d4",
+          "stem": "thunder_containers_atlas",
+          "crop": [
+            1024,
+            0,
+            512,
+            512
+          ],
+          "descriptor": "godot/assets/content_v290/containers/thunder_city_tools.tres",
+          "descriptor_blob": "5c1d022d3be865f79ce454c201ba76b0e38cf38e"
+        },
+        "thunder_city_altar": {
+          "path": "godot/assets/content_v290/atlases/thunder_containers_atlas.png",
+          "blob": "0acf7aad51b59cf21ca12636c2e5f61c12aef7d4",
+          "stem": "thunder_containers_atlas",
+          "crop": [
+            0,
+            512,
+            512,
+            512
+          ],
+          "descriptor": "godot/assets/content_v290/containers/thunder_city_altar.tres",
+          "descriptor_blob": "ac74bb0113abc46d8f60c37cc0a3c5b6b4877b4a"
+        },
+        "thunder_city_archive": {
+          "path": "godot/assets/content_v290/atlases/thunder_containers_atlas.png",
+          "blob": "0acf7aad51b59cf21ca12636c2e5f61c12aef7d4",
+          "stem": "thunder_containers_atlas",
+          "crop": [
+            512,
+            512,
+            512,
+            512
+          ],
+          "descriptor": "godot/assets/content_v290/containers/thunder_city_archive.tres",
+          "descriptor_blob": "8c367d34670e80d1074af26a55f4e44fe8e675ec"
+        },
+        "thunder_city_treasury": {
+          "path": "godot/assets/content_v290/atlases/thunder_containers_atlas.png",
+          "blob": "0acf7aad51b59cf21ca12636c2e5f61c12aef7d4",
+          "stem": "thunder_containers_atlas",
+          "crop": [
+            1024,
+            512,
+            512,
+            512
+          ],
+          "descriptor": "godot/assets/content_v290/containers/thunder_city_treasury.tres",
+          "descriptor_blob": "4dcc9a8b126cb8447e30df246b314d7e8a401387"
+        },
+        "alchemy_cabinet": {
+          "path": "godot/assets/extraction/containers/alchemy_cabinet.png",
+          "blob": "a72b14565801c3364c510b8f8c2665517630dafb",
+          "stem": "alchemy_cabinet"
+        },
+        "bookcase": {
+          "path": "godot/assets/extraction/containers/bookcase.png",
+          "blob": "2669a5c8bf78a7891f20d1d01927d627020a1d92",
+          "stem": "bookcase"
+        },
+        "crystal_cache": {
+          "path": "godot/assets/extraction/containers/crystal_cache.png",
+          "blob": "10a0112c2dcfaea315f91e3ea281ca2cba7d9c5e",
+          "stem": "crystal_cache"
+        },
+        "golem_case": {
+          "path": "godot/assets/extraction/containers/golem_case.png",
+          "blob": "2f3b8647df5dac2d77007bd6402f00899121357b",
+          "stem": "golem_case"
+        },
+        "herb_basket": {
+          "path": "godot/assets/extraction/containers/herb_basket.png",
+          "blob": "9a1a85d6cebf1fcca272e480759ebd99efa144c8",
+          "stem": "herb_basket"
+        },
+        "offering_altar": {
+          "path": "godot/assets/extraction/containers/offering_altar.png",
+          "blob": "924c195d5a7b8b7f8c1b84c5463457bf105e5d8f",
+          "stem": "offering_altar"
+        },
+        "old_urn": {
+          "path": "godot/assets/extraction/containers/old_urn.png",
+          "blob": "8698fd0d7d7d39dc8ce5a771ef19a175361a7068",
+          "stem": "old_urn"
+        },
+        "sarcophagus": {
+          "path": "godot/assets/extraction/containers/sarcophagus.png",
+          "blob": "c01405d60253d1bc83b4e560041b65c501e46eaf",
+          "stem": "sarcophagus"
+        },
+        "weapon_rack": {
+          "path": "godot/assets/extraction/containers/weapon_rack.png",
+          "blob": "e3639a482aeaebc18aa32fc20ddb5402151bb93d",
+          "stem": "weapon_rack"
+        }
+      }
+    }
+  },
+  "source_catalog_counts": {
+    "entries": 476,
+    "collectible_kind_entries": 365,
+    "container_theme_definitions": 24,
+    "unique_item_icon_refs": 475,
+    "legacy_container_sprites": 12
+  }
+}

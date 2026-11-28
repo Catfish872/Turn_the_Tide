@@ -36,7 +36,34 @@ func run()->void:
   check(stream!=null and stream.get_length()>=.10 and stream.get_length()<=maximum and not stream.loop,"short non-looping boss cue "+cue)
  for surface in ["wood","stone","grass","snow","dirt"]:
   check(engine.effect_sets.get("step_"+surface,[]).size()>=3,"varied footfalls "+surface)
- check(engine.scanner.stream is AudioStreamOggVorbis and engine.scanner.stream.loop,"replacement scan sound loops")
+ check(engine.scanner.stream==null,"scan stays silent like Void Rift")
+ var original_rarity_sha256:={
+  "extract_common":"f7088a1a162e29b2fe38383553fe9305f020bb47019680a63d50d9183991ea51",
+  "extract_purple":"d4ea0e6745dcb3e08c8741006cd78c606e70d09c19c38e94ca7632e681530b95",
+  "extract_gold":"ceb29636cb091abee1f74b4e54d05641cc49ec31b097e5ad0840be59e6fe2bb6",
+  "extract_red":"824c26b74d6c97ab41581033a21af7580eedcbae19387f7b7b278309b2feffba",
+ }
+ for key:String in Audio.LOOT_REVEAL_RANKS.keys():
+  check(engine.effects[key] is AudioStreamMP3,"uses original MP3 for "+key)
+  check(FileAccess.get_sha256(Audio.EFFECT_ROOT+key+".mp3")==original_rarity_sha256[key],"byte-exact original "+key)
+ check(engine.effects.coin_receive!=engine.effects.extract_gold,"coin reception isn't a rarity reveal")
+ check(FileAccess.get_sha256("res://assets/audio/effects/loot_pickup.ogg")=="73fe3fe3da3da455f50ac959a633751002616c08268d91a0e874e3589f1a0ea6","exact author-owned pickup")
+ check(FileAccess.get_sha256("res://assets/audio/effects/loot_move.ogg")=="bf7ed2acd1a47fdbbc4600be2127449013324f09589b4252795e63d76ecc2823","exact author-owned move")
+ engine.browserless=false
+ engine.sync("town_harbor",.72)
+ engine.play("extract_red")
+ engine.play("extract_common")
+ check(engine.loot_voices[0].volume_db==-10.0,"reference rarity gain")
+ engine.sync("town_harbor",.08)
+ check(is_equal_approx(engine.loot_duck_db,-6.0),"reveal ducks the music by 6 dB over 80ms")
+ check(not engine.counters.has("extract_common"),"common doesn't interrupt high rarity reveal")
+ engine.sync("town_harbor",.35)
+ check(is_equal_approx(engine.loot_duck_db,-6.0),"reveal duck holds for 350ms")
+ engine.sync("town_harbor",.50)
+ check(is_zero_approx(engine.loot_duck_db),"music recovers after the 500ms release")
+ engine.stop_effects()
+ engine.browserless=true
+ engine.sync("",.72)
  stage._process(1.0)
  var title:=engine.target
  var initial:AudioStream=engine.music[title].stream

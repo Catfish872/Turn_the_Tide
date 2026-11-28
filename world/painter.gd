@@ -1527,7 +1527,6 @@ static func hud(s)->void:
   HUD.health_target(s,foe,mug)
  HUD.write(s,Vector2(881,47),s.ROOM_NAMES[s.room-1] if s.journey_route.is_empty() else s.adventure_title(),23,HUD.IVORY,269,HORIZONTAL_ALIGNMENT_RIGHT)
  HUD.write(s,Vector2(1154,47),"%02d/%02d"%[s.room,s.route_length()],15,HUD.GOLD,50,HORIZONTAL_ALIGNMENT_CENTER)
- sound_icon(s,s.SOUND_BUTTON.get_center())
  if s.combo>1:
   HUD.write(s,Vector2(933,128),"%02d"%s.combo,40,HUD.GOLD,264,HORIZONTAL_ALIGNMENT_RIGHT,6)
   HUD.write(s,Vector2(933,146),"浮空 %02d"%s.air_combo if s.air_combo>0 else "连击",13,HUD.BONE,261,HORIZONTAL_ALIGNMENT_RIGHT)

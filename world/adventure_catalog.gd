@@ -99,6 +99,7 @@ const REGIONAL_REWARDS:={
  "abyss_banner_greaves":{"name":"折旗护腿","slot":"trousers","rarity":3,"level":45,"hp":41,"guard":3,"price":0}
 }
 const REGIONAL_ODDS:=[28,46,68]
+const ABYSS_EPIC_ONE_IN:=[14,8,5]
 const UNLOCK_RECIPE:={"dock_tunic":"watergate","trail_ring":"hunt","rail_belt":"rail","beacon_bracelet":"bridge","oath_shoulder":"priory","forge_boots":"rail","trapper_band":"hunt","monk_chain":"aerie","front_legs":"cathedral"}
 const ELITES:=["hunt","forge","aerie","bell","siege","tomb","rift","abyss","ordeal"]
 
