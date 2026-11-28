@@ -1,8 +1,9 @@
 extends RefCounted
 ## Sprite templates and their visual timing, separate from input and cooldowns.
 const PACKS := {
- "thrust": [17, 4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4],
+ "hero_recoil":[16,4], "thrust": [17, 4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4],
  "thrust_fx": [6, 3], "sweep_fx": [6, 3], "heavy_fx": [6, 3],
+ "sentry_walk":[16,4], "crusher_walk":[16,4], "sentry_attack":[16,4], "crusher_attack":[16,4],
  "raider_walk":[16,4], "guard_walk":[16,4], "warden_walk":[16,4],
  "raider_attack":[16,4], "guard_attack":[16,4], "warden_attack":[16,4],
  "rapid_thrust":[23,4], "air_jab":[23,4], "plunge":[23,4],
@@ -45,6 +46,52 @@ static func load_packs() -> void:
    a.filter_clip=true
    clip.append(a)
   frames[key]=clip
+
+# Boot registration measured from the hero's packed run.cels: upward
+# gaps caused by inconsistent source anchors are removed at playback.
+const RUN_SOLE_Y: Array[int] = [0,0,0,0,0,8,15,11,0,0,0,0,0,0,18,17]
+
+static func loop_index(phase: float) -> int:
+ return mini(15, floori(fposmod(phase, 1.0)*16.0))
+
+static func walk_sole_offset(key: String, index: int) -> float:
+ return float(RUN_SOLE_Y[index])*208.0/256.0 if key=="run" else 0.0
+
+const ENEMY_WALK_MARKS={
+ "raider_walk":[118,118,118,157,157,156,156,122,121,127,131,140,145,140,135,123],
+ "guard_walk":[112,112,112,162,162,162,161,122,122,123,123,150,151,151,150,112],
+ "warden_walk":[145,145,145,145,145,143,141,138,136,136,136,137,137,139,141,143],
+ "sentry_walk":[144,139,134,128,123,126,129,132,135,133,130,128,125,130,135,139],
+ "crusher_walk":[146,145,144,143,141,141,140,140,139,139,140,141,141,143,144,145],
+}
+
+static func walk_anchor_x(key: String,index: int) -> float:
+ if not ENEMY_WALK_MARKS.has(key):
+  return 0.0
+ return 121.0-float(ENEMY_WALK_MARKS[key][index])*318.0/320.0
+
+static var outline_loaded:=false
+static var outline_frames: Dictionary={}
+static func armor_contours(key: String,index: int) -> Array:
+ if not outline_loaded:
+  outline_loaded=true
+  var raw: Variant=JSON.parse_string(FileAccess.get_file_as_string("res://data/armor_contours.json"))
+  if raw is Dictionary:
+   for k in raw:
+    var poses: Array=[]
+    for pose in raw[k]:
+     var paths: Array[PackedVector2Array]=[]
+     for strip in pose:
+      var path:=PackedVector2Array()
+      for i in range(0,strip.size(),2):
+       path.append(Vector2(float(strip[i]),float(strip[i+1])))
+      paths.append(path)
+     poses.append(paths)
+    outline_frames[k]=poses
+ var poses_for_key: Array=outline_frames.get(key,[])
+ if index<0 or index>=poses_for_key.size():
+  return []
+ return poses_for_key[index]
 
 static func clip_frame(key: String,index: int) -> Texture2D:
  return frames[key][clampi(index,0,frames[key].size()-1)] if frames.has(key) else null

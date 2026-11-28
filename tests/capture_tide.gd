@@ -51,9 +51,9 @@ func run()->void:
  await row(43,Vector2.ZERO,"eddy")
  await row(72,Vector2(-1,0),"skill")
  arena(Vector2(373,514),[Vector2(561,497),Vector2(664,544),Vector2(771,520)],true)
- s.room=5
+ s.room=s.ROOM_NAMES.size()
  s.mobs[0].type="warden"
- s.hero.energy=100
+ s.hero.ult_cd=0
  await row(54,Vector2.ZERO,"ult")
  await row(63,Vector2(-.7,1))
  await row(67,Vector2.ZERO)

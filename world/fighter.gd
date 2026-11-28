@@ -1,10 +1,20 @@
 extends RefCounted
 const Motion=preload("res://world/solo_motion.gd")
 const RAPID_IMPACTS := [
- [10,3,43,322,65,-14,100,19,0],
- [17,3,43,363,70,-20,108,25,0],
- [24,4,43,418,79,-28,115,38,-350]
+ [10,3,43,322,65,-14,100,22,0],
+ [17,3,43,363,70,-20,108,28,0],
+ [24,4,43,418,79,-28,115,42,-350]
 ]
+const BREAK_MAX=120
+const BREAK_TICKS=255
+const DODGE_I=17
+const DODGE_TOTAL=28
+const ARMOR_WINDOWS={
+ "pikeheavy":Vector2i(13,26), "pike_dive":Vector2i(13,23), "tide_dash":Vector2i(10,20),
+ "tide_break":Vector2i(17,29), "ritual_cast":Vector2i(17,32),
+ "guard":Vector2i(29,47), "raider_counter":Vector2i(18,26), "guard_counter":Vector2i(19,36),
+ "crusher_slam":Vector2i(29,49), "sentry_fire":Vector2i(35,40),
+}
 const Action = {
  "rapid_thrust":[10,0,43,418,79,-28,115,38,-350],
  "cut1":[7,4,19,123,36,0,73,19,0], "cut2":[7,5,21,137,39,0,77,24,0],
@@ -15,14 +25,14 @@ const Action = {
  "surge":[0,1,2,280,71,0,106,21,170],
  "wave_cast":[8,0,20,190,49,0,91,0,0],
  "surge_cast":[10,0,27,250,71,0,106,0,0],
- "pike1":[8,6,25,186,35,0,80,23,0], "pike2":[9,6,28,203,47,0,90,27,0],
- "pike3":[13,7,36,240,55,0,96,37,220], "pikeair":[9,6,30,214,42,-42,105,28,210],
- "spear_lift":[12,8,39,452,98,0,158,25,395],
- "pikeheavy":[16,12,49,352,82,-38,126,44,0], "pike_dive":[14,10,44,280,66,-155,62,44,-400],
+ "pike1":[8,6,25,186,35,0,80,16,0], "pike2":[9,6,28,203,47,0,90,18,0],
+ "pike3":[13,7,36,240,55,0,96,24,220], "pikeair":[9,6,30,214,42,-42,105,20,210],
+ "spear_lift":[12,8,39,452,98,0,158,28,395],
+ "pikeheavy":[16,12,49,352,82,-38,126,56,0], "pike_dive":[14,10,44,280,66,-155,62,58,-400],
  "pike_ult":[20,12,54,510,101,-105,155,104,-520],
- "tide_dash":[9,14,32,288,57,-18,99,27,48],
- "sky_chase":[14,7,42,298,83,-100,156,25,0],
- "tide_break":[20,9,53,392,102,-172,158,48,-660],
+ "tide_dash":[9,14,32,288,57,-18,99,34,48],
+ "sky_chase":[14,7,42,298,83,-100,156,30,0],
+ "tide_break":[20,9,53,392,102,-172,158,72,-660],
  "eddy_cast":[10,0,108,175,55,0,0,0,0],
  "ritual_cast":[20,0,52,352,92,0,0,0,0],
  "bell1":[8,5,21,119,41,0,86,14,0], "bell2":[8,5,24,137,46,0,91,16,0],
@@ -30,9 +40,14 @@ const Action = {
  "mend":[7,4,22,154,53,0,96,16,0], "bell_ring":[9,8,25,177,65,-55,123,24,175],
  "bell_ult":[13,9,38,241,82,-69,149,34,120],
  "guard":[42,7,74,121,26,0,63,14,0],
+ "sentry_fire":[38,0,69,0,0,0,0,0,0],
+ "crusher_slam":[43,8,83,172,67,0,53,19,0],
+
  "raider_counter":[23,7,49,155,38,0,67,12,0],
  "guard_counter":[28,9,60,196,46,0,70,18,0],
  "warden_counter":[42,11,83,242,53,0,72,24,0],
+ "warden_charge":[28,20,63,119,47,0,76,23,0],
+ "warden_stomp":[38,7,77,225,103,0,49,24,0],
  "boss":[45,10,85,180,41,0,65,20,0], "sweep":[62,13,105,235,69,0,49,27,0],
 }
 var id: int
@@ -43,6 +58,10 @@ var prev_z := 0.0
 var locomotion := Vector2.ZERO
 var gait_travel := 0.0
 var prev_gait := 0.0
+var walk_weight := 0.0
+var prev_walk_weight := 0.0
+var walking_lean:=0.0
+var prev_walking_lean:=0.0
 var face_intent := 1
 var face_frames := 0
 var dodge_dir := Vector2.RIGHT
@@ -67,6 +86,10 @@ var vz := 0.0
 var face := 1
 var hp: int
 var max_hp: int
+var hp_trail := 0.0
+var hp_seen := 0
+var hp_delay := 0
+var hp_kick := 0.0
 var move := ""
 var age := 0
 var lock := 0
@@ -90,18 +113,22 @@ var air_used := false
 var weak := false
 var walking := false
 var slot := 0
-var energy := 35
+var ult_cd:=0
 var handoff := 0
 var rush_stage := 0
 var rush_left := 0
 var aim_id := -1
 var turned := false
-var boss_stun := 0
-var boss_resist := 0
+var poise:=BREAK_MAX
+var broken_ticks:=0
+var boss_pattern:=0
+var hurt_length:=18
 var dodge_reward := false
 var buffs := 0
 var landed_effect := false
 var chase_link := false
+var echo_actor := false
+var echo_fresh := false
 func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
  id=serial
  type=kind
@@ -109,17 +136,57 @@ func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
  prev_p=pt
  hp=health
  max_hp=health
+ hp_seen=health
+ hp_trail=float(health)
  face=1 if kind=="hero" else -1
 func snapshot() -> void:
  prev_p=p
  prev_z=z
  prev_gait=gait_travel
+ prev_walk_weight=walk_weight
+ prev_walking_lean=walking_lean
 func visual_p(alpha: float) -> Vector2:
  return prev_p.lerp(p,alpha)
 func visual_z(alpha: float) -> float:
  return lerpf(prev_z,z,alpha)
 func gait(alpha: float,stride: float) -> float:
  return fposmod(lerpf(prev_gait,gait_travel,alpha),stride)/stride
+func visual_walk(alpha: float) -> float:
+ return lerpf(prev_walk_weight,walk_weight,alpha)
+
+func update_walk_weight() -> void:
+ var speed_norm:=clampf(locomotion.length()/(298.0 if type=="hero" else 94.0),0,1)
+ var goal:=smoothstep(.03,.72,speed_norm) if walking else 0.0
+ walk_weight=move_toward(walk_weight,goal,.23 if walking else .16)
+ walking_lean=lerpf(walking_lean,clampf(locomotion.x/366.0,-1.0,1.0)*.057 if walking else 0.0,.26)
+
+func invulnerable() -> bool:
+ return inv>0 or (move=="dodge" and age<DODGE_I)
+
+func super_armor() -> bool:
+ if type=="warden":
+  return broken_ticks==0
+ var span: Vector2i=ARMOR_WINDOWS.get(move,Vector2i.ZERO)
+ return age>=span.x and age<span.y
+
+func is_broken() -> bool:
+ return type=="warden" and broken_ticks>0
+
+func update_hp_display() -> void:
+ if hp<hp_seen:
+  hp_trail=maxf(hp_trail,float(hp_seen))
+  hp_delay=9
+  hp_kick=maxf(hp_kick,clampf(float(hp_seen-hp)*.17,1.2,6.0))
+ elif hp>hp_seen:
+  hp_trail=float(hp)
+  hp_delay=0
+ hp_seen=hp
+ if hp_delay>0:
+  hp_delay-=1
+ else:
+  hp_trail=move_toward(hp_trail,float(hp),maxf(1.0,(hp_trail-hp)*.17))
+ hp_kick=move_toward(hp_kick,0.0,.42)
+
 func start(name: String) -> void:
  move=name
  age=0
@@ -137,7 +204,7 @@ func rapid_pulse() -> int:
 
 func attack_row() -> Array:
  if move=="sky_chase" and chase_link and age>=24:
-  return [24,5,42,315,84,-100,156,20,0]
+  return [24,5,42,315,84,-100,156,24,0]
  if move=="rapid_thrust":
   var i:=rapid_pulse()
   return RAPID_IMPACTS[maxi(i,0)]
@@ -151,7 +218,7 @@ func live() -> bool:
  var a: Array=attack_row()
  return age>=a[0] and age<a[0]+a[1]
 func total() -> int:
- return int(Action[move][2]) if move in Action else (21 if move=="dodge" else 0)
+ return int(Action[move][2]) if move in Action else (DODGE_TOTAL if move=="dodge" else (hurt_length if move=="hurt" else 0))
 func strike_reach() -> float:
  var a: Array=attack_row()
  return float(a[3])*Motion.reach_scale(age,int(a[0]),int(a[1])) if type=="hero" and move in Motion.MOVES else float(a[3])
@@ -164,6 +231,8 @@ func intersects(target) -> bool:
  var dx: float=(target.p.x-p.x)*face
  var body_x := 0.0 if type!="hero" else (30.0 if target.type=="warden" else 20.0)
  var depth: float=absf(target.p.y-p.y)
+ if move=="warden_stomp":
+  return Vector2(absf(dx)/225.0,depth/103.0).length_squared()<=1.0 and vertical_reach(target.z,a)
  var back: float=0.0 if type=="hero" else -15.0
  if move in ["bell_ult","bell_ring"]:
   back=-a[3]*.51

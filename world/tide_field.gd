@@ -1,7 +1,7 @@
 extends RefCounted
 ## Ground-space footprints are shared by damage, pull and rendered boundary.
-const RITUAL := {"size":Vector2(312,113),"peak":[32,53,74,95,119],"damage":[11,11,11,11,61],"duration":153}
-const EDDY := {"size":Vector2(210,88),"peak":[13,34,55,77],"damage":[8,8,9,15],"duration":96}
+const RITUAL := {"size":Vector2(312,113),"peak":[32,53,74,95,119],"damage":[18,18,18,18,88],"duration":153}
+const EDDY := {"size":Vector2(210,88),"peak":[13,34,55,77],"damage":[12,13,15,25],"duration":96}
 
 var kind: String
 var center: Vector2

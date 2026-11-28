@@ -58,7 +58,7 @@ func run()->void:
  await play(25,Vector2.ZERO,"attack")
  await play(33,Vector2.ZERO,"skill")
  arena([Vector2(664,527),Vector2(779,573),Vector2(867,480)],Vector2(405,522))
- stage.hero.energy=100
+ stage.hero.ult_cd=0
  await play(12)
  await play(72,Vector2.ZERO,"ult")
  print("SOLO_CAPTURE ",frame)
