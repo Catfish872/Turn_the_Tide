@@ -64,10 +64,9 @@ func run()->void:
   assert(UI.quick_at(r.get_center())==i)
   for key in s.Pad:
    assert(not r.intersects(Rect2(s.Pad[key]-Vector2.ONE*s.PadR[key],Vector2.ONE*s.PadR[key]*2.0)))
- var found:=0
  for key in Profile.ITEMS:
-  if Art.KEYS.has(key):found+=1
- assert(found==Profile.ITEMS.size(),"Every equipment ID requires generated art")
+  var icon_id:String=Profile.ITEMS[key].get("art",key)
+  assert(icon_id in Art.KEYS or icon_id in Art.NEW_KEYS,"Equipment has no generated icon: "+key)
  assert(Supply.icon("hp1")!=null and Supply.icon("antidote")!=null)
  DirAccess.remove_absolute(file)
  s.free()
