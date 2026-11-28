@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix="content-bootstrap-test-") as directory:
     for name in ("content_bootstrap.gd", "content_save_guard.gd"):
         shutil.copyfile(ROOT / "scripts" / name, project / "scripts" / name)
     (project / "world").mkdir()
-    for name in ("harbor_progress.gd", "adventure_catalog.gd", "commission_book.gd", "collectible_catalog.gd", "gear_catalog.gd", "character_stats.gd", "routes_journal.gd", "supply_catalog.gd"):
+    for name in ("harbor_progress.gd", "adventure_catalog.gd", "commission_book.gd", "collectible_catalog.gd", "gear_catalog.gd", "character_stats.gd", "routes_journal.gd", "supply_catalog.gd", "forge_materials.gd"):
         shutil.copyfile(ROOT / "world" / name, project / "world" / name)
     (project / "scripts/content_store.gd").write_text('''extends RefCounted
 const ROOT = "user://content"
@@ -131,7 +131,12 @@ func run() -> void:
     quit(0 if failures == 0 else 1)
 ''')
     env = dict(os.environ, XDG_DATA_HOME=str(project / "user-data"), XDG_CACHE_HOME=str(project / "cache"))
-    result = subprocess.run([os.environ.get("GODOT", "godot"), "--headless", "--path", str(project), "--script", "test.gd"], env=env, text=True, capture_output=True, timeout=30)
+    try:
+        result = subprocess.run([os.environ.get("GODOT", "godot"), "--headless", "--path", str(project), "--script", "test.gd"], env=env, text=True, capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired as exc:
+        print((exc.stdout or b"").decode(errors="replace"), end="")
+        print((exc.stderr or b"").decode(errors="replace"), end="")
+        raise
     print(result.stdout, end="")
     print(result.stderr, end="")
     if result.returncode or "SCRIPT ERROR" in result.stderr or "ERROR:" in result.stderr:
