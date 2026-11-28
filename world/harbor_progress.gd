@@ -4,6 +4,8 @@ const Supply=preload("res://world/supply_catalog.gd")
 const Jobs=preload("res://world/commission_book.gd")
 const Journal=preload("res://world/routes_journal.gd")
 const Catalog=preload("res://world/adventure_catalog.gd")
+const Armory=preload("res://world/gear_catalog.gd")
+const CharacterStats=preload("res://world/character_stats.gd")
 const SAVE_PATH := "user://saves/harbor_profile_v2.json"
 const PREVIOUS_SAVE_PATH := "user://saves/harbor_profile_v1.json"
 const SLOTS := ["weapon","coat","trousers","shoulder","belt","boots","bracelet","necklace","ring"]
@@ -127,7 +129,12 @@ static func cache_item(seed_value:int,room_index:int,cache_index:int,risk:bool,d
 
 const BAG := Vector2i(7,8)
 const SKILL_LEVELS := {"attack":1,"jump":1,"dodge":1,"launch":1,"lift":5,"rush":10,"chase":15,"skill":15,"eddy":20,"ult":25,"break":30}
-static var ITEMS: Dictionary=Catalog.item_book(BASE_ITEMS)
+static var LEGACY_ITEMS:Dictionary=Catalog.item_book(BASE_ITEMS)
+static var ITEMS: Dictionary=build_items()
+static func build_items()->Dictionary:
+ var out:=LEGACY_ITEMS.duplicate(true)
+ out.merge(Armory.build())
+ return out
 static var ROUTES: Dictionary=Catalog.route_book(BASE_ROUTES)
 var state: Dictionary
 const VAULT_CAPACITY:=120
@@ -306,19 +313,24 @@ func claim_job(key:String)->String:
  next.iron+=int(job.iron)
  return "获得 %d 金币、%d 精铁"%[job.gold,job.iron] if commit(next) else "保存失败，委托仍可交付"
 
-func available_stock()->Array:
- var stock: Array=STOCK.duplicate()
- var latest:=0
- for row in Catalog.SHOP_TIERS:
-  if row[5]<=level():
-   latest=row[5]
- if latest==0:
-  return stock
- stock=["dock_spear","watch_coat","dock_boots","brass_ring"]
- for row in Catalog.SHOP_TIERS:
-  if row[5]==latest:
-   stock.append(row[0])
- return stock
+const STOCK_PAGE_SIZE:=6
+
+func available_stock(page:int=-1)->Array:
+ var stock:Array=STOCK.duplicate()
+ var band:=Armory.band_for(level())
+ if band>0:
+  stock=["dock_spear","watch_coat","dock_boots","brass_ring"]
+  for row in Catalog.SHOP_TIERS:
+   if row[5]==Armory.LEVELS[band]:stock.append(row[0])
+ for rank in [0,1]:
+  for slot in SLOTS:
+   stock.append(Armory.key(band,rank,slot,"spear" if slot=="weapon" else ("light" if slot in ARMOR_SLOTS else "accessory")))
+ if page<0:return stock
+ var start:=posmod(page,ceili(stock.size()/float(STOCK_PAGE_SIZE)))*STOCK_PAGE_SIZE
+ return stock.slice(start,start+STOCK_PAGE_SIZE)
+
+func stock_page_count()->int:
+ return ceili(available_stock().size()/float(STOCK_PAGE_SIZE))
 
 const RECIPE_PAGE_SIZE:=6
 
@@ -331,6 +343,10 @@ func available_recipes(page: int=-1)->Array:
  if level()>=50:
   pages.append(["crosswind_spear","rift_cuirass","rift_ring","rift_belt","moon_spear"])
   pages.append(["bulwark_coat","bulwark_ring","bulwark_belt"])
+  for variant in [0,1]:
+   var graduation:Array=[]
+   for slot in ARMOR_SLOTS:graduation.append(Armory.key(6,4,slot,"light",variant))
+   pages.append(graduation)
  for i in range(0,regional.size(),RECIPE_PAGE_SIZE):
   pages.append(regional.slice(i,i+RECIPE_PAGE_SIZE))
  if page>=0:return pages[clampi(page,0,pages.size()-1)]
@@ -342,7 +358,7 @@ func recipe_page_count()->int:
  var unlocked:=1
  for key in Catalog.UNLOCK_RECIPE:
   if cleared(Catalog.UNLOCK_RECIPE[key]) and level()>=ITEMS[key].level:unlocked+=1
- return ceili(float(unlocked)/RECIPE_PAGE_SIZE)+(2 if level()>=50 else 0)
+ return ceili(float(unlocked)/RECIPE_PAGE_SIZE)+(4 if level()>=50 else 0)
 
 func skill_allowed(key: String)->bool:
  return level()>=int(SKILL_LEVELS.get(key,99))
@@ -537,7 +553,7 @@ func complete(route: String,seed_value: int,bag: Array,_detour:=false,captures:=
       next.gearCopies[key]=int(next.gearCopies.get(key,0))+1
      else:next.owned.append(key)
      loot_gear.append(key)
-     if abyss_nonce>0 and key==Catalog.REGIONAL_DROPS[region]:
+     if abyss_nonce>0 and (bool(entry.get("from_abyss",false)) or key==Catalog.REGIONAL_DROPS[region]):
       abyss_item=key
      elif dropped.is_empty() or int(ITEMS[key].rarity)>int(ITEMS[dropped].rarity):
       dropped=key
@@ -595,11 +611,14 @@ func sellable_gear_amount(key:String)->int:
 func is_stored(key:String)->bool:
  return stored_gear_amount(key)>0 and carried_gear_amount(key)==0
 
-func unequipped_sale()->Dictionary:
+func quick_sale()->Dictionary:
  var result:={}
  for key:String in state.owned:
   var available:=sellable_gear_amount(key)
   if available>0:result["gear:"+key]=available
+ for key:String in state.cargo:
+  var amount:=int(state.cargo[key])
+  if amount>0:result["cargo:"+key]=amount
  return result
 
 ## Transfer a gear record or a whole collectible stack. Both sides are saved
@@ -747,8 +766,8 @@ static func chest_drop_odds(difficulty:int)->int:
 
 func ordinary_gear_candidates(lv:int,bag:Array,min_rarity:int=0,repeatable:=false)->Array[String]:
  var candidates:Array[String]=[]
- for key in ITEMS:
-  var item:Dictionary=ITEMS[key]
+ for key in LEGACY_ITEMS:
+  var item:Dictionary=LEGACY_ITEMS[key]
   var item_level:=int(item.get("level",1))
   if int(item.rarity)<min_rarity or item_level>lv+4 or item_level<maxi(1,lv-11):
    continue
@@ -766,12 +785,8 @@ static func cargo_loot(cargo:String,lv:int)->Dictionary:
  var value:=cargo_info(key)
  return {"key":key,"name":value.name,"icon":cargo,"kind":"cargo","rarity":value.rarity,"size":value.size,"value":value.price,"description":CARGO_NOTES[cargo]}
 
-func king_abyss_gear(lv:int,rng:RandomNumberGenerator)->Dictionary:
- var candidates:=ordinary_gear_candidates(lv,[],2,true)
- # All current Abyss routes have ordinary purple equipment at this rank.
- # Keep the floor an equipment drop even if a new route has a gap in its local table.
- if candidates.is_empty():candidates=ordinary_gear_candidates(1,[],2,true)
- return gear_loot(candidates[rng.randi_range(0,candidates.size()-1)])
+static func king_abyss_gear(lv:int,rng:RandomNumberGenerator)->Dictionary:
+ return gear_loot(Armory.choose(lv,2,rng))
 
 func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:bool,boss:bool,difficulty:int,bag:Array,abyss_nonce:=0,detour:=false,captures:=0)->Array:
  var spec:Dictionary=ROUTES[route]
@@ -795,16 +810,19 @@ func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:
   out.append(resource_loot("iron","精铁","material",amount,1,"iron"))
  var king_abyss_boss:=boss and route=="abyss" and rank==2
  if not king_abyss_boss and rng.randi_range(0,99)<(chest_drop_odds(rank)+15 if boss else chest_drop_odds(rank)):
-  var candidates:=ordinary_gear_candidates(lv,bag,0,boss and route=="abyss")
-  if not candidates.is_empty():
-   var key:String=candidates[rng.randi_range(0,candidates.size()-1)]
-   out.append(gear_loot(key))
+  var quality:=Armory.rank_roll(rng,rank,boss)
+  var key:=Armory.choose(lv,quality,rng)
+  # Keep old non-exclusive drops obtainable without flattening rarity weights.
+  if rng.randi_range(0,99)<15:
+   var eligible_old:=ordinary_gear_candidates(lv,bag,quality,boss and route=="abyss").filter(func(id):return int(ITEMS[id].rarity)==quality)
+   if not eligible_old.is_empty():key=eligible_old[rng.randi_range(0,eligible_old.size()-1)]
+  out.append(gear_loot(key))
  if boss:
   var unique:=boss_gear(route,seed_value,rank)
   if not unique.is_empty() and (route=="abyss" or (not state.owned.has(unique) and not bag.any(func(e):return e.get("key","")==unique))):
    if not out.any(func(e):return e.key==unique):out.append(gear_loot(unique))
   if king_abyss_boss and not out.any(func(e):return e.kind=="gear"):
-   out.append(king_abyss_gear(lv,rng))
+   out.append(gear_loot(Armory.choose(lv,2+Armory.weighted(rng,[72,22,6]),rng)))
   var region:=int(spec.get("region",0))
   if abyss_nonce==0 and abyss_route_supported(route) and abyss_tickets(region)<9 and (not cleared(route) or (int(state.clears.get(route,0))+1)%3==0):
    out.append(resource_loot("challenge_ticket","地区深渊挑战书","ticket",1,2,"mandate"))
@@ -829,12 +847,24 @@ static func gear_loot(key:String)->Dictionary:
  if int(item.get("guard",0))>0:fields.append("减伤 +%d"%int(item.guard))
  var details:="%d 级 · %s"%[int(item.get("level",1)),item_category(key)]
  if not fields.is_empty():details+="\n"+"  ·  ".join(fields)
+ var groups:=equip_effect_lines(key)
+ if not groups.is_empty():details+="\n"+"\n".join(groups)
  return {"key":key,"name":item.name,"kind":"gear","slot":item.slot,"rarity":item.rarity,"size":size,"value":gear_sale_price(key),"description":details}
+
+static func equip_effect_lines(key:String)->Array[String]:
+ var item:Dictionary=ITEMS.get(key,{})
+ var out:=CharacterStats.item_special_lines(key,item)
+ var group:=str(item.get("set",""))
+ if not group.is_empty():out.append(Armory.set_name(group)+" · 套装")
+ return out
 
 func boss_gear(route:String,seed_value:int,rank:int)->String:
  if route=="watergate":return "warden_clasp"
  if route=="wolf_den":return "trapper_band"
- if route=="abyss" and posmod(seed_value,Catalog.ABYSS_EPIC_ONE_IN[rank])==0:return "moon_spear"
+ if route=="abyss" and posmod(seed_value,Catalog.ABYSS_EPIC_ONE_IN[rank])==0:
+  var rng:=RandomNumberGenerator.new()
+  rng.seed=seed_value ^ 25877919
+  return "moon_spear" if rng.randi_range(0,99)<26 else Armory.choose(50,5,rng)
  if route=="rift" and posmod(seed_value,[6,4,2][rank])==0:return "rift_ring"
  return ""
 
@@ -845,12 +875,13 @@ func abyss_chest_loot(route:String,seed_value:int,difficulty:int,_bag:Array)->Ar
  var region:=int(spec.get("region",0))
  var gold:=roundi((20+6*region)*float(Catalog.tier(rank).gold))
  var out:Array=[resource_loot("coins","金币","coin",gold,1,"coins",gold),resource_loot("iron","精铁","material",2+rank,1,"iron")]
- for item in out:item["from_abyss"]=true
- var key:String=Catalog.REGIONAL_DROPS[region]
+ var rng:=RandomNumberGenerator.new()
+ rng.seed=seed_value ^ int(route.hash()) ^ 56302777
  if abyss_loot_roll(route,seed_value)<int(Catalog.REGIONAL_ODDS[rank]):
+  var grade:=3+Armory.weighted(rng,[[92,7,1],[85,13,2],[74,22,4]][rank])
+  var key:String=Catalog.REGIONAL_DROPS[region] if grade==3 and rng.randi_range(0,99)<16 else Armory.choose(int(spec.level),grade,rng)
   out.append(gear_loot(key))
  elif rank==2:
-  var rng:=RandomNumberGenerator.new()
-  rng.seed=seed_value ^ int(route.hash()) ^ 56302777
   out.append(king_abyss_gear(int(spec.level),rng))
+ for item in out:item["from_abyss"]=true
  return out

@@ -42,7 +42,7 @@ static var hero_region:=Rect2()
 
 static func state(s)->Dictionary:
  if not s.has_meta("town_inventory"):
-  s.set_meta("town_inventory",{"tab":0,"sort":0,"slot":-1,"sort_popup":false,"page":0,"selected":"","basket":{},"batch":false,"offer":{},"notice":"","rows":[],"key":[],"vault_open":false,"vault_page":[0,0],"vault_side":-1,"vault_key":[],"vault_rows":[[],[]]})
+  s.set_meta("town_inventory",{"tab":0,"sort":0,"slot":-1,"sort_popup":false,"page":0,"selected":"","basket":{},"batch":false,"offer":{},"quick_offer":false,"notice":"","rows":[],"key":[],"vault_open":false,"vault_page":[0,0],"vault_side":-1,"vault_key":[],"vault_rows":[[],[]]})
  return s.get_meta("town_inventory")
 
 static func reset(s)->void:
@@ -50,6 +50,7 @@ static func reset(s)->void:
  v.selected=""
  v.sort_popup=false
  v.offer={}
+ v.quick_offer=false
  v.basket={}
  v.batch=false
  v.notice=""
@@ -204,7 +205,7 @@ static func draw(s,ui:Script)->void:
  if v.batch:
   ui.action(s,PREVIEW_SALE,"结算 %d 项 · %d 金币"%[v.basket.size(),p.inventory_sale_quote(v.basket)],not v.basket.is_empty(),true)
  else:
-  ui.action(s,SELL_UNWORN,"一键出售未穿戴",not p.unequipped_sale().is_empty(),false)
+  ui.action(s,SELL_UNWORN,"一键出售",not p.quick_sale().is_empty(),false)
  draw_detail(s,ui,v)
  if not str(v.notice).is_empty():HUD.write(s,Vector2(878,637),v.notice,16,HUD.GOLD,317)
  if v.sort_popup:
@@ -229,7 +230,6 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   var now:String=p.state.equipped.get(item.slot,"")
   var current:String=P.ITEMS[now].name if now!="" else "空"
   HUD.write(s,Vector2(878,268),"当前穿戴：%s"%current,17,HUD.BONE,317)
-  var preview:Dictionary=Stats.item_affixes(row.key,item)
   var y:=306
   for field in [["atk","基础攻击",4.5],["hp","生命",1.0],["guard","减伤",1.0]]:
    var amount:=int(item.get(field[0],0))
@@ -239,8 +239,14 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
    HUD.write(s,Vector2(878,y),"%s +%d"%[field[1],roundi(float(amount)*float(field[2]))],17,HUD.IVORY if change==0 else (BETTER if change>0 else WORSE))
    if change!=0:HUD.write(s,Vector2(1052,y),"%+d"%change,17,BETTER if change>0 else WORSE)
    y+=28
-  var traits:Dictionary=preview.get("traits",{})
-  if not traits.is_empty():HUD.write(s,Vector2(878,416),Stats.TRAIT_NAMES.get(traits.keys()[0],""),15,HUD.JADE,317)
+  var group:=str(item.get("set",""))
+  if not group.is_empty():
+   HUD.write(s,Vector2(878,416),P.Armory.set_name(group)+" · 套装",15,HUD.JADE,317)
+  elif item.get("unexplored",false):
+   HUD.write(s,Vector2(878,416),P.Armory.LORE,15,HUD.JADE,317)
+  else:
+   var effects:=Stats.item_special_lines(row.key,item)
+   if not effects.is_empty():HUD.write(s,Vector2(878,416),effects[0],15,HUD.JADE,317)
   var gear_price: String="售价 %d 金币"%row.price
   if row.count>1:gear_price+=" · 可售 %d 件"%row.sellable
   HUD.write(s,Vector2(878,474),gear_price,17,HUD.GOLD)
@@ -265,19 +271,25 @@ static func draw_sale(s,ui:Script,v:Dictionary)->void:
  s.draw_rect(PANEL,Color("#080c14cc"))
  HUD.bevel(s,SALE_PANEL,12,Color("#21232d"),HUD.BRASS,1.5)
  HUD.write(s,Vector2(444,279),"确认出售",27,HUD.GOLD)
- var amount:=0
- for id in v.offer:amount+=int(v.offer[id])
+ var gear:=0
+ var cargo:=0
+ for id:String in v.offer:
+  if id.begins_with("gear:"):gear+=int(v.offer[id])
+  else:cargo+=int(v.offer[id])
+ var amount:=gear+cargo
  var value:int=s.harbor.inventory_sale_quote(v.offer)
  var line:="%d 项物品 · 共 %d 件"%[v.offer.size(),amount]
- if v.offer.size()==1:
+ if v.quick_offer:
+  line="未穿戴装备 %d 件 · 收藏品 %d 件"%[gear,cargo]
+ elif v.offer.size()==1:
   var token:String=v.offer.keys()[0]
   var key:=token.get_slice(":",1)
   var item:Dictionary=P.ITEMS[key] if token.begins_with("gear:") else P.cargo_info(key)
   line="%s ×%d"%[item.name,amount]
  HUD.write(s,Vector2(444,335),line,20,HUD.IVORY,390)
  HUD.write(s,Vector2(444,376),"将获得 %d 金币"%value,19,HUD.GOLD)
- if not v.batch and v.offer.size()>1:
-  HUD.write(s,Vector2(444,402),"只出售随身未穿戴的装备",15,HUD.BONE)
+ if v.quick_offer:
+  HUD.write(s,Vector2(444,402),"已穿戴装备和仓库物品保留",15,HUD.BONE)
  ui.action(s,SALE_CANCEL,"取消")
  ui.action(s,SALE_CONFIRM,"确认出售",value>0,true)
 
@@ -296,7 +308,10 @@ static func touch(s,at:Vector2)->void:
    v.notice="售出，获得 %d 金币"%sold if sold>0 else ("保存失败，物品已保留" if sold<0 else "物品已变动，未出售")
    if sold>0:v.basket.clear()
    v.offer={}
-  elif SALE_CANCEL.has_point(at) or not SALE_PANEL.has_point(at):v.offer={}
+   v.quick_offer=false
+  elif SALE_CANCEL.has_point(at) or not SALE_PANEL.has_point(at):
+   v.offer={}
+   v.quick_offer=false
   return
  if v.sort_popup:
   for i in ORDER.size():
@@ -357,8 +372,10 @@ static func touch(s,at:Vector2)->void:
   if not v.batch:v.basket.clear()
   return
  if PREVIEW_SALE.has_point(at):
-  var selection:Dictionary=v.basket if v.batch else p.unequipped_sale()
-  if p.inventory_sale_quote(selection)>0:v.offer=selection.duplicate()
+  var selection:Dictionary=v.basket if v.batch else p.quick_sale()
+  if p.inventory_sale_quote(selection)>0:
+   v.offer=selection.duplicate()
+   v.quick_offer=not v.batch
   return
  for i in mini(PAGE_ITEMS,all.size()-int(v.page)*PAGE_ITEMS):
   if grid_rect(i).has_point(at):

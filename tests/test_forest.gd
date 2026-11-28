@@ -33,6 +33,21 @@ func run()->void:
   urls[path]=true
  s.start_adventure("hunt",11)
  var wolf: F=s.mobs[0]
+ check(wolf.adventure_art==8 and not wolf.is_boss(),"hunt spawns an ordinary thornhound")
+ s.hero.start("spear_lift")
+ s.hero.age=F.Action.spear_lift[0]
+ for attack_tick in [14,15,28,29]:
+  wolf.z=0.0
+  wolf.vz=0.0
+  wolf.lock=0
+  wolf.stagger=0
+  wolf.hp=5000
+  wolf.start("wolf_lunge")
+  wolf.age=attack_tick
+  var armored: bool=attack_tick in [15,28]
+  check(wolf.super_armor()==armored,"thornhound armor matches its committed leap at tick %d"%attack_tick)
+  s.hit(s.hero,wolf)
+  check(wolf.hp<5000 and (wolf.move=="wolf_lunge")==armored and (wolf.z==0.0)==armored,"thornhound takes damage but only unarmored frames are launched at tick %d"%attack_tick)
  var snare: Dictionary=s.forest_props[0]
  wolf.p=snare.p
  wolf.z=0

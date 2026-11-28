@@ -39,7 +39,7 @@ func run()->void:
  stage.enter_harbor()
  var p:P=stage.harbor
  var base:=p.state.duplicate(true)
- base.owned.assign(P.ITEMS.keys())
+ base.owned.assign(P.Catalog.item_book(P.BASE_ITEMS).keys())
  base.equipped={"weapon":"watch_spear","coat":"watch_coat"}
  base.cargo={"seal":2,"seal@25":3,"compass@15":2}
  check(p.commit(base),"existing equipment and old/leveled collectibles load with no migration")
@@ -139,19 +139,19 @@ func run()->void:
  check(not p.move_vault("gear:watch_spear",true).is_empty() and not p.is_stored("watch_spear"),"equipped item stays out of warehouse")
  tap(I.VAULT_BACK.get_center())
  var quick_gold:int=p.state.gold
- var offer:=p.unequipped_sale()
+ var offer:=p.quick_sale()
  var quick_price:=p.inventory_sale_quote(offer)
  tap(I.SELL_UNWORN.get_center())
- check(v.offer==offer and p.state.gold==quick_gold and quick_price>0,"one-tap chooses all unworn carried equipment and previews sale")
- check(not v.offer.has("gear:leather_coat") and not v.offer.has("gear:watch_spear") and not v.offer.has("cargo:compass@15"),"warehouse, equipped gear and collectibles are outside gear quick-sale")
+ check(v.offer==offer and p.state.gold==quick_gold and quick_price>0,"one-tap previews spare equipment and carried collectibles")
+ check(not v.offer.has("gear:leather_coat") and not v.offer.has("gear:watch_spear") and not v.offer.has("cargo:seal@25") and v.offer.get("cargo:compass@15")==2 and v.quick_offer,"one-tap includes carried collectibles but excludes the warehouse and worn gear")
  tap(I.SALE_CONFIRM.get_center())
- check(p.state.gold==quick_gold+quick_price and p.state.owned.size()==3 and p.state.cargo["compass@15"]==2,"quick-sale only sells its confirmed quote")
+ check(p.state.gold==quick_gold+quick_price and p.state.owned.size()==3 and p.state.cargo.is_empty() and p.vault_contents().cargo["seal@25"]==2,"mixed quote pays exactly once and leaves stored collectibles intact")
  tap(I.VAULT.get_center())
  var held:=I.vault_rows(stage,v,1)
  var stored_position:=held.find_custom(func(row):return row.id=="gear:leather_coat")
  tap(I.vault_cell(1,stored_position).get_center())
  tap(I.VAULT_TAKE.get_center())
- check(not p.is_stored("leather_coat") and p.unequipped_sale().has("gear:leather_coat"),"withdrawal returns gear to editable and sellable bag")
+ check(not p.is_stored("leather_coat") and p.quick_sale().has("gear:leather_coat"),"withdrawal returns gear to editable and sellable bag")
  var stored_cargo_position:=I.vault_rows(stage,v,1).find_custom(func(row):return row.id=="cargo:seal@25")
  tap(I.vault_cell(1,stored_cargo_position).get_center())
  p.blocked=true
@@ -161,7 +161,7 @@ func run()->void:
  var bad:=p.state.duplicate(true)
  bad.vault.gear=["watch_spear"]
  check(not P.valid(bad),"save validator rejects inconsistent equipped-and-stored data")
- var stale:=p.unequipped_sale()
+ var stale:=p.quick_sale()
  check(stale.has("gear:leather_coat"),"withdrawn gear can enter a new quote")
  check(p.move_vault("gear:leather_coat",true)=="已存入仓库","gear can return to warehouse")
  check(p.sell_inventory(stale)==0 and p.is_stored("leather_coat"),"an obsolete quote cannot sell newly protected gear")
@@ -184,6 +184,23 @@ func run()->void:
  var reloaded:=P.new(path)
  check(not reloaded.blocked and reloaded.gear_amount(duplicate_key)==2 and reloaded.stored_gear_amount(duplicate_key)==1 and reloaded.state.equipped.weapon==duplicate_key,"reload after sale retains one equipped copy and one separately stored")
  check(p.move_vault(duplicate_token,false)=="已取回物品栏" and p.sellable_gear_amount(duplicate_key)==1,"withdrawal restores the spare, still protecting the equipped copy")
+ var cargo_only:=p.state.duplicate(true)
+ cargo_only.cargo["compass@15"]=2
+ # Add a collectible-only preview without touching the active loadout.
+ check(p.commit(cargo_only),"set up a carried collectible stack")
+ var cash_before:int=p.state.gold
+ var mixed:=p.quick_sale()
+ check(mixed.has("cargo:compass@15"),"collectible stack is visible to the quote")
+ check(p.move_vault("cargo:compass@15",true)=="已存入仓库","a quoted collectible stack can be protected before confirmation")
+ check(p.sell_inventory(mixed)==0 and p.state.gold==cash_before and p.vault_contents().cargo["compass@15"]==2,"stale mixed quote preserves both collectible stack and spare gear")
+ check(p.move_vault("cargo:compass@15",false)=="已取回物品栏","withdraw collectible stack")
+ for key in p.state.owned:
+  while p.sellable_gear_amount(key)>0:
+   if p.move_vault("gear:"+key,true)!="已存入仓库":break
+ tap(I.SELL_UNWORN.get_center())
+ check(v.offer=={"cargo:compass@15":2} and v.quick_offer,"quick-sale works when only collectibles are sellable")
+ tap(I.SALE_CANCEL.get_center())
+ check(not v.quick_offer and p.state.cargo.get("compass@15")==2,"cancelling collectible-only preview changes nothing")
  var capacity:=p.state.duplicate(true)
  capacity.vault.cargo.clear()
  for key in P.CARGO:

@@ -5,6 +5,7 @@ const Towns=preload("res://world/town_catalog.gd")
 const TownNavigation=preload("res://world/town_navigation.gd")
 const Catalog=preload("res://world/adventure_catalog.gd")
 const Inventory=preload("res://world/harbor_inventory.gd")
+const STOCK_NEXT:=Rect2(105,602,286,36)
 const TRADER_INVENTORY:=Rect2(105,507,286,43)
 const Salvage=preload("res://world/salvage_ui.gd")
 const SEARCH_BUTTON:=Salvage.SEARCH_BUTTON
@@ -233,7 +234,8 @@ static func town(s)->void:
    action(s,Rect2(105,459,286,42),"购买消耗品")
    if p.iron_cargo_count()>0:
     action(s,Rect2(105,563,286,35),"拆解精铁锭",true,true)
-   var stock: Array=p.available_stock()
+   var stock: Array=p.available_stock(s.harbor_stock_page)
+   action(s,STOCK_NEXT,"货架 %d/%d"%[posmod(s.harbor_stock_page,p.stock_page_count())+1,p.stock_page_count()])
    for i in stock.size():
     item_row(s,stock[i],row_rect(i))
   2:
@@ -318,7 +320,7 @@ static func item_row(s,key: String,r: Rect2)->void:
  var cost: String="已装备" if equipped else ("更换" if owned else price)
  var affordable: bool=(p.state.gold>=item.price and p.state.iron>=int(item.get("iron",0)) and
   p.state.shard>=int(item.get("shard",0)) and p.state.crest>=int(item.get("crest",0)))
- action(s,row_action(r),cost,not equipped and (owned or affordable),not owned and affordable)
+ action(s,row_action(r),cost,not equipped and (owned or affordable) and p.can_wear(key),not owned and affordable and p.can_wear(key))
 
 static func comparison(s)->void:
  var key:String=s.harbor_compare
@@ -346,33 +348,64 @@ static func comparison(s)->void:
  action(s,Rect2(861,171,105,43),"关闭",true)
  var old_id:String=delta.equipped
  display(s,Vector2(331,272),"当前：%s"%Progress.ITEMS.get(old_id,{"name":"该部位为空"}).name,18,HUD.BONE)
- if compare_rows.size()>8:action(s,Rect2(821,246,145,34),"属性 %d/%d"%[comparison_page+1,ceili(compare_rows.size()/8.0)],true,false)
+ var detail:=comparison_effects(s,key)
+ var stat_pages:=maxi(1,ceili(compare_rows.size()/8.0))
+ var pages:=stat_pages+ceili(detail.size()/6.0)
+ if pages>1:action(s,Rect2(821,246,145,34),"详情 %d/%d"%[comparison_page+1,pages],true,false)
  var start:=comparison_page*8
- for i in mini(8,compare_rows.size()-start):
-  var data:Array=compare_rows[start+i]
-  var x:=331+(i/4)*319
-  var y:=300+(i%4)*28
-  s.draw_rect(Rect2(x,y-18,305,26),Color("#2d2533"))
-  display(s,Vector2(x+8,y),str(data[0]),16,Inventory.BETTER if data[3] else Inventory.WORSE)
-  HUD.write(s,Vector2(x+105,y),"%s → %s"%[data[1],data[2]],17,Inventory.BETTER if data[3] else Inventory.WORSE,188,HORIZONTAL_ALIGNMENT_RIGHT)
- if compare_rows.is_empty():display(s,Vector2(331,332),"基础属性不变",17,HUD.BONE)
- var traits:Array=Stats.item_affixes(key,item).get("traits",{}).keys()
- if not traits.is_empty():
-  HUD.write(s,Vector2(331,427),Stats.TRAIT_NAMES.get(traits[0],""),17,HUD.JADE,612)
- display(s,Vector2(331,469),"裂界套 %d → %d    磐石套 %d → %d"%[delta.rift_before,delta.rift,delta.bulwark_before,delta.bulwark],19,HUD.GOLD)
+ if comparison_page>=stat_pages:
+  var detail_at:=(comparison_page-stat_pages)*6
+  for i in mini(6,detail.size()-detail_at):
+   HUD.write(s,Vector2(331,308+i*28),detail[detail_at+i],17,HUD.JADE,612)
+ else:
+  for i in mini(8,compare_rows.size()-start):
+   var data:Array=compare_rows[start+i]
+   var x:=331+(i/4)*319
+   var y:=300+(i%4)*28
+   s.draw_rect(Rect2(x,y-18,305,26),Color("#2d2533"))
+   display(s,Vector2(x+8,y),str(data[0]),16,Inventory.BETTER if data[3] else Inventory.WORSE)
+   HUD.write(s,Vector2(x+105,y),"%s → %s"%[data[1],data[2]],17,Inventory.BETTER if data[3] else Inventory.WORSE,188,HORIZONTAL_ALIGNMENT_RIGHT)
+  if compare_rows.is_empty():display(s,Vector2(331,332),"基础属性不变",17,HUD.BONE)
+ var group:=str(item.get("set",""))
+ if not group.is_empty():
+  var pieces:int=s.harbor.set_pieces(group)
+  var old_group:=str(Progress.ITEMS.get(old_id,{}).get("set",""))
+  var after:=pieces+int(old_group!=group)
+  display(s,Vector2(331,483),"%s · %d → %d 件"%[Progress.Armory.set_name(group),pieces,after],19,HUD.GOLD)
  var cost:="金币 %d"%item.price
  if item.get("iron",0)>0:cost+=" · 精铁 %d"%item.iron
  if item.get("shard",0)>0:cost+=" · 碎片 %d"%item.shard
  if item.get("crest",0)>0:cost+=" · 徽记 %d"%item.crest
  display(s,Vector2(331,513),cost if not s.harbor.state.owned.has(key) else "已经拥有",17,HUD.BONE)
 
+static func comparison_effects(s,key:String)->Array[String]:
+ var item:Dictionary=Progress.ITEMS[key]
+ var out:=Stats.item_affix_lines(key,item)
+ if item.slot=="weapon" and not Progress.CLASS_RULE.weapons.has(Progress.item_category(key)):
+  out.append("当前职业无法使用该类武器。")
+ elif item.slot in Progress.ARMOR_SLOTS and Progress.item_category(key)==Progress.CLASS_RULE.mastery:
+  out.append("轻甲精通：当前职业穿戴时额外获得力量与物理防御。")
+ var group:=str(item.get("set",""))
+ if not group.is_empty():out.append_array(Progress.Armory.set_lines(group))
+ var old_id:String=s.harbor.state.equipped.get(item.slot,"")
+ var old_group:=str(Progress.ITEMS.get(old_id,{}).get("set",""))
+ if not old_group.is_empty() and old_group!=group:
+  var prior:int=s.harbor.set_pieces(old_group)
+  out.append("更换后：%s %d → %d 件"%[Progress.Armory.set_name(old_group),prior,prior-1])
+ var wrapped:Array[String]=[]
+ for line in out:
+  for part in preload("res://world/loot_panel.gd").description_lines(s.FontR,line,600):
+   wrapped.append(part)
+ return wrapped
+
 static func touch_town(s,at: Vector2)->void:
  if not s.harbor_compare.is_empty():
   if (s.harbor_owned or s.harbor_tab==3) and not Inventory.PANEL.has_point(at):
    Inventory.close(s)
    return
-  if compare_rows.size()>8 and Rect2(821,246,145,34).has_point(at):
-   comparison_page=(comparison_page+1)%ceili(compare_rows.size()/8.0)
+  if Rect2(821,246,145,34).has_point(at):
+   var pages:=maxi(1,ceili(compare_rows.size()/8.0))+ceili(comparison_effects(s,s.harbor_compare).size()/6.0)
+   if pages>1:comparison_page=(comparison_page+1)%pages
    return
   if Rect2(861,171,105,43).has_point(at) or not Rect2(284,156,712,408).has_point(at):
    s.harbor_compare=""
@@ -418,7 +451,10 @@ static func touch_town(s,at: Vector2)->void:
     s.supply_menu=true
     s.harbor_notice=""
     return
-   var stock: Array=s.harbor.available_stock()
+   if STOCK_NEXT.has_point(at):
+    s.harbor_stock_page=(s.harbor_stock_page+1)%s.harbor.stock_page_count()
+    return
+   var stock: Array=s.harbor.available_stock(s.harbor_stock_page)
    for i in stock.size():
     var item_rect:=row_rect(i)
     if row_action(item_rect).has_point(at):

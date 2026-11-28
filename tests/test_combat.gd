@@ -589,6 +589,27 @@ func run()->void:
  action("launch")
  advance(17)
  check(m.move=="crusher_slam" and m.z==0.0 and m.hp<200,"armor on an enemy special resists launch but not damage")
+ for spec in [["guard","guard",0],["raider_counter","raider",0],["guard_counter","guard",0],["crusher_slam","crusher",0],["gargoyle_stoop","raider",10]]:
+  m=fixture(Vector2(444,512))
+  m.type=spec[1]
+  m.adventure_art=spec[2]
+  var move_id:String=spec[0]
+  var window:Vector2i=Fighter.ARMOR_WINDOWS[move_id]
+  var attack:Array=Fighter.Action[move_id]
+  check(window.y==int(attack[0])+int(attack[1]),move_id+" armor reaches the last active hit without occupying recovery")
+  for armor_tick in [window.x-1,window.x,window.y-1,window.y]:
+   m.hp=200
+   m.lock=0
+   m.stagger=0
+   m.vz=0.0
+   m.z=0.0
+   m.start(move_id)
+   m.age=armor_tick
+   s.hero.start("spear_lift")
+   s.hero.age=12
+   s.hit(s.hero,m)
+   var protected:bool=armor_tick>=window.x and armor_tick<window.y
+   check(m.hp<200 and (m.move==move_id)==protected and (m.z==0.0)==protected,move_id+" armor and direct hit agree at tick "+str(armor_tick))
  m=fixture(Vector2(1100,578))
  var dodge_from: float=s.hero.p.x
  s.queue_action("dodge")

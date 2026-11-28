@@ -26,6 +26,7 @@ var town_abyss:=false
 var harbor_compare:=""
 var harbor_commissions:=false
 var harbor_recipe_page:=0
+var harbor_stock_page:=0
 var harbor_owned:=false
 var harbor_notice:=""
 var journey_route:=""
@@ -41,6 +42,7 @@ var stat_rng:=RandomNumberGenerator.new()
 var journey_attack:=1.0
 var journey_guard:=0
 var journey_pieces:=0
+var first_skill_room:=-1
 var journey_bulwark:=0
 var loot_bag: Array=[]
 var loot_overlay:=false
@@ -367,6 +369,7 @@ func start_run(route: String="",difficulty: int=0,abyss_nonce:int=0,abyss_room:i
   journey_pieces=harbor.set_pieces()
   journey_bulwark=harbor.set_pieces("bulwark")
   if journey_bulwark>=3: journey_attack*=1.07
+ first_skill_room=-1
  tick=0
  combat_clock=0
  room=1
@@ -750,6 +753,8 @@ func reward_dodge() -> void:
  if hero.move!="dodge" or hero.age>=Fighter.DODGE_I or hero.dodge_reward:
   return
  hero.dodge_reward=true
+ if float(live_character_stats()._traits.get("dodge_rush",0.0))>0.0:
+  hero.add_stat_buff("dodge_rush",{"move_speed":.12,"hit_recovery":.16},4*Stats.TICKS_PER_SECOND)
  fx.append({"kind":"halo","p":hero.p,"life":22,"slot":hero.slot,"width":84})
  play("bell")
 
@@ -1355,7 +1360,7 @@ func hit_field(field: TideField, enemy: Fighter) -> void:
   else:
    damage=roundi(damage*.76)
    damage_poise(enemy,(18 if field.final_pulse() else 8) if field.kind=="ritual" else (10 if field.final_pulse() else 6))
- damage=player_stat_damage(hero,enemy,float(damage)*journey_attack,"magical" if field.kind=="ritual" else "physical")
+ damage=player_stat_damage(hero,enemy,float(damage)*journey_attack,"magical" if field.kind=="ritual" else "physical","ritual_cast" if field.kind=="ritual" else "eddy_cast")
  if damage<=0:return
  var effective_damage:=mini(enemy.hp,damage)
  enemy.hp=maxi(0,enemy.hp-damage)
@@ -1545,6 +1550,9 @@ func damage_poise(f: Fighter,amount: int) -> void:
  hitstop=maxi(hitstop,8)
  rumble=maxf(rumble,9.0)
  play("boss_break")
+ if hero!=null:
+  var refund:=int(live_character_stats()._traits.get("break_mp",0))
+  current_mp=mini(max_mp,current_mp+refund)
  record("break",hero,f)
 
 func warden_intent(e: Fighter,d: Vector2) -> String:
@@ -2150,7 +2158,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
   begin_move_stick(index,at)
 func town_sound_state()->Array:
  var inv:Dictionary=get_meta("town_inventory",{})
- return [harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{})),inv.get("vault_open",false),hash(inv.get("vault_page",[])),inv.get("vault_side",-1),str(inv.get("notice","")),hash(harbor.vault_contents())]
+ return [harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_stock_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{})),inv.get("vault_open",false),hash(inv.get("vault_page",[])),inv.get("vault_side",-1),str(inv.get("notice","")),hash(harbor.vault_contents())]
 
 func has_detour()->bool:
  return journey_abyss_nonce==0 and not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
@@ -2409,7 +2417,7 @@ func apply_door_traits()->void:
  if hero!=null and bool(live_character_stats().get("_traits",{}).get("doorstep",false)):
   hero.add_stat_buff("doorstep",{"move_speed":0.10},4*Stats.TICKS_PER_SECOND)
 
-func player_stat_damage(_source:Fighter,target:Fighter,raw:float,kind:String="physical")->int:
+func player_stat_damage(source:Fighter,target:Fighter,raw:float,kind:String="physical",skill:="")->int:
  var stats:=live_character_stats()
  var defense:Dictionary=target.current_stats()
  if target.type=="raider" and target.adventure_art in [8,10]:
@@ -2418,7 +2426,13 @@ func player_stat_damage(_source:Fighter,target:Fighter,raw:float,kind:String="ph
  var hit_chance:=clampf(float(stats.hit_rate)-float(defense.evasion),0.10,1.0)
  var grazed:bool=hit_chance<1.0 and stat_rng.randf()>=hit_chance
  var critical:bool=not grazed and stat_rng.randf()<float(stats.magical_crit if kind=="magical" else stats.physical_crit)
- var result:=Stats.damage(stats,defense,raw,kind,str(stats.get("_element","")),critical)
+ var move:=source.move if skill.is_empty() else skill
+ var bonus:=float(stats.get("_skills",{}).get(move,0.0))
+ var opening:=float(stats._traits.get("first_skill",0.0))
+ if opening>0.0 and first_skill_room!=room and move not in ["","pike1","pike2","pike3","pikeair","cut1","cut2","cut3"]:
+  first_skill_room=room
+  bonus+=opening
+ var result:=Stats.damage(stats,defense,raw*(1.0+bonus),kind,str(stats.get("_element","")),critical)
  if grazed:
   result=maxi(1,roundi(result*0.70))
   trace.append({"tick":tick,"event":"graze","target":target.id,"attacker":hero.id,"amount":result})

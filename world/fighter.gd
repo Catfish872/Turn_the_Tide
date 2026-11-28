@@ -13,8 +13,11 @@ const DODGE_TOTAL=28
 const ARMOR_WINDOWS={
  "pikeheavy":Vector2i(13,26), "pike_dive":Vector2i(13,23), "tide_dash":Vector2i(10,20),
  "tide_break":Vector2i(17,29), "ritual_cast":Vector2i(17,32),
- "guard":Vector2i(29,47), "raider_counter":Vector2i(18,26), "guard_counter":Vector2i(19,36),
- "crusher_slam":Vector2i(29,49), "sentry_fire":Vector2i(35,40),
+ # Stop at the end of the hit window, before recovery starts.
+ "guard":Vector2i(29,49), "raider_counter":Vector2i(18,30), "guard_counter":Vector2i(19,37),
+ "crusher_slam":Vector2i(29,51), "sentry_fire":Vector2i(35,40),
+ # The wolf commits at takeoff; the gargoyle can be interrupted during ascent.
+ "wolf_lunge":Vector2i(15,29), "gargoyle_stoop":Vector2i(22,38),
 }
 const Action = {
  "rapid_thrust":[10,0,43,418,79,-28,115,38,-350],

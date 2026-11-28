@@ -52,7 +52,7 @@ func sample()->void:
    s.hero.p=UI.STREET_NPC[2]
    tap(UI.station_hit(2).get_center())
   682:
-   s.start_adventure("abyss",0)
+   s.start_adventure("abyss",14)
    s.room=s.route_length()
    s.spawn_wave()
    s.hero.p=Vector2(634,511)

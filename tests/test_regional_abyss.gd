@@ -15,7 +15,7 @@ func check_king_reward_floor()->void:
    var regional_key:String=P.Catalog.REGIONAL_DROPS[region]
    for seed in 256:
     var drops:Array=shelf.abyss_chest_loot(route,seed,rank,[])
-    fractions[rank]+=int(drops.any(func(row):return row.key==regional_key))
+    fractions[rank]+=int(drops.any(func(row):return row.kind=="gear" and row.rarity>=3))
     if rank==2:
      floors=floors and drops.any(func(row):return row.kind=="gear" and row.rarity>=2)
      packing=packing and s.LootGrid.pack(drops).size()==drops.size()
@@ -23,7 +23,7 @@ func check_king_reward_floor()->void:
  check(floors and packing and levels,"all six regional King pools guarantee packable equipment at purple or above")
  for rank in range(3):
   var actual:float=float(fractions[rank])*100.0/1536.0
-  check(absf(actual-float(P.Catalog.REGIONAL_ODDS[rank]))<5.0,"regional unique drop retains independent listed probability")
+  check(absf(actual-float(P.Catalog.REGIONAL_ODDS[rank]))<5.0,"regional pink-or-better pool matches its listed probability")
  var regional:String=P.Catalog.REGIONAL_DROPS[0]
  var misses:=0
  while P.abyss_loot_roll(NormalMap,misses)<int(P.Catalog.REGIONAL_ODDS[2]):misses+=1
@@ -33,18 +33,24 @@ func check_king_reward_floor()->void:
  var collector:Array=shelf.abyss_chest_loot(NormalMap,misses,2,fallback)
  check(collector==fallback and not collector.any(func(row):return row.kind=="cargo"),"duplicate gear still drops with the same seed even when owned and carried")
  var terminal:=P.new("")
- var moon_count:=0
+ var epics:Dictionary={}
+ var epic_count:=0
  var no_white:=true
  var terminal_floor:=true
  for seed in 500:
   var drops:Array=terminal.chest_loot("abyss",seed,7,0,false,true,2,[])
-  moon_count+=int(drops.any(func(row):return row.key=="moon_spear"))
+  for entry in drops:
+   if entry.kind=="gear" and entry.rarity==5:
+    epic_count+=1
+    epics[entry.key]=true
   no_white=no_white and not drops.any(func(row):return row.kind=="gear" and row.rarity<2)
   terminal_floor=terminal_floor and drops.any(func(row):return row.kind=="gear" and row.rarity>=2) and s.LootGrid.pack(drops).size()==drops.size()
- check(moon_count==100 and no_white and terminal_floor,"King Abyss Gate guarantees purple gear without inflating the 20% epic")
+ check(epic_count==100 and no_white and terminal_floor and epics.has("moon_spear") and epics.size()>16,"King Abyss Gate guarantees purple gear and 20% for the entire epic pool")
  terminal.state.owned=["moon_spear"]
- check(terminal.chest_loot("abyss",0,7,0,false,true,2,[P.gear_loot("moon_spear")]).any(func(row):return row.key=="moon_spear"),"owned and carried epic can drop on a subsequent eligible roll")
- print("REGIONAL RATE (six routes × 256 seeds) ",fractions,"; King Gate epic ",moon_count,"/500")
+ var moon_seed:=0
+ while terminal.boss_gear("abyss",moon_seed,2)!="moon_spear":moon_seed+=5
+ check(terminal.chest_loot("abyss",moon_seed,7,0,false,true,2,[P.gear_loot("moon_spear")]).any(func(row):return row.key=="moon_spear"),"owned and carried epic can drop on a subsequent eligible roll")
+ print("REGIONAL RATE (six routes × 256 seeds) ",fractions,"; King Gate epic ",epic_count,"/500, ",epics.size()," distinct")
 
 func run()->void:
  s=Level.instantiate()
@@ -62,6 +68,8 @@ func run()->void:
  check(normal.abyss_ticket==1 and normal.abyss_reward.is_empty() and s.harbor.abyss_tickets(0)==1,"ordinary first clear earns a regional ticket without any special rewards")
  var owned_seed:=0
  while P.abyss_loot_roll(NormalMap,owned_seed)>=int(P.Catalog.REGIONAL_ODDS[0]):owned_seed+=1
+ var seed_items:Array=s.harbor.abyss_chest_loot(NormalMap,owned_seed,0,[])
+ var expected_key:String=seed_items.filter(func(entry):return entry.kind=="gear")[0].key
  var before:Dictionary=s.harbor.state.duplicate(true)
  s.start_adventure(NormalMap,owned_seed,0,true)
  var nonce:int=s.journey_abyss_nonce
@@ -81,9 +89,9 @@ func run()->void:
   if s.phase!="fight":break
   if s.abyss_cache() and s.exit_open and s.journey_search_index==0:
    var gold:int=s.harbor.state.gold
-   check(not s.harbor.state.owned.has(P.Catalog.REGIONAL_DROPS[0]),"defeat alone does not award a regional item")
+   check(not s.harbor.state.owned.has(expected_key),"defeat alone does not award a regional item")
    looted_special=LootFixture.search_all(s)
-   check(looted_special and s.harbor.state.gold>gold and not s.harbor.state.owned.has(P.Catalog.REGIONAL_DROPS[0]),"regional coins bank on pickup; gear is carried before extraction")
+   check(looted_special and s.harbor.state.gold>gold and not s.harbor.state.owned.has(expected_key),"regional coins bank on pickup; gear is carried before extraction")
   s.autoplay()
   dodge_logic()
   s.step(s.input_vec)
@@ -92,14 +100,14 @@ func run()->void:
    saw_hazard=saw_hazard or s.area_warning>0
   if s.room==goal_index and s.mobs.any(func(e):return e.is_boss() and s.foe_name(e)==P.Catalog.BOSSES[NormalMap]):saw_terminal=true
  check(saw_special and saw_hazard and saw_terminal and looted_special,"real run sees distinct attack, named elite and original named boss")
- check(s.phase=="journey_clear" and s.journey_result.get("abyss_reward",{}).get("item","")==P.Catalog.REGIONAL_DROPS[0],"real run earns its seeded regional equipment")
- check(s.harbor.state.owned.has(P.Catalog.REGIONAL_DROPS[0]) and not s.harbor.state.has("abyssEntry"),"special loot and consumed challenge reservation both committed")
+ check(s.phase=="journey_clear" and s.journey_result.get("abyss_reward",{}).get("item","")==expected_key,"real run earns its seeded regional equipment")
+ check(s.harbor.state.owned.has(expected_key) and not s.harbor.state.has("abyssEntry"),"special loot and consumed challenge reservation both committed")
  var settled:String=JSON.stringify(s.harbor.state)
  s.finish_run()
  check(JSON.stringify(s.harbor.state)==settled and s.phase=="journey_clear","settlement callback is idempotent")
  check(s.harbor.complete(NormalMap,owned_seed,[],false,0,0,nonce).is_empty(),"spent reservation cannot claim a second time")
  var reopened:=P.new(path)
- check(not reopened.blocked and reopened.state.owned.has(P.Catalog.REGIONAL_DROPS[0]),"earned item is loaded from disk")
+ check(not reopened.blocked and reopened.state.owned.has(expected_key),"earned item is loaded from disk")
  var reserve:=P.new("")
  var restore:Dictionary=reserve.state.duplicate(true)
  restore.gold=1000

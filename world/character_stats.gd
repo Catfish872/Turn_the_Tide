@@ -1,6 +1,7 @@
 extends RefCounted
 ## Authoritative character sheet. Percentages are fractions; speeds are ratios.
 ## The original attack/flat-guard progression is preserved beneath new affixes.
+const Armory=preload("res://world/gear_catalog.gd")
 const TICKS_PER_SECOND:=51
 const FIELDS: Array = [
  ["max_hp","生命上限","integer"],["max_mp","魔力上限","integer"],
@@ -63,7 +64,7 @@ const AFFIXES: Dictionary = {
  "abyss_abbey_chain":{"stats":{"light_resist":12.0,"magical_defense":8.0,"spirit":4.0}},
  "abyss_banner_greaves":{"stats":{"vitality":3.0,"bleed_resist":0.16},"traits":{"trap_guard":0.12}}
 }
-const TRAIT_NAMES: Dictionary = {"doorstep":"穿过房门后，移动速度提高10%，持续4秒。","tide_cut":"每数次命中追加一次独立攻击伤害。","bleed":"命中有几率使目标出血3秒。","chill":"命中有几率使目标寒蚀2秒。","once_guard":"每次冒险一次：受到伤害降至30%生命以下，获得8秒防护。","trap_guard":"降低机关与环境伤害。"}
+const TRAIT_NAMES: Dictionary = {"doorstep":"穿过房门后，移动速度提高10%，持续4秒。","tide_cut":"每数次命中追加一次独立攻击伤害。","bleed":"命中有几率使目标出血3秒。","chill":"命中有几率使目标寒蚀2秒。","once_guard":"每次冒险一次：受到伤害降至30%生命以下，获得8秒防护。","trap_guard":"降低机关与环境伤害。","dodge_rush":"完美闪避后，移动速度 +12%、受击恢复 +16%，持续 4 秒。","break_mp":"击破首领时恢复魔力。","first_skill":"每个房间首次技能命中提高伤害。"}
 
 static func blank()->Dictionary:
  var result:Dictionary={}
@@ -73,7 +74,7 @@ static func blank()->Dictionary:
  for key in ["physical_attack","magical_attack","independent_attack"]:result[key]=100.0
  for key in ["attack_speed","cast_speed","move_speed","hit_rate","jump_power","hit_recovery"]:result[key]=1.0
  result.critical_damage=1.5;result.mp_regen=4.0
- result._flat_guard=0.0;result._base_attack=100.0;result._traits={};result._element=""
+ result._flat_guard=0.0;result._base_attack=100.0;result._traits={};result._element="";result._skills={};result._mastery=0
  return result
 
 static func item_affixes(key:String,item:Dictionary={}) -> Dictionary:
@@ -87,6 +88,13 @@ static func item_affixes(key:String,item:Dictionary={}) -> Dictionary:
   if supplied.has("element"):result.element=supplied.element
  return result
 
+static func merge_traits(target:Dictionary,traits:Dictionary)->void:
+ for key in traits:
+  var value:Variant=traits[key]
+  if value is bool:target[key]=bool(target.get(key,false)) or value
+  elif key=="tide_cut":target[key]=mini(int(target.get(key,99)),int(value))
+  else:target[key]=maxf(float(target.get(key,0.0)),float(value))
+
 static func snapshot(profile, buffs:Array=[]) -> Dictionary:
  var result:=blank()
  if profile!=null:
@@ -96,16 +104,28 @@ static func snapshot(profile, buffs:Array=[]) -> Dictionary:
   result._base_attack=result.physical_attack
   result._flat_guard=float(profile.stat("guard"))
   result.physical_defense=result._flat_guard
+  var groups:={}
   for key in profile.state.equipped.values():
-   var affixes:=item_affixes(str(key),profile.ITEMS.get(key,{}))
+   var item:Dictionary=profile.ITEMS.get(key,{})
+   var affixes:=item_affixes(str(key),item)
    for stat in affixes.get("stats",{}):
     if result.has(stat):result[stat]+=float(affixes.stats[stat])
-   for trait_id in affixes.get("traits",{}):
-    var value:Variant=affixes.traits[trait_id]
-    if value is bool:result._traits[trait_id]=bool(result._traits.get(trait_id,false)) or value
-    elif trait_id=="tide_cut":result._traits[trait_id]=mini(int(result._traits.get(trait_id,99)),int(value))
-    else:result._traits[trait_id]=maxf(float(result._traits.get(trait_id,0.0)),float(value))
+   merge_traits(result._traits,affixes.get("traits",{}))
    if not str(affixes.get("element","")).is_empty():result._element=affixes.element
+   if item.get("slot","") in profile.ARMOR_SLOTS and profile.item_category(key)==profile.CLASS_RULE.mastery:
+    result._mastery+=1
+    result.strength+=.6+float(item.get("level",1))*.018
+    result.physical_defense+=.7+float(item.get("level",1))*.015
+   var group:String=item.get("set","")
+   if not group.is_empty():groups[group]=int(groups.get(group,0))+1
+  for group in groups:
+   var spec:=Armory.set_spec(group)
+   if spec.is_empty():continue
+   if int(groups[group])>=2:merge_traits(result._traits,spec.get("two",{}))
+   if int(groups[group])>=3:
+    merge_traits(result._traits,spec.get("three",{}))
+    for move in spec.get("skills",{}):
+     result._skills[move]=maxf(float(result._skills.get(move,0)),float(spec.skills[move]))
  return apply_buffs(result,buffs)
 
 static func apply_buffs(base:Dictionary,buffs:Array=[]) -> Dictionary:
@@ -145,12 +165,21 @@ static func item_affix_lines(key:String,item:Dictionary={}) -> Array[String]:
  for row in FIELDS:
   if affixes.get("stats",{}).has(row[0]):result.append("%s +%s"%[row[1],format_value(row[0],float(affixes.stats[row[0]]))])
  if affixes.has("element"):result.append({"fire":"火","ice":"冰","light":"光","dark":"暗"}.get(affixes.element,"")+"属性攻击")
+ result.append_array(item_special_lines(key,item))
+ return result
+
+static func item_special_lines(key:String,item:Dictionary={}) -> Array[String]:
+ var result:Array[String]=[]
+ var affixes:=item_affixes(key,item)
  for trait_id in affixes.get("traits",{}):
   var description:String=TRAIT_NAMES.get(trait_id,"")
   if trait_id=="tide_cut":description="每%d次命中追加一次独立攻击伤害。"%int(affixes.traits[trait_id])
   if trait_id in ["bleed","chill"]:description=str(snappedf(float(affixes.traits[trait_id])*100.0,0.1))+"%几率："+description
   if trait_id=="trap_guard":description="机关与环境伤害降低"+str(snappedf(float(affixes.traits[trait_id])*100.0,0.1))+"%。"
+  if trait_id=="break_mp":description="击破首领时恢复 %d 魔力。"%int(affixes.traits[trait_id])
+  if trait_id=="first_skill":description="每个房间首次技能命中，伤害提高 %d%%。"%roundi(float(affixes.traits[trait_id])*100.0)
   if not description.is_empty():result.append(description)
+ if item.get("unexplored",false):result.append(Armory.LORE)
  return result
 
 static func damage(stats:Dictionary,target:Dictionary,raw:float,kind:String="physical",element:String="",critical:bool=false)->int:

@@ -182,11 +182,9 @@ static func gate(s)->void:
  u.display(s,Vector2(847,395),chances,16,HUD.BONE)
  if supports_abyss:
   s.draw_line(Vector2(846,411),Vector2(1171,411),Color("#66516c"),1,true)
-  var special:String=Catalog.REGIONAL_DROPS[region]
   u.display(s,Vector2(847,437),"地区深渊券  %d 张"%tickets,20,Color("#d4afea"))
   if s.town_abyss:
-   var drop:String=Progress.ITEMS[special].name
-   u.display(s,Vector2(847,466),drop+"  %d%%"%Catalog.REGIONAL_ODDS[s.town_difficulty],18,Color("#d4afea"))
+   u.display(s,Vector2(847,466),"粉装及以上装备池 · %d%%"%Catalog.REGIONAL_ODDS[s.town_difficulty],18,Color("#d4afea"))
   else:
    u.display(s,Vector2(847,466),"开启深渊模式会增加 1 个挑战房。",17,HUD.BONE)
   if tickets==0:
@@ -194,11 +192,11 @@ static func gate(s)->void:
   elif s.town_abyss:
    u.display(s,Vector2(847,504),"出发时消耗 1 张地区深渊券。",17,HUD.BONE)
   if s.town_abyss and s.town_difficulty==2:
-   u.display(s,Vector2(847,550),"未获专属时，随机掉落紫装。",17,Color("#d4afea"))
+   u.display(s,Vector2(847,550),"王者级：至少掉落一件紫装。",17,Color("#d4afea"))
  elif id=="abyss":
   u.display(s,Vector2(847,455),"独立深渊副本 · 无需地区深渊券",18,Color("#d4afea"))
   var moon_odds:float=100.0/float(Catalog.ABYSS_EPIC_ONE_IN[s.town_difficulty])
-  var moon_note: String="长夜之誓 · %.1f%%"%moon_odds
+  var moon_note: String="首领额外史诗池 · %.1f%%"%moon_odds
   u.display(s,Vector2(847,487),moon_note,17,Color("#d4afea"))
  else:
   u.display(s,Vector2(847,455),"这处副本不支持地区深渊挑战。",18,HUD.BONE)

@@ -121,7 +121,7 @@ func run()->void:
   for key in ["veteran_spear","veteran_coat"]:
    s.harbor.buy(key)
   check(play_route("rift",12),"live rift boss kill")
-  check(play_route("abyss",0),"live abyss boss kill")
+  check(play_route("abyss",14),"live abyss boss kill")
   check(s.harbor.state.owned.has("moon_spear") and s.harbor.state.shard==7 and s.harbor.state.crest==6,"rare roll and predictable currencies coexist")
   var settlement:=P.new(save_path)
   var settled_gold: int=s.harbor.state.gold
