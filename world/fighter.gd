@@ -1,4 +1,5 @@
 extends RefCounted
+const Motion=preload("res://world/solo_motion.gd")
 const Action = {
  "cut1":[7,4,19,123,36,0,73,19,0], "cut2":[7,5,21,137,39,0,77,24,0],
  "cut3":[11,5,29,159,47,0,84,40,115], "lift":[9,5,27,133,38,0,84,24,395],
@@ -8,11 +9,13 @@ const Action = {
  "surge":[0,1,2,280,71,0,106,21,170],
  "wave_cast":[8,0,20,190,49,0,91,0,0],
  "surge_cast":[10,0,27,250,71,0,106,0,0],
- "thrust1":[6,5,22,148,34,0,78,22,0], "thrust2":[8,5,24,179,41,0,99,33,165],
- "thrust3":[10,6,30,191,50,-28,115,49,-480],
- "pike1":[6,6,20,155,34,0,80,26,0], "pike2":[8,5,23,159,37,0,90,30,0],
- "pike3":[10,7,29,184,43,0,96,40,220], "pikeair":[5,6,20,151,37,-57,105,31,210],
- "pikeheavy":[12,7,31,185,48,-112,126,39,-400], "pike_ult":[19,11,46,250,65,-105,135,104,-520],
+ "thrust1":[8,6,24,233,43,0,85,22,0], "thrust2":[9,6,25,267,47,0,99,30,165],
+ "thrust3":[11,8,32,333,59,-28,115,44,-480],
+ "pike1":[7,6,22,186,35,0,80,23,0], "pike2":[8,6,25,203,47,0,90,27,0],
+ "pike3":[10,7,29,240,55,0,96,37,220], "pikeair":[6,6,22,214,42,-42,105,28,210],
+ "spear_lift":[9,7,27,211,46,0,113,25,395],
+ "pikeheavy":[12,9,34,321,78,-38,126,44,0], "pike_dive":[11,8,32,264,63,-155,62,44,-400],
+ "pike_ult":[20,12,54,510,101,-105,155,104,-520],
  "bell1":[8,5,21,119,41,0,86,14,0], "bell2":[8,5,24,137,46,0,91,16,0],
  "bell3":[12,7,31,161,53,0,102,25,230], "bellair":[6,6,21,138,42,-56,110,18,190],
  "mend":[7,4,22,154,53,0,96,16,0], "bell_ring":[9,8,25,177,65,-55,123,24,175],
@@ -38,6 +41,7 @@ var ground := 0
 var dodge_cd := 0
 var skill_cd := 0
 var second_cd := 0
+var lift_cd := 0
 var stagger := 0
 var decay := 0
 var hit_ids: Dictionary = {}
@@ -72,6 +76,9 @@ func live() -> bool:
  return age>=a[0] and age<a[0]+a[1]
 func total() -> int:
  return int(Action[move][2]) if move in Action else (21 if move=="dodge" else 0)
+func strike_reach() -> float:
+ var a: Array=Action[move]
+ return float(a[3])*Motion.reach_scale(age,int(a[0]),int(a[1])) if type=="hero" and move in Motion.MOVES else float(a[3])
 func intersects(target) -> bool:
  var a: Array=Action[move]
  var dx: float=(target.p.x-p.x)*face
@@ -81,4 +88,4 @@ func intersects(target) -> bool:
  var back: float=0.0 if type=="hero" else -15.0
  if move in ["bell_ult","bell_ring"]:
   back=-a[3]*.51
- return dx+body_x>=back and dx-body_x<=a[3] and depth<=a[4] and rise<a[6] and rise+60>a[5]
+ return dx+body_x>=back and dx-body_x<=strike_reach() and depth<=a[4] and rise<a[6] and rise+60>a[5]

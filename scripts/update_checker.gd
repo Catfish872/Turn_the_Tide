@@ -5,6 +5,8 @@ extends Node
 
 signal state_changed(state: Dictionary)
 
+const Diag = preload("res://scripts/update_diagnostics.gd")
+const Store = preload("res://scripts/content_store.gd")
 const ContentDownloader = preload("res://scripts/content_downloader.gd")
 const AndroidUpdater = preload("res://scripts/android_updater.gd")
 const REPOSITORY := "Catfish872/Turn_the_Tide"
@@ -22,6 +24,12 @@ var local_version: Dictionary = {}
 var state: Dictionary = {"status": "idle", "message": "尚未检查更新"}
 var busy := false
 var _request: HTTPRequest
+var _api_started := 0
+var _diag_poll := 0.0
+var _last_checkpoint := 0
+var _last_diag_key := ""
+var _trail: Array = []
+var _previous_report := ""
 var auto_check_enabled := true
 var _startup_scheduled := false
 var _startup_attempted := false
@@ -42,14 +50,70 @@ func _ready() -> void:
 	content_downloader.changed.connect(_on_content_state)
 	content_downloader.apk_required.connect(_on_apk_required)
 	add_child(content_downloader)
-	_request = HTTPRequest.new()
-	_request.name = "PublicReleaseRequest"
-	_request.timeout = REQUEST_TIMEOUT_SECONDS
-	_request.body_size_limit = MAX_RESPONSE_BYTES
-	# Repository transfers require review instead of following an arbitrary redirect.
-	_request.max_redirects = 0
-	_request.request_completed.connect(_on_request_completed)
-	add_child(_request)
+	if FileAccess.file_exists(Diag.REPORT_PATH):
+		var file := FileAccess.open(Diag.REPORT_PATH,FileAccess.READ)
+		if file!=null and file.get_length()<=32768:
+			_previous_report=file.get_as_text()
+
+func _process(delta: float) -> void:
+	if not busy or not is_instance_valid(_request):
+		return
+	_diag_poll+=delta
+	if _diag_poll<.25:
+		return
+	_diag_poll=0.0
+	var sample := _api_diag()
+	if int(sample.elapsed_ms)>=_api_timeout_ms():
+		_finish_check(evaluate_response(HTTPRequest.RESULT_TIMEOUT,0,PackedByteArray(),local_version),sample,"DEADLINE_NO_CALLBACK")
+	else:
+		_set_state(_status("checking","正在连接 GitHub 检查版本……"),sample)
+
+func _api_timeout_ms() -> int:
+	return int(REQUEST_TIMEOUT_SECONDS*1000.0)
+
+func _api_diag() -> Dictionary:
+	var d:=Diag.sample(_request,_api_started,_api_timeout_ms())
+	d.phase="index"
+	return d
+
+func _drop_api_request() -> void:
+	var old:=_request
+	_request=null
+	if is_instance_valid(old):
+		old.cancel_request()
+		old.queue_free()
+
+func _finish_check(next_state: Dictionary, d: Dictionary, code: String) -> void:
+	busy=false
+	_drop_api_request()
+	d.code=code
+	_set_state(next_state,d)
+
+func diagnostic_report() -> String:
+	var current := Diag.report(str(local_version.get("version_name","?")),_trail,state.get("diag",{}))
+	if not _previous_report.is_empty():
+		current+="\n\n上次进程保留的诊断：\n"+_previous_report
+	return current
+
+func _attach_diagnostic(next_state: Dictionary, supplied: Dictionary) -> void:
+	if supplied.is_empty():
+		return
+	var d:=Diag.safe_copy(supplied)
+	next_state.diag=d
+	var key: String="%s:%s:%s"%[d.get("phase",""),d.get("object_index",0),d.get("code","")]
+	var now:=Time.get_ticks_msec()
+	if key!=_last_diag_key:
+		_trail.append(d.duplicate())
+		if _trail.size()>Diag.MAX_ROWS:
+			_trail.pop_front()
+		_last_diag_key=key
+		_last_checkpoint=now
+	elif now-_last_checkpoint<5000:
+		return
+	else:
+		_last_checkpoint=now
+	var data:=Diag.report(str(local_version.get("version_name","?")),_trail,d)
+	Store.atomic_write(Diag.REPORT_PATH,data.to_utf8_buffer())
 
 func schedule_startup_check(test_session: bool = false) -> void:
 	if test_session or _startup_scheduled or _startup_attempted:
@@ -236,23 +300,44 @@ func check_for_updates() -> void:
 		_set_state(_status("configuration_error", "本地版本信息无效，请通过 GitHub 发布页核对安装包。"))
 		return
 	busy = true
-	_set_state(_status("checking", "正在连接 GitHub 检查版本……"))
+	_diag_poll=0.0
+	_api_started=Time.get_ticks_msec()
+	_request=HTTPRequest.new()
+	_request.name="PublicReleaseRequest"
+	_request.timeout=_api_timeout_ms()/1000.0
+	_request.body_size_limit=MAX_RESPONSE_BYTES
+	_request.max_redirects=0
+	add_child(_request)
+	var own_request:=_request
+	_request.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+		if _request==own_request:
+			_on_request_completed(result,code,_headers,body),
+		CONNECT_ONE_SHOT
+	)
+	_set_state(_status("checking", "正在连接 GitHub 检查版本……"),_api_diag())
 	var error := _send_request(API_URL, PackedStringArray([
 		"Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28",
 		"User-Agent: KaiChao/" + str(local_version.version_name)
 	]))
 	if error != OK:
-		busy = false
-		_set_state(_status("network_error", "无法发起检查，请稍后重试。"))
+		_finish_check(_status("network_error","无法发起版本检查。"),_api_diag(),"START_%d"%error)
 
 func _send_request(url: String, headers: PackedStringArray) -> Error:
 	return _request.request(url, headers, HTTPClient.METHOD_GET)
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	busy = false
-	_set_state(evaluate_response(result, response_code, body, local_version))
+	var d := _api_diag()
+	d.result=result
+	d.http=response_code
+	d.rx=maxi(int(d.rx),body.size())
+	var next_state := evaluate_response(result,response_code,body,local_version)
+	if next_state.has("tag"):
+		d.tag=next_state.tag
+	var code := str(next_state.get("status","")).to_upper() if result==HTTPRequest.RESULT_SUCCESS else ("NET_%d"%result)
+	_finish_check(next_state,d,code)
 
-func _set_state(next_state: Dictionary) -> void:
+func _set_state(next_state: Dictionary, diagnostic: Dictionary = {}) -> void:
+	_attach_diagnostic(next_state,diagnostic)
 	state = next_state
 	if state.get("status") == "available":
 		release_candidate = state.duplicate(true)
@@ -279,11 +364,13 @@ func probe_android_bridge() -> Dictionary:
 func _on_content_state(content_state: Dictionary) -> void:
 	state = release_candidate.duplicate(true)
 	state.merge(content_state, true)
+	_attach_diagnostic(state,content_state.get("diag",{}))
 	state_changed.emit(state.duplicate(true))
 
 func _on_apk_required() -> void:
 	release_candidate["requires_apk"] = true
-	_on_content_state(_status("available", "引擎或平台已更新，请到发布页安装完整 APK。"))
+	var d: Dictionary=state.get("diag",{}).duplicate()
+	_on_content_state({"status":"available","message":"引擎或平台已更新，请安装完整 APK。","diag":d})
 
 func cancel_download() -> void:
 	if is_instance_valid(content_downloader) and content_downloader.busy:

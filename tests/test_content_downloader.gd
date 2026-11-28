@@ -1,6 +1,33 @@
 extends SceneTree
 const Downloader = preload("res://scripts/content_downloader.gd")
 const Updates = preload("res://scripts/update_checker.gd")
+class SilentIndex extends Updates:
+	func _api_timeout_ms() -> int:
+		return 120
+	func _send_request(_url: String, _headers: PackedStringArray) -> Error:
+		return OK
+
+class SilentTransport extends Downloader:
+	var mode := "manifest"
+	var first_request: HTTPRequest
+	func _request_deadline_ms(_destination: String) -> int:
+		return 120
+	func _start_request(request: HTTPRequest, url: String) -> Error:
+		if url.ends_with(".json"):
+			if not is_instance_valid(first_request):
+				first_request = request
+			if mode in ["signature", "bad_signature"]:
+				request.request_completed.emit(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{}".to_utf8_buffer())
+			elif mode == "start_error":
+				return ERR_CANT_CONNECT
+			elif mode == "not_found":
+				request.request_completed.emit(HTTPRequest.RESULT_SUCCESS, 404, PackedStringArray(), PackedByteArray())
+			elif mode == "tls":
+				request.request_completed.emit(HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR, 0, PackedStringArray(), PackedByteArray())
+		elif mode == "bad_signature":
+			request.request_completed.emit(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "bad".to_utf8_buffer())
+		return OK
+
 var failures := 0
 var checks := 0
 func check(value: bool, label: String) -> void:
@@ -10,6 +37,12 @@ func check(value: bool, label: String) -> void:
 		push_error(label)
 func _initialize() -> void:
 	call_deferred("run")
+func _next_terminal(downloader: Node) -> Dictionary:
+	var state: Dictionary = await downloader.changed
+	while state.status == "downloading":
+		state = await downloader.changed
+	return state
+
 func run() -> void:
 	var tag := "android-v2.9.9"
 	var base := Downloader.RELEASES + tag + "/"
@@ -45,5 +78,70 @@ func run() -> void:
 	root.add_child(downloader)
 	check(downloader.begin({}) == ERR_INVALID_DATA and not downloader.busy, "invalid request cannot start")
 	downloader.queue_free()
+	var silent := SilentTransport.new()
+	root.add_child(silent)
+	var states: Array[Dictionary] = []
+	silent.changed.connect(func(state: Dictionary): states.append(state))
+	create_timer(3).timeout.connect(func() -> void:
+		push_error("Downloader never reached a terminal state")
+		quit(20)
+	)
+	for mode in ["manifest", "signature", "start_error", "bad_signature", "not_found", "tls"]:
+		silent.mode = mode
+		states.clear()
+		var started_at := Time.get_ticks_msec()
+		check(silent.begin(result) == OK, "begin " + mode)
+		var terminal := await _next_terminal(silent)
+		check(terminal.status == "download_error" and not silent.busy and silent._request == null, "error releases request and busy state: " + mode)
+		check(Time.get_ticks_msec() - started_at < 700, "bounded completion: " + mode)
+		check(states[0].message.contains("读取更新清单"), "manifest stage visible")
+		match mode:
+			"manifest", "start_error":
+				check(terminal.message.contains("更新清单"), "manifest failure is distinct")
+			"signature":
+				check(states.any(func(x):return x.message.contains("读取更新签名")) and terminal.message.contains("更新签名"), "signature phase and failure are distinct")
+			"bad_signature":
+				check(terminal.message.contains("校验失败"), "invalid signature still rejected")
+		check(terminal.diag.has("elapsed_ms") and terminal.diag.tag==tag,"duration and target are retained")
+		match mode:
+			"manifest","signature":
+				check(terminal.diag.code=="DEADLINE_NO_CALLBACK" and terminal.diag.limit_ms==120 and terminal.diag.rx==0,"silent timeout is distinct")
+			"not_found":
+				check(terminal.diag.code=="HTTP_404" and terminal.diag.http==404,"HTTP status preserved")
+			"tls":
+				check(terminal.diag.code=="NET_5" and terminal.diag.result==HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR,"TLS result preserved")
+			"start_error":
+				check(terminal.diag.code.begins_with("START_"),"request start error preserved")
+	silent.mode = "manifest"
+	states.clear()
+	silent.begin(result)
+	await silent.changed
+	await process_frame
+	var cancelled_request: HTTPRequest = silent._request
+	check(is_instance_valid(cancelled_request), "transfer exists before cancellation")
+	silent.cancel()
+	check(not silent.busy and silent._request == null, "cancellation detaches old transport immediately")
+	silent.mode = "bad_signature"
+	check(silent.begin(result) == OK, "retry immediately after cancellation")
+	# Simulate a deferred completion from the cancelled request before deletion.
+	if is_instance_valid(cancelled_request):
+		cancelled_request.request_completed.emit(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "stale".to_utf8_buffer())
+	var retried := await _next_terminal(silent)
+	check(retried.message.contains("校验失败") and not silent.busy, "late completion does not affect retry")
+	silent.queue_free()
+	var index := SilentIndex.new()
+	root.add_child(index)
+	index.check_for_updates()
+	check(index.state.diag.phase=="index" and index.state.diag.limit_ms==120,"release index renders diagnostics from request start")
+	var state: Dictionary = await index.state_changed
+	while state.status=="checking":
+		state=await index.state_changed
+	check(state.status=="timeout" and state.diag.code=="DEADLINE_NO_CALLBACK" and not index.busy,"release index watchdog unlocks retry")
+	check(index.diagnostic_report().contains("DEADLINE_NO_CALLBACK"),"copyable update report")
+	var bridge := SilentIndex.new()
+	root.add_child(bridge)
+	check(bridge.diagnostic_report().contains("DEADLINE_NO_CALLBACK"),"report survives fresh updater instance")
+	bridge.queue_free()
+	index.queue_free()
 	print("CONTENT_DOWNLOADER %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

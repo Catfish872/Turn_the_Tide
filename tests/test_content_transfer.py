@@ -9,7 +9,7 @@ def run():
         project = base / 'project'; project.mkdir()
         for directory in ['scripts','data','assets']:
             (project / directory).mkdir()
-        for name in ['content_store.gd','content_downloader.gd']:
+        for name in ['content_store.gd','content_downloader.gd','update_diagnostics.gd']:
             shutil.copy(ROOT / 'scripts' / name, project / 'scripts' / name)
         (project/'project.godot').write_text('config_version=5\n[application]\nconfig/name="Content transfer isolated test"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
         subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(base/'test.key')],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -48,6 +48,16 @@ def run():
             def log_message(self,*args): pass
             def do_GET(self):
                 parsed=urllib.parse.urlparse(self.path); name=parsed.path.rsplit('/',1)[-1]; scenario=urllib.parse.parse_qs(parsed.query).get('scenario',['normal'])[0]; requests.append((scenario,name))
+                stalled_name = {'redirect-manifest': 'content-manifest.json', 'redirect-signature': 'content-manifest.sig'}.get(scenario)
+                if name == stalled_name:
+                    if parsed.path.startswith('/cdn/'):
+                        threading.Event().wait(2)
+                    else:
+                        self.send_response(302)
+                        self.send_header('Location', f'http://127.0.0.1:{self.server.server_port}/cdn/{name}?scenario={scenario}')
+                        self.send_header('Content-Length','0')
+                        self.end_headers()
+                    return
                 data=(platform_responses if scenario=='platform' else responses).get(name)
                 if scenario=='signature' and name=='content-manifest.sig': data=b'x'*256
                 if data is None: self.send_error(404); return
@@ -61,6 +71,8 @@ const S = preload("res://scripts/content_store.gd")
 class LocalDownloader extends D:
  var port: int
  var scenario := "normal"
+ func _request_deadline_ms(destination: String) -> int:
+  return 500 if scenario.begins_with("redirect-") else super._request_deadline_ms(destination)
  func _fetch(url: String, limit: int, destination: String = "") -> Dictionary:
   return await super._fetch("http://127.0.0.1:%d/" % port + url.get_file() + "?scenario=" + scenario, limit, destination)
 func _initialize():
@@ -84,7 +96,7 @@ func run():
   d.queue_free()
   quit(0)
   return
- for scenario in ["signature", "version", "platform"]:
+ for scenario in ["redirect-manifest", "redirect-signature", "signature", "version", "platform"]:
   d.scenario = scenario
   candidate.version_code = 20905 if scenario == "version" else 20906
   if scenario == "platform":
@@ -95,9 +107,15 @@ func run():
    var failed = await d.changed
    while failed.status == "downloading":
     failed = await d.changed
-   if failed.status != "download_error":
+   if failed.status != "download_error" or d.busy:
     quit(7)
     return
+   if scenario.begins_with("redirect-"):
+    var phase := "更新清单" if scenario == "redirect-manifest" else "更新签名"
+    if not str(failed.message).contains(phase) or failed.diag.limit_ms!=500 or failed.diag.code not in ["DEADLINE_NO_CALLBACK","NET_%d"%HTTPRequest.RESULT_TIMEOUT]:
+     push_error(str(failed))
+     quit(15)
+     return
  d.scenario = "normal"
  candidate.version_code = 20906
  for expected in ["download_error", "content_ready"]:
@@ -110,6 +128,9 @@ func run():
   if state.status != expected:
    push_error(str(state))
    quit(3)
+   return
+  if expected == "download_error" and state.diag.code!="OBJECT_HASH":
+   quit(16)
    return
   var journal = S.read_state()
   if expected == "download_error":
@@ -182,6 +203,8 @@ func run():
         assert requests.count(('normal',changed_name))==2,requests
         assert all(name != embedded['url'].split('/')[-1] for _,name in requests),requests
         assert requests.count(('normal','content-manifest.json'))==2,requests
+        assert requests.count(('redirect-manifest','content-manifest.json'))==2,requests
+        assert requests.count(('redirect-signature','content-manifest.sig'))==2,requests
         assert all(not name.startswith('obj-') for scenario,name in requests if scenario != 'normal'),requests
-        print('HTTP_TRANSFER: exact server request counts verified; 0 unchanged bytes transferred')
+        print('HTTP_TRANSFER: both metadata redirects time out safely; 0 unchanged bytes transferred')
 if __name__=='__main__': run()
