@@ -77,7 +77,7 @@ static func cursor(f,alpha:float,_tick:int)->Array:
   var count:=int(clip_spec(name)[4])
   var age:float=f.visual_age(alpha)
   if f.move=="knight_guard":
-   return [name,0 if age<2 else (1 if age<5 else (2 if age<KnightCombat.GUARD_ACTIVE else (4 if age<24 else 5)))]
+   return [name,0 if age<2 else (1 if age<5 else (2 if age<KnightCombat.GUARD_ACTIVE else (4 if age<KnightCombat.GUARD_ACTIVE+2 else 5)))]
   if f.move=="hurt":
    return [name,timed(age,2,4,float(f.total()),1,count)]
   if CHOREOGRAPHY.has(f.move):
@@ -160,7 +160,9 @@ static func strike(s,f)->void:
  var foot:Vector2=f.visual_p(s.render_fraction)-Vector2(0,f.visual_z(s.render_fraction))
  var region:=Rect2(-back,-132.0,width+back,111.0)
  if f.move=="knight_counter":
-  region=Rect2(0.0,-133.0,width,140.0)
+  region=Rect2(0.0,-160.0,width,173.0)
+ elif f.move=="knight_sweep":
+  region=Rect2(-back,-154.0,width+back,149.0)
  elif key=="rise":
   region=Rect2(-back,-195.0,width+back,165.0)
  elif key=="drop" or key=="ult_burst":

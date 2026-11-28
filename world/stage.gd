@@ -875,7 +875,7 @@ func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:Str
  damage=Stats.incoming(stats,float(damage),damage_type,element,environment)
  if high_rank_mob:
   damage=maxi(damage,roundi(hero.max_hp*(.025 if journey_difficulty==1 else .0375)))
- if blocked:damage=maxi(1,roundi(float(damage)*.24))
+ if blocked:damage=maxi(1,roundi(float(damage)*Knight.GUARD_DAMAGE_TAKEN))
  hero.hp=maxi(0,hero.hp-damage)
  if phase=="fight" and not blocked:play("player_hurt")
  if hero.hp>0 and hero.hp*100<=hero.max_hp*30 and not hero.low_guard_used and bool(stats._traits.get("once_guard",false)):
@@ -1202,7 +1202,15 @@ func choose_player(motion: Vector2) -> void:
  var f:=hero
  var input:=motion.limit_length()
  var used:=false
- for i in buffer.size():
+ # The defensive cancel takes precedence over any queued attack.
+ if using_knight():
+  for i in buffer.size():
+   if buffer[i].key!="dodge":continue
+   if consume(f,"dodge",input):
+    buffer.remove_at(i)
+    used=true
+   break
+ for i in buffer.size() if not used else 0:
   var a: String=buffer[i].key
   if consume(f,a,input):
    buffer.remove_at(i)
@@ -2720,7 +2728,7 @@ func advance_stat_cooldowns(f:Fighter)->void:
 
 func advance_stat_age(f:Fighter)->void:
  f.stat_action_advanced=true
- if f!=hero or not Fighter.Action.has(f.move):
+ if f!=hero or f.move=="knight_guard" or not Fighter.Action.has(f.move):
   f.age+=1
   return
  var stats:=live_character_stats()

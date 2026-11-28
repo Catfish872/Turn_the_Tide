@@ -38,12 +38,42 @@ func run()->void:
   s.mobs.clear()
   check(s.action_unlocked(key) and s.consume(s.hero,key,Vector2.RIGHT),"unlocked and playable slot "+key)
   check(s.hero.move==Knight.SLOTS[key][0] and s.hero.knight_gather,"unique action and passive bound to next attack skill "+key)
+ # Prioritize a real defensive input over any earlier buffered attack.
+ for key in ["","attack","eddy","ult"]:
+  s.start_run()
+  s.mobs.clear()
+  if not key.is_empty():check(s.consume(s.hero,key,Vector2.RIGHT),"start action to cancel "+key)
+  var prior_move:=s.hero.move
+  s.hero.age=5
+  s.queue_action("launch")
+  s.queue_action("dodge")
+  s.step(Vector2.ZERO)
+  check(s.hero.move=="knight_guard" and not s.hero.live(),"guard immediately replaces "+prior_move)
+  check(not s.hero.knight_gather and s.hero.dodge_cd>0,"cancel removes the interrupted hit, starts defense cooldown")
+  check(not s.consume(s.hero,"dodge",Vector2.ZERO),"guard cannot refresh before cooldown")
+ s.start_run()
+ s.mobs.clear()
+ s.hero.z=40.0
+ check(s.consume(s.hero,"attack",Vector2.RIGHT) and s.hero.move=="knight_air","air attack starts")
+ check(s.consume(s.hero,"dodge",Vector2.ZERO) and s.hero.z==40.0,"air attack can cancel without resetting physics")
+ s.start_run()
+ s.mobs.clear()
+ s.hero.lock=4
+ check(not s.consume(s.hero,"dodge",Vector2.ZERO),"an attack cancel cannot escape existing hitstun")
+ s.start_run()
+ s.mobs.clear()
+ var reference_hp:=s.hero.hp
+ s.hurt_hero(40,-1,false)
+ var unblocked_damage:=reference_hp-s.hero.hp
  s.start_run()
  s.mobs.clear()
  check(s.consume(s.hero,"dodge",Vector2.RIGHT),"guard begins")
+ check(Knight.GUARD_ACTIVE==22+roundi(0.5*60*s.COMBAT_SPEED_PERCENT/100.0),"guard adds half a real-time second")
+ for tick in range(Knight.GUARD_ACTIVE-1):s.advance_stat_age(s.hero)
+ check(s.hero.age==Knight.GUARD_ACTIVE-1 and Choreography.cursor(s.hero,1.0,s.tick)==["guard",2],"guard remains visibly braced at the last active tick")
  var hp:=s.hero.hp
  s.hurt_hero(40,-1,false)
- check(s.hero.hp>hp-22 and s.hero.hp<hp and s.hero.move=="knight_counter","guard mitigates and starts the counter without another press")
+ check(hp-s.hero.hp==maxi(1,roundi(unblocked_damage*.12)) and s.hero.move=="knight_counter","last active tick blocks 88 percent and auto-counters")
  check(s.hero.super_armor() and s.hero.knight_ready and s.hero.dodge_cd>0,"counter has armor but grants no passive charge or cooldown refund")
  s.spawn_mob("raider",s.hero.p+Vector2(293,74),600)
  s.spawn_mob("raider",s.hero.p+Vector2(293,79),600)
@@ -54,7 +84,7 @@ func run()->void:
  s.hero.age=9
  check(s.hero.live(),"counter wave starts on the registered impact frame")
  s.apply_attack(s.hero)
- check(s.mobs[0].hp<s.mobs[0].max_hp,"counter damages new outer front/depth range")
+ check(s.mobs[0].hp<s.mobs[0].max_hp and s.mobs[0].z>0.0 and s.mobs[0].vz>0.0,"counter hits and launches at outer front/depth range")
  check(s.mobs[1].hp==s.mobs[1].max_hp and s.mobs[2].hp==s.mobs[2].max_hp and s.mobs[3].hp==s.mobs[3].max_hp,"outside lateral, forward and rear boundaries are not hit")
  check(s.hero.attack_row()[7]==12 and s.hero.knight_ready,"counter base damage and charge are preserved")
  s.hurt_hero(21,1,true)
@@ -88,6 +118,16 @@ func run()->void:
  s.bolts.append({"p":s.hero.p+Vector2(-33,0),"face":1,"life":120})
  s.step(Vector2.ZERO)
  check(s.hero.move=="knight_counter" and s.hero.face==-1 and s.bolts.is_empty(),"projectile triggers a response in its incoming direction")
+ s.start_run()
+ s.mobs.clear()
+ s.hero.p=Vector2(480,465)
+ s.spawn_mob("raider",s.hero.p+Vector2(175,137),3000)
+ s.spawn_mob("raider",s.hero.p+Vector2(175,145),3000)
+ check(s.consume(s.hero,"lift",Vector2.RIGHT),"sweep starts")
+ s.hero.knight_gather=false
+ s.hero.age=int(s.hero.attack_row()[0])
+ s.apply_attack(s.hero)
+ check(s.mobs[0].hp<s.mobs[0].max_hp and s.mobs[1].hp==s.mobs[1].max_hp,"sweep hits wider depth without going beyond 144")
  for chain in [["eddy",4,90,22],["break",3,113,28],["ult",5,241,23]]:
   s.start_run()
   s.mobs.clear()

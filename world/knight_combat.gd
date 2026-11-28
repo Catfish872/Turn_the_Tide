@@ -1,15 +1,19 @@
 extends RefCounted
 
+const GUARD_ACTIVE:=48
+const GUARD_RECOVERY:=3
+const GUARD_DAMAGE_TAKEN:=.12
+
 # [wind-up, active, length, reach, depth, floor, ceiling, base damage, lift]
 const ACTIONS:={
  "knight_one":[8,6,25,184,43,0,86,17,0],
  "knight_two":[10,6,27,206,53,0,104,19,0],
  "knight_three":[13,7,36,227,66,0,119,27,172],
  "knight_air":[9,6,30,186,54,-75,102,22,138],
- "knight_guard":[7,0,25,0,0,0,0,0,0],
- "knight_counter":[9,6,28,286,77,0,100,12,0],
+ "knight_guard":[7,0,GUARD_ACTIVE+GUARD_RECOVERY,0,0,0,0,0,0],
+ "knight_counter":[9,6,28,286,77,-55,137,12,310],
  "knight_rise":[18,7,44,343,91,0,159,38,418],
- "knight_sweep":[15,9,42,347,106,-35,131,50,85],
+ "knight_sweep":[15,9,42,347,144,-35,131,50,85],
  "knight_drop":[18,8,48,320,103,-150,116,57,-430],
  "knight_drive":[13,8,36,289,82,-20,119,46,285],
  "knight_fold":[19,6,96,411,116,-22,130,12,0],
@@ -62,21 +66,16 @@ const ARMOR:={
 const BOUNCE:={"knight_drop":325.0,"knight_break":371.0}
 const POISE:={"knight_rise":17,"knight_drop":17,"knight_drive":18,"knight_counter":6}
 const REFILL:=410
-const GUARD_ACTIVE:=22
 const GUARD_CD:=70
 const GATHER_PROTECTED:=["alpha_howl","warden_banner","furnace_step"]
 
 static func try_action(s,f,key:String,motion:Vector2)->bool:
  var ground:bool=f.z<=0 and f.vz<=0
  var current:String=f.move
- var ready:bool=current=="" or (ACTIONS.has(current) and f.age>=ceili(f.total()*.69))
- # A buffered attack cannot replace the remaining strikes or the active guard.
- if CHAINS.has(current):
-  var final:Array=CHAINS[current][-1]
-  ready=f.age>=int(final[0])+int(final[1])
- elif current=="knight_guard":ready=f.age>=GUARD_ACTIVE
  if key=="dodge":
-  if not ground or not ready or f.dodge_cd>0:return false
+  var attacking:bool=ACTIONS.has(current) and current not in ["knight_guard","knight_counter"]
+  if f.dodge_cd>0 or (not attacking and (not ground or current!="")):return false
+  f.locomotion=Vector2.ZERO
   if absf(motion.x)>.21:
    f.face=int(signf(motion.x))
    f.face_intent=f.face
@@ -85,6 +84,12 @@ static func try_action(s,f,key:String,motion:Vector2)->bool:
   f.dodge_cd=GUARD_CD
   s.play("ui_cancel")
   return true
+ var ready:bool=current=="" or (ACTIONS.has(current) and f.age>=ceili(f.total()*.69))
+ # Attack inputs cannot interrupt a live guard or cut off a multi-hit strike.
+ if CHAINS.has(current):
+  var final:Array=CHAINS[current][-1]
+  ready=f.age>=int(final[0])+int(final[1])
+ elif current=="knight_guard":ready=f.age>=GUARD_ACTIVE
  if key=="attack":
   if not ready:return false
   var move:="knight_one"
