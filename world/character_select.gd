@@ -58,8 +58,8 @@ static func draw(s)->void:
  write(s,Vector2(left,226),"巨剑 · 重甲" if is_knight else "长枪 · 轻甲",19,HUD.BONE)
  InventorySkin.header_rule(s,Vector2(left,252),Vector2(INFO.end.x-23,252))
  write(s,Vector2(left,293),"重剑破阵" if is_knight else "长枪追击",23)
- write(s,Vector2(left,330),"借格挡接住重击，" if is_knight else "先用枪尖挑起对手，",18,HUD.BONE)
- write(s,Vector2(left,359),"再用剑锋聚拢并打断敌人。" if is_knight else "再由幻影接手后续攻势。",18,HUD.BONE)
+ write(s,Vector2(left,330),"迎向来招，格挡成功即反斩。" if is_knight else "先用枪尖挑起对手，",18,HUD.BONE)
+ write(s,Vector2(left,359),"以重剑横扫战线，压住群敌。" if is_knight else "再由幻影接手后续攻势。",18,HUD.BONE)
  if not str(s.selection_notice).is_empty():
   write(s,Vector2(85,527),s.selection_notice,17,HUD.GOLD,305)
  Forged.button(s,s.FontR,BACK,"返回")

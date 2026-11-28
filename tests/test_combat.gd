@@ -261,7 +261,7 @@ func run()->void:
  s.hero.face=-1
  s.queue_action("lift")
  s.step(Vector2.RIGHT)
- check(s.hero.face==1 and s.hero.aim_id==-1,"explicit direction wins over target behind player")
+ check(s.hero.face==-1 and s.hero.aim_id==m.id,"a reachable enemy still locks when the joystick points away")
  m=fixture(Vector2(772,582))
  check(s.hero.ult_cd==0,"ultimate is ready at the start without charging")
  action("ult")

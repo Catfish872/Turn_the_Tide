@@ -863,19 +863,15 @@ func reward_dodge() -> void:
  fx.append({"kind":"halo","p":hero.p,"life":22,"slot":hero.slot,"width":84})
  play("bell")
 
-func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:String="physical",element:String="",environment:bool=false,regular_enemy:bool=false) -> void:
- var blocked:=using_knight() and hero.move=="knight_guard" and hero.age<Knight.GUARD_ACTIVE and face==-hero.face and not environment
- if blocked:
-  hero.knight_counter=20
-  fx.append({"kind":"knight_parry","p":hero.p+Vector2(hero.face*47,-91),"life":18})
-  play("impact_heavy")
+func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:String="physical",element:String="",environment:bool=false,regular_enemy:bool=false,guard_side:int=0) -> void:
+ var blocked:=using_knight() and hero.move=="knight_guard" and hero.age<Knight.GUARD_ACTIVE and not environment
  var high_rank_mob:=regular_enemy and not journey_route.is_empty() and journey_difficulty>0
  var mob_scale:float=[1.0,1.30,1.60][journey_difficulty] if high_rank_mob else 1.0
  var impact:=roundi(float(damage)*Harbor.incoming_scale(journey_route)*float(Harbor.Catalog.tier(journey_difficulty).damage)*mob_scale)
  var flat_guard:=mini(journey_guard,floori(float(impact)*.48)) if high_rank_mob else journey_guard
  damage=maxi(1,impact-flat_guard)
  var stats:=live_character_stats()
- if stat_rng.randf()<float(stats.evasion):return
+ if not blocked and stat_rng.randf()<float(stats.evasion):return
  damage=Stats.incoming(stats,float(damage),damage_type,element,environment)
  if high_rank_mob:
   damage=maxi(damage,roundi(hero.max_hp*(.025 if journey_difficulty==1 else .0375)))
@@ -888,7 +884,9 @@ func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:Str
  if element=="ice":hero.apply_debuff("chill",2*Stats.TICKS_PER_SECOND)
  if environment and area_pattern=="poison":hero.apply_debuff("poison",3*Stats.TICKS_PER_SECOND,2.0)
  hero.flash=8
- if blocked:return
+ if blocked:
+  if hero.hp>0:Knight.counter(self,hero,guard_side if guard_side!=0 else -face)
+  return
  if hero.super_armor() or float(stats.poise)>float(damage):
   hero.inv=maxi(hero.inv,6)
   return
@@ -972,7 +970,6 @@ func advance(f: Fighter) -> void:
    fx.append({"kind":"halo","p":f.p,"life":19,"slot":1,"width":128})
  f.inv=maxi(0,f.inv-1)
  f.flash=maxi(0,f.flash-1)
- f.knight_counter=maxi(0,f.knight_counter-1)
  f.dodge_cd=maxi(0,f.dodge_cd-1)
  f.skill_cd=maxi(0,f.skill_cd-1)
  f.second_cd=maxi(0,f.second_cd-1)
@@ -1089,8 +1086,16 @@ func advance(f: Fighter) -> void:
  if f.move=="sky_chase" and f.chase_link and f.stat_action_advanced and f.age==24:
   f.hit_ids.clear()
   play("pike")
- if f.move=="knight_ult" and f.stat_action_advanced and f.age==int(Knight.SECOND_IMPACT[0]):
-  f.hit_ids.clear()
+ if Knight.CHAINS.has(f.move) and f.stat_action_advanced:
+  var rows:Array=Knight.CHAINS[f.move]
+  for j in rows.size():
+   if f.age!=int(rows[j][0]):continue
+   f.hit_ids.clear()
+   var finishing:=j==rows.size()-1
+   play("impact_heavy" if finishing else ("pikeheavy" if j==0 else "swing"))
+   if finishing:
+    rumble=maxf(rumble,7.0 if f.move=="knight_ult" else 4.0)
+   break
  if f.move=="rapid_thrust":
   for row in Fighter.RAPID_IMPACTS:
    if f.stat_action_advanced and f.age==int(row[0]):
@@ -1124,6 +1129,13 @@ func advance(f: Fighter) -> void:
    f.juggle_age=0
    f.juggle_float=0
    f.follow_float=0
+   if f.knight_bounce>0.0:
+    var bounce:=f.knight_bounce
+    f.knight_bounce=0.0
+    if f.hp>0 and not f.super_armor():
+     f.z=1.0
+     f.vz=bounce
+    knight_ground_hit(f)
    if f.slam_pending:
     f.slam_pending=false
     f.lock=maxi(f.lock,14)
@@ -1215,7 +1227,7 @@ func choose_player(motion: Vector2) -> void:
    f.p+=f.dodge_dir*Vector2(dodge_speed,dodge_speed*.70)
  elif f.move=="tide_dash":
   if f.age>=5 and f.age<=23:
-   if absf(input.x)>.67 and int(signf(input.x))!=f.face and not f.turned and f.hit_ids.is_empty():
+   if absf(input.x)>.67 and int(signf(input.x))!=f.face and not f.turned and f.hit_ids.is_empty() and aim_target(f)==null:
     f.face=int(signf(input.x))
     f.turned=true
     f.aim_id=-1
@@ -1226,11 +1238,11 @@ func choose_player(motion: Vector2) -> void:
   else:
    move_input(f,input,Vector2(72,130),32.0,false)
  elif f.move=="pikeheavy":
-  if f.age<10 and absf(input.x)>.58 and not f.turned and int(signf(input.x))!=f.face:
+  if f.age<10 and absf(input.x)>.58 and not f.turned and int(signf(input.x))!=f.face and aim_target(f)==null:
    f.face=int(signf(input.x))
    f.turned=true
    f.aim_id=-1
-  move_input(f,Vector2(input.x,target_steer(f,input)),Vector2(165,190),31.0,false)
+  move_input(f,Vector2(target_strafe(f,input.x),target_steer(f,input)),Vector2(165,190),31.0,false)
   var impact: int=Fighter.Action.pikeheavy[0]
   if f.age>=impact-4 and f.age<=impact+7:
    f.p.x+=f.face*sin(PI*float(f.age-impact+5)/13.0)*5.5
@@ -1245,12 +1257,12 @@ func choose_player(motion: Vector2) -> void:
   if target!=null and f.age>=2 and f.age<=(26 if f.move=="sky_chase" else 14):
    var offset:=target.p-f.p
    var follow_x: float=clampf((absf(offset.x)-105.0)/50.0,0.0,1.0)*signf(offset.x)
-   var y: float=input.y if absf(input.y)>.18 else clampf(offset.y/38.0,-1.0,1.0)
-   move_input(f,Vector2(input.x if absf(input.x)>.38 else follow_x,y),Vector2(1240,400) if f.move=="sky_chase" else Vector2(287,208),205.0 if f.move=="sky_chase" else 58.0,false,255.0 if f.move=="sky_chase" else 68.0)
+   var y: float=target_steer(f,input)
+   move_input(f,Vector2(follow_x,y),Vector2(1240,400) if f.move=="sky_chase" else Vector2(287,208),205.0 if f.move=="sky_chase" else 58.0,false,255.0 if f.move=="sky_chase" else 68.0)
   else:
    move_input(f,input,Vector2(188,146),30.0,false)
  elif f.move=="tide_break":
-  move_input(f,input,Vector2(143,155),38.0,false)
+  move_input(f,Vector2(target_strafe(f,input.x),target_steer(f,input)),Vector2(143,155),38.0,false)
   var row: Array=Fighter.Action[f.move]
   var wind:=Motion.accent(f.move,f.age,int(row[0]),int(row[1]))
   if f.move=="tide_break" and f.z>0.0 and f.age==int(row[0])-8:
@@ -1259,8 +1271,8 @@ func choose_player(motion: Vector2) -> void:
   if f.age<=int(row[0])+4:
    f.p.x+=float(f.face)*5.0*wind
  elif f.move=="eddy_cast":
-  update_face(f,input.x)
-  move_input(f,input,Vector2(118,111),24.0,false)
+  if aim_target(f)==null:update_face(f,input.x)
+  move_input(f,Vector2(target_strafe(f,input.x),target_steer(f,input)),Vector2(118,111),24.0,false)
  elif f.move in ["pikeair","pike_dive"]:
   move_input(f,input,Vector2(180,144),28.0,false)
  else:
@@ -1426,7 +1438,7 @@ func update_casts(f: Fighter)->void:
    fx.append({"kind":"tail","p":f.p-Vector2(0,f.z+50),"life":18,"face":f.face,"width":float(row[3]),"texture":key})
  if f.landed_effect:
   return
- if f.move not in ["eddy_cast","ritual_cast"] or f.age<int(Fighter.Action[f.move][0]):
+ if f.move not in ["eddy_cast","ritual_cast","sky_chase"] or f.age<int(Fighter.Action[f.move][0]):
   return
  f.landed_effect=true
  var ritual:=f.move=="ritual_cast"
@@ -1512,8 +1524,10 @@ func apply_attack(f: Fighter)->void:
  if f==hero and using_knight():
   var enhanced:=f.knight_gather
   Knight.gather(self,f)
-  if f.move=="knight_fold" and not enhanced and f.stat_action_advanced and f.age==int(Knight.ACTIONS.knight_fold[0]):
-   Knight.pull(self,f,352.0,97.0,false)
+  if f.stat_action_advanced and Knight.CHAINS.has(f.move) and f.age==int(f.attack_row()[0]):
+   if f.move=="knight_fold" and (f.age==36 or (f.age==19 and not enhanced)):
+    var draw_in:Array=Knight.ACTIONS.knight_fold
+    Knight.pull(self,f,float(draw_in[3]),float(draw_in[4]),false)
  Forest.strike_props(self,f)
  Forge.hit_kiln(self,f)
  if not is_abyss_room():Front.attack(self,f)
@@ -1524,45 +1538,74 @@ func apply_attack(f: Fighter)->void:
 
 func air_target(id: int,reach: float) -> Fighter:
  for e in mobs:
-  if e.id==id and e.hp>0 and e.z>4.0 and absf(e.p.x-hero.p.x)<=reach and absf(e.p.y-hero.p.y)<137.0:
+  if e.id==id and e.hp>0 and (e.z>4.0 or (e.z>0.0 and e.vz>0.0)) and absf(e.p.x-hero.p.x)<=reach and absf(e.p.y-hero.p.y)<137.0:
    return e
  return null
 
-func select_target(move: String,motion: Vector2) -> Fighter:
- var row: Array=Fighter.Action[move]
- var radius_x:=505.0 if move=="sky_chase" else minf(410.0,float(row[3])+52.0)
- var radius_y:=clampf(float(row[4])+30.0,55.0,126.0)
- var best: Fighter=null
+# Reachable targets outrank joystick preference. The stick breaks close ties,
+# not eligibility. Each movement-assisted skill has a bounded approach budget.
+const AIM_APPROACH:={"tide_dash":184.0,"sky_chase":207.0,"pikeheavy":72.0,"tide_break":77.0,
+ "knight_rise":133.0,"knight_drive":158.0,"knight_pursuit":125.0,
+ "knight_drop":37.0,"knight_break":80.0,"knight_sweep":48.0,"knight_fold":43.0,"knight_ult":28.0}
+const AIM_LANE_CORRECTION:={"tide_dash":31.0,"sky_chase":45.0,"pikeheavy":31.0,"tide_break":29.0,
+ "pike_dive":23.0,"pikeair":18.0,"rapid_thrust":24.0,"eddy_cast":16.0,
+ "knight_rise":32.0,"knight_drive":25.0,"knight_pursuit":27.0,
+ "knight_drop":31.0,"knight_break":29.0,"knight_sweep":23.0,"knight_fold":28.0,"knight_ult":28.0}
+
+func select_target(move:String,motion:Vector2)->Fighter:
+ var row:Array=Fighter.Action[move]
+ var reach:=float(row[3])
+ var lane:=float(row[4])
+ var radius_x:=reach+float(AIM_APPROACH.get(move,24.0))
+ var radius_y:=lane+float(AIM_LANE_CORRECTION.get(move,0.0))
+ var air_follow:=move in ["pikeair","sky_chase","tide_break","knight_pursuit","knight_drop","knight_break"]
+ var best:Fighter=null
  var score:=INF
  for m in mobs:
-  if m.hp<=0 or (move!="sky_chase" and not hero.vertical_reach(m.z,row)):
-   continue
+  if m.hp<=0 or (move not in ["eddy_cast","ritual_cast"] and not hero.vertical_reach(m.z,row)):continue
+  if move=="sky_chase" and not (m.z>4.0 or (m.z>0.0 and m.vz>0.0)):continue
   var d:=m.p-hero.p
-  if absf(d.x)>radius_x or absf(d.y)>radius_y:
-   continue
-  if absf(motion.x)>.30 and d.x*motion.x< -6.0:
-   continue
-  if absf(motion.y)>.42 and absf(motion.x)<.44 and d.y*motion.y < -11.0:
-   continue
-  var rank:=absf(d.x)+absf(d.y)*2.05+(36.0 if d.x*hero.face<0 else 0.0)
-  if move in ["pikeair","sky_chase","tide_break"] and m.z>4.0:
-   rank-=95.0
-   if m.id==hero.aim_id:
-    rank-=65.0
+  var x:=absf(d.x)
+  var y:=absf(d.y)
+  if x>radius_x or y>radius_y:continue
+  var body_pad:=30.0 if m.type=="warden" else 20.0
+  var distance:=x+y*2.05
+  var needs_move:=maxf(0.0,x-reach-body_pad)+maxf(0.0,y-lane)*2.5
+  var bias:float=motion.limit_length().dot(d.normalized())*70.0 if motion.length()>.22 else 0.0
+  var rank:=distance+needs_move*2.1-bias
+  if air_follow and m.z>4.0:
+   rank-=80.0
+   if m.id==hero.aim_id:rank-=43.0
   if rank<score:
    score=rank
    best=m
  return best
 
-func target_steer(f: Fighter,motion: Vector2) -> float:
- if absf(motion.y)>.13:
-  return motion.y
- if f.aim_id<0:
-  return 0.0
+func aim_target(f:Fighter)->Fighter:
+ if f.aim_id<0 or not Fighter.Action.has(f.move):return null
+ var row:Array=f.attack_row()
  for enemy in mobs:
-  if enemy.id==f.aim_id and enemy.hp>0 and absf(enemy.p.y-f.p.y)<125.0 and absf(enemy.p.x-f.p.x)<410.0 and (enemy.p.x-f.p.x)*f.face>-30.0:
-   return clampf((enemy.p.y-f.p.y)/57.0,-.59,.59)
- return 0.0
+  if enemy.id!=f.aim_id or enemy.hp<=0:continue
+  var d:=enemy.p-f.p
+  if d.x*f.face< -27.0 or absf(d.y)>float(row[4])+65.0 or absf(d.x)>float(row[3])+215.0:break
+  return enemy
+ return null
+
+func target_steer(f:Fighter,motion:Vector2)->float:
+ var enemy:=aim_target(f)
+ if enemy==null:return motion.y
+ var gap:=enemy.p.y-f.p.y
+ if absf(gap)<10.0:
+  # Small movements can still be steered; don't walk out of the locked lane.
+  return motion.y*.27
+ return clampf(gap/42.0,-1.0,1.0)
+
+func target_strafe(f:Fighter,motion_x:float)->float:
+ var enemy:=aim_target(f)
+ if enemy==null:return motion_x
+ var gap:float=(enemy.p.x-f.p.x)*f.face
+ if gap<76.0:return 0.0
+ return f.face*maxf(clampf((gap-float(f.attack_row()[3])*.76)/96.0,0.0,.85), maxf(0.0,motion_x*f.face)*.42)
 
 func can_echo_move(f: Fighter) -> bool:
  if echo_charges==0 or f.move not in ECHO_MOVES:
@@ -1647,10 +1690,10 @@ func begin_player(move: String,motion: Vector2) -> void:
  if move in ECHO_MOVES and can_echo_move(hero):
   split_echo(hero,move)
  var target:=select_target(move,motion)
- if absf(motion.x)>.30:
+ if target!=null:
+  if absf(target.p.x-hero.p.x)>9.0:hero.face=1 if target.p.x>hero.p.x else -1
+ elif absf(motion.x)>.30:
   hero.face=1 if motion.x>0 else -1
- elif target!=null and absf(target.p.x-hero.p.x)>9.0:
-  hero.face=1 if target.p.x>hero.p.x else -1
  # Bleed off the lunge on a chain so a quick input cannot coast past the
  # selected target during the next weapon's wind-up.
  if hero.move=="sky_chase" and target!=null and absf(motion.x)<.38:
@@ -1843,6 +1886,10 @@ func drive_enemy(e: Fighter) -> void:
    e.p+=e.p.direction_to(other.p)*-.47
  clamp_to_stage(e)
 
+func knight_ground_hit(target:Fighter)->void:
+ fx.append({"kind":"land","p":target.p,"life":20,"face":target.impact_face,"strength":3,"width":110})
+ rumble=maxf(rumble,4.8)
+
 func hit(source: Fighter,target: Fighter) -> void:
  source.hit_ids[target.id]=true
  var row: Array=source.attack_row()
@@ -1866,10 +1913,12 @@ func hit(source: Fighter,target: Fighter) -> void:
   if source.move in ["warden_stomp","abyss_maul"] and absf(hero.p.x-source.p.x)>8.0:
    recoil_face=int(signf(hero.p.x-source.p.x))
   var prior_hp:=target.hp
+  var guarded:=using_knight() and target.move=="knight_guard" and target.age<Knight.GUARD_ACTIVE
   var incoming_element:String="ice" if source.adventure_art==10 else ("dark" if source.move=="abyss_lance" else ("light" if source.adventure_art==11 else ""))
-  hurt_hero(damage,recoil_face,heavy,260.0 if source.move=="sweep" else 0.0,"magical" if source.move in ["abyss_lance","warden_bell"] else "physical",incoming_element,false,not source.is_boss())
+  var guard_side:=int(signf(source.p.x-hero.p.x)) if absf(source.p.x-hero.p.x)>1.0 else -recoil_face
+  hurt_hero(damage,recoil_face,heavy,260.0 if source.move=="sweep" else 0.0,"magical" if source.move in ["abyss_lance","warden_bell"] else "physical",incoming_element,false,not source.is_boss(),guard_side)
   if target.hp<prior_hp and source.adventure_art==12 and heavy:hero.apply_debuff("bleed",3*Stats.TICKS_PER_SECOND,2.0)
-  contact(source,target,prior_hp-target.hp,3 if heavy else 2,false,true)
+  contact(source,target,prior_hp-target.hp,3 if heavy else 2,guarded,true)
   target.impact_face=recoil_face
   if keeps_move:
    fx.append({"kind":"armor","p":target.p-Vector2(0,target.z),"life":12})
@@ -1885,14 +1934,16 @@ func hit(source: Fighter,target: Fighter) -> void:
   var strain: int={"pike1":5,"pike2":6,"pike3":9,"pikeair":7,"spear_lift":18,"pikeheavy":20,"tide_dash":15,"sky_chase":11,"pike_dive":20,"tide_break":27}.get(source.move,9)
   if source.move=="rapid_thrust":
    strain=13 if source.rapid_pulse()==2 else 7
-  if Knight.POISE.has(source.move):strain=Knight.POISE[source.move]
+  if Knight.CHAIN_POISE.has(source.move):
+   strain=Knight.CHAIN_POISE[source.move][Knight.pulse(source.move,source.age)]
+  elif Knight.POISE.has(source.move):strain=Knight.POISE[source.move]
   damage_poise(target,strain)
   armored=target.super_armor()
  elif target.is_broken():
   damage=roundi(damage*1.10)
  var blocked:=false
  if not target.is_broken() and target.type=="guard" and target.move=="" and target.lock==0 and target.z<1 and source.z<1:
-  if (source.p.x-target.p.x)*target.face>0 and source.move not in ["lift","cut3","dashcut","wave","surge","pike_ult","bell_ult","spear_lift","pikeheavy","pike_dive","rapid_thrust","tide_break"]:
+  if (source.p.x-target.p.x)*target.face>0 and source.move not in ["lift","cut3","dashcut","wave","surge","pike_ult","bell_ult","spear_lift","pikeheavy","pike_dive","rapid_thrust","tide_break"] and not Knight.finisher(source.move,source.age):
    blocked=true
  if blocked:
   damage=maxi(1,roundi(damage*.45))
@@ -1921,6 +1972,17 @@ func hit(source: Fighter,target: Fighter) -> void:
  var lift:=float(row[8])
  if friendly and was_air and source.move=="sky_chase" and source.age<24:
   source.chase_link=true
+ var rebound:float=Knight.BOUNCE.get(source.move,0.0) if source.move=="knight_drop" or Knight.finisher(source.move,source.age) else 0.0
+ var bounce_ok:=rebound>0.0 and target.hp>0 and not armored and (target.is_broken() or (target.stagger<3 and target.juggle_age<JUGGLE_TICKS))
+ if bounce_ok:
+  target.stagger+=1
+  target.decay=100
+  if target.z>0.0:
+   target.knight_bounce=rebound
+  else:
+   target.z=1.0
+   target.vz=rebound
+   knight_ground_hit(target)
  var air_link:=friendly and was_air and source.move in ["pikeair","sky_chase"]
  if air_link and not armored and (target.is_broken() or (target.airborne_hits<JUGGLE_LINKS and target.juggle_age<JUGGLE_TICKS)):
   target.airborne_hits+=1
@@ -1934,7 +1996,7 @@ func hit(source: Fighter,target: Fighter) -> void:
   target.z=maxf(1,target.z)
   target.stagger+=1
   target.decay=100
- if lift<0 and target.z>0 and not armored:
+ if lift<0 and not armored and (was_air or (not bounce_ok and target.z>0.0) or target.knight_bounce>0.0):
   target.vz=lift
   target.juggle_float=0
   target.slam_pending=source.move in ["tide_break","pike_dive"]
@@ -1943,12 +2005,16 @@ func hit(source: Fighter,target: Fighter) -> void:
   target.lock=(10 if source.move=="pike3" else 7) if basic else (19 if source.move in ["lift","cut3","dive","spear_lift"] else 13)
   target.locomotion=Vector2.ZERO
   var push:=118.0
-  if air_link or was_air and lift<0.0:
+  if air_link or was_air and lift<0.0 or bounce_ok or (lift>=240.0 and source.move.begins_with("knight_")):
    push=34.0
   elif source.move=="tide_break":
    push=240.0
   elif source.move=="spear_lift":
    push=85.0
+  if Knight.CHAINS.has(source.move) and not Knight.finisher(source.move,source.age):
+   var next:Array=Knight.CHAINS[source.move][Knight.pulse(source.move,source.age)+1]
+   target.lock=maxi(target.lock,ceili(float(int(next[0])-source.age)/float(source.current_stats().attack_speed))+2)
+   push=27.0
   target.speed=Vector2(source.face*push,0) if target.knight_pull==0 else Vector2.ZERO
  combo+=1
  if was_air:
@@ -1956,7 +2022,7 @@ func hit(source: Fighter,target: Fighter) -> void:
  combo_age=105
  if armored and not target.is_boss():
   fx.append({"kind":"armor","p":target.p-Vector2(0,target.z),"life":12})
- var strength:=3 if source.move in ["knight_three","knight_drop","knight_break","knight_ult"] else 2
+ var strength:=3 if (source.move in ["knight_three","knight_drop"] or Knight.finisher(source.move,source.age)) else 2
  if source.move in ["pike1","pike2","pikeair","sky_chase"] or (source.move=="rapid_thrust" and source.rapid_pulse()<2):
   strength=1
  elif source.move in ["tide_break","pike_dive","sweep","crusher_slam"]:
@@ -1998,6 +2064,8 @@ func contact(source: Fighter,target: Fighter,damage: int,strength: int,blocked: 
  var pause: int=2 if blocked else ([0,4,6,9][strength] if not is_enemy else 7)
  if source.move=="rapid_thrust" and source.rapid_pulse()<2:
   pause=1
+ if Knight.CHAINS.has(source.move) and not Knight.finisher(source.move,source.age) and not blocked:
+  pause=2
  hitstop=maxi(hitstop,pause)
  rumble=maxf(rumble,1.4 if blocked else [0.0,2.5,5.1,8.0][strength])
  flash=maxf(flash,.05 if blocked else [.0,.08,.13,.22][strength])
@@ -2010,7 +2078,7 @@ func clamp_to_stage(f: Fighter) -> void:
 func record(event: String,src: Fighter,target: Fighter)->void:
  if phase=="fight" and not journey_route.is_empty() and event in ["forge_vent","beacon_relight","abbey_snuff","captured_runner"]:
   commission_run_feats[event]=int(commission_run_feats.get(event,0))+1
- trace.append({"tick":tick,"event":event,"attacker":src.id,"target":target.id if target else -1,"move":src.move,"height":snappedf(src.z,.1),"target_height":snappedf(target.z,.1) if target else 0,"pulse":src.rapid_pulse() if src.move=="rapid_thrust" else -1})
+ trace.append({"tick":tick,"event":event,"attacker":src.id,"target":target.id if target else -1,"move":src.move,"height":snappedf(src.z,.1),"target_height":snappedf(target.z,.1) if target else 0,"pulse":src.rapid_pulse() if src.move=="rapid_thrust" else (Knight.pulse(src.move,src.age) if Knight.CHAINS.has(src.move) else -1)})
  if trace.size()>220:
   trace.pop_front()
 func queue_action(action: String)->void:
@@ -2669,6 +2737,10 @@ func advance_stat_age(f:Fighter)->void:
  var boundaries:Array=[int(row[0]),int(row[0])+int(row[1])-2,int(row[0])+int(row[1]),int(row[2])]
  if f.move=="rapid_thrust":
   for pulse in Fighter.RAPID_IMPACTS:boundaries.append(int(pulse[0]));boundaries.append(int(pulse[0])+int(pulse[1]))
+ if Knight.CHAINS.has(f.move):
+  for pulse in Knight.CHAINS[f.move]:
+   boundaries.append(int(pulse[0]))
+   boundaries.append(int(pulse[0])+int(pulse[1]))
  if f.move=="sky_chase":boundaries.append(24)
  for boundary in boundaries:
   if int(boundary)>f.age and int(boundary)<destination:destination=int(boundary)

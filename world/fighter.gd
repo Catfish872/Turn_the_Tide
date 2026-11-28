@@ -81,10 +81,10 @@ static func _actions()->Dictionary:
 var knight_ready:=true
 var knight_charge:=0
 var knight_gather:=false
-var knight_counter:=0
 var knight_stop_phase:=0
 var knight_stop_ticks:=0
 var knight_was_running:=false
+var knight_bounce:=0.0
 var knight_pull:=0
 var knight_pull_target:=Vector2.ZERO
 var id: int
@@ -282,7 +282,7 @@ func rapid_pulse() -> int:
  return -1
 
 func attack_row() -> Array:
- if move=="knight_ult" and age>=int(Knight.SECOND_IMPACT[0]):return Knight.SECOND_IMPACT
+ if Knight.CHAINS.has(move):return Knight.CHAINS[move][Knight.pulse(move,age)]
  if move=="sky_chase" and chase_link and age>=24:
   return [24,5,42,315,84,-100,156,24,0]
  if move=="rapid_thrust":

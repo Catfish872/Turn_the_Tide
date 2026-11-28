@@ -2,6 +2,7 @@ extends SceneTree
 
 const Fight=preload("res://world/stage.gd")
 const Knight=preload("res://world/knight_combat.gd")
+const Choreography=preload("res://world/knight_motion.gd")
 const Fighter=preload("res://world/fighter.gd")
 var errors:=0
 var checks:=0
@@ -42,11 +43,11 @@ func run()->void:
  check(s.consume(s.hero,"dodge",Vector2.RIGHT),"guard begins")
  var hp:=s.hero.hp
  s.hurt_hero(40,-1,false)
- check(s.hero.hp>hp-22 and s.hero.hp<hp and s.hero.move=="knight_guard","front guard mitigates and stays active")
- check(s.consume(s.hero,"dodge",Vector2.ZERO) and s.hero.move=="knight_counter" and s.hero.knight_ready,"optional counter gives no damage gain/passive charge")
- s.spawn_mob("raider",s.hero.p+Vector2(242,60),600)
- s.spawn_mob("raider",s.hero.p+Vector2(242,67),600)
- s.spawn_mob("raider",s.hero.p+Vector2(279,0),600)
+ check(s.hero.hp>hp-22 and s.hero.hp<hp and s.hero.move=="knight_counter","guard mitigates and starts the counter without another press")
+ check(s.hero.super_armor() and s.hero.knight_ready and s.hero.dodge_cd>0,"counter has armor but grants no passive charge or cooldown refund")
+ s.spawn_mob("raider",s.hero.p+Vector2(293,74),600)
+ s.spawn_mob("raider",s.hero.p+Vector2(293,79),600)
+ s.spawn_mob("raider",s.hero.p+Vector2(314,0),600)
  s.spawn_mob("raider",s.hero.p+Vector2(-70,0),600)
  s.hero.age=8
  check(not s.hero.live(),"counter has no live arc ahead of the strike")
@@ -56,11 +57,74 @@ func run()->void:
  check(s.mobs[0].hp<s.mobs[0].max_hp,"counter damages new outer front/depth range")
  check(s.mobs[1].hp==s.mobs[1].max_hp and s.mobs[2].hp==s.mobs[2].max_hp and s.mobs[3].hp==s.mobs[3].max_hp,"outside lateral, forward and rear boundaries are not hit")
  check(s.hero.attack_row()[7]==12 and s.hero.knight_ready,"counter base damage and charge are preserved")
+ s.hurt_hero(21,1,true)
+ check(s.hero.move=="knight_counter" and s.hero.age==9,"incoming pressure does not interrupt or restart the armored counter")
  s.start_run()
  s.mobs.clear()
- check(s.consume(s.hero,"dodge",Vector2.RIGHT),"second guard begins")
- s.hurt_hero(40,1,false)
- check(s.hero.move=="hurt","back hit bypasses guard")
+ s.hero.p=Vector2(480,512)
+ s.spawn_mob("guard",s.hero.p+Vector2(-95,0),2000)
+ s.mobs[0].face=1
+ s.mobs[0].start("guard")
+ s.mobs[0].age=37
+ s.queue_action("dodge")
+ s.step(Vector2.RIGHT)
+ check(s.hero.move=="knight_guard" and s.hero.face==-1,"guard input anticipates a real swing from behind despite opposite movement input")
+ for i in 36:s.step(Vector2.ZERO)
+ check(s.trace.any(func(row):return row.event=="hit" and row.move=="knight_counter"),"one input turns and auto-counters real enemy hit")
+ s.start_run()
+ s.mobs.clear()
+ s.consume(s.hero,"dodge",Vector2.RIGHT)
+ s.hurt_hero(24,-1,false,0,"physical","",true)
+ check(s.hero.move=="hurt","environmental hazard does not trigger directional guard")
+ s.start_run()
+ s.mobs.clear()
+ s.consume(s.hero,"dodge",Vector2.RIGHT)
+ s.hero.age=Knight.GUARD_ACTIVE
+ s.hurt_hero(25,-1,false)
+ check(s.hero.move=="hurt","expired timing window cannot auto-counter")
+ s.start_run()
+ s.mobs.clear()
+ s.consume(s.hero,"dodge",Vector2.RIGHT)
+ s.bolts.append({"p":s.hero.p+Vector2(-33,0),"face":1,"life":120})
+ s.step(Vector2.ZERO)
+ check(s.hero.move=="knight_counter" and s.hero.face==-1 and s.bolts.is_empty(),"projectile triggers a response in its incoming direction")
+ for chain in [["eddy",4,90,22],["break",3,113,28],["ult",5,241,23]]:
+  s.start_run()
+  s.mobs.clear()
+  s.hero.p=Vector2(460,512)
+  s.spawn_mob("raider",Vector2(610,500),60000)
+  s.spawn_mob("crusher",Vector2(648,540),60000)
+  for e in s.mobs:e.wait=900
+  s.hero.knight_ready=false
+  s.hero.knight_charge=400
+  s.queue_action(chain[0])
+  s.step(Vector2.RIGHT)
+  var move:String=s.hero.move
+  check(move==Knight.SLOTS[chain[0]][0],"one press opens "+move)
+  var base:=0
+  var arm_span:Vector2i=Knight.ARMOR[move]
+  var frames:Array=Choreography.CHOREOGRAPHY[move]
+  check(frames.size()>=16 and frames.all(func(frame):return Choreography.frame(frame[1],frame[2])!=null),"registered whole-body poses load for each major move "+move)
+  for row in Knight.CHAINS[move]:
+   var previous:=s.hero.age
+   s.hero.age=int(row[0])
+   var pose:=Choreography.cursor(s.hero,1.0,s.tick)
+   check(frames.any(func(frame):return frame[0]==row[0] and [frame[1],frame[2]]==pose),"visible motion key lands at exact hit tick "+move)
+   s.hero.age=previous
+  for row in Knight.CHAINS[move]:base+=int(row[7])
+  var poise:=0
+  for amount in Knight.CHAIN_POISE[move]:poise+=int(amount)
+  check(base==chain[2] and poise==chain[3],"tuned total base damage with unchanged boss break credit "+move)
+  check(arm_span.y-arm_span.x>=55,"armored from opening through finishing hit "+move)
+  s.held_attack_key=true
+  for i in 160:s.step(Vector2.ZERO)
+  s.held_attack_key=false
+  for e in s.mobs:
+   var landed:Array=s.trace.filter(func(row):return row.move==move and row.event=="hit" and row.target==e.id)
+   check(landed.size()==chain[1],"one cast hits each target once per stage "+move)
+   var seen:={}
+   for row in landed:seen[row.pulse]=true
+   check(seen.size()==chain[1],"all distinct pulses finish even with basic attack held "+move)
  s.start_run()
  s.mobs.clear()
  s.spawn_mob("guard",s.hero.p+Vector2(127,12),1000)
@@ -92,6 +156,75 @@ func run()->void:
  s.hero.age=19
  s.apply_attack(s.hero)
  check(float(s.fx[-1].rx)>220.0,"existing gather widens on passive")
+ # Both careers lock the only reachable enemy even while moving the other way.
+ for cast in ["knight_drive","tide_dash","pikeheavy","eddy_cast"]:
+  s.start_run()
+  s.mobs.clear()
+  s.hero.p=Vector2(600,520)
+  var mark:=s.spawn_mob("raider",Vector2(429,545),9000)
+  mark.wait=900
+  s.begin_player(cast,Vector2(0.83,-0.53))
+  check(s.hero.aim_id==mark.id and s.hero.face==-1,"one reachable enemy takes priority over opposing joystick "+cast)
+  var before:=s.hero.p
+  for i in 25:s.step(Vector2(.83,-.53))
+  check(s.hero.face==-1,"sustained joystick does not override locked facing "+cast)
+  check(s.hero.p.y>=before.y+8,"approach corrects lane toward the locked opponent "+cast)
+  if cast=="knight_drive":check(s.hero.p.x<before.x-55,"heavy shoulder closes a real gap")
+ s.start_run()
+ s.mobs.clear()
+ s.hero.p=Vector2(590,520)
+ var near_west:=s.spawn_mob("raider",Vector2(450,516),9000)
+ var near_east:=s.spawn_mob("raider",Vector2(740,520),9000)
+ check(s.select_target("knight_drive",Vector2.RIGHT)==near_east and s.select_target("knight_drive",Vector2.LEFT)==near_west,"stick is a preference between similarly reachable enemies")
+ near_east.p.y=685
+ check(s.select_target("knight_drive",Vector2.RIGHT)==near_west,"off-lane enemy does not steal lock")
+ near_west.hp=0
+ s.begin_player("knight_drive",Vector2.RIGHT)
+ check(s.hero.aim_id==-1 and s.hero.face==1,"empty-air skill respects the stick")
+ for spec in [["knight_drop",18],["knight_break",62],["knight_fold",73],["knight_drive",13]]:
+  s.start_run()
+  s.mobs.clear()
+  s.hero.p=Vector2(460,512)
+  var leaper:=s.spawn_mob("raider",Vector2(612,512),10000)
+  var heavy:=s.spawn_mob("warden",Vector2(646,514),10000)
+  leaper.wait=900
+  heavy.wait=900
+  s.hero.start(spec[0])
+  s.hero.age=spec[1]
+  check(s.hero.live() and s.hero.super_armor(),"launching hit has proper armor "+spec[0])
+  s.apply_attack(s.hero)
+  check(leaper.vz>180.0 and leaper.z>=1.0 and heavy.z==0.0,"ordinary enemy lifts; unbroken boss stays down "+spec[0])
+  s.hero.start("knight_pursuit")
+  check(s.select_target("knight_pursuit",Vector2.ZERO)==leaper,"pursuit favors the launched target "+spec[0])
+ s.start_run()
+ s.mobs.clear()
+ s.hero.p=Vector2(460,512)
+ var falling:=s.spawn_mob("raider",Vector2(610,512),10000)
+ falling.z=65.0
+ s.hero.start("knight_break")
+ s.hero.age=62
+ s.apply_attack(s.hero)
+ check(falling.vz<0.0 and falling.knight_bounce>0.0,"airborne enemy is slammed before bounce")
+ for i in 12:s.advance(falling)
+ check(falling.z>0.0 and falling.vz>0.0 and falling.knight_bounce==0.0,"first ground contact bounces exactly once")
+ # Use the real chained input path instead of setting the finisher and pursuit ages.
+ for pair in [["skill","knight_drop"],["break","knight_break"]]:
+  s.start_run()
+  s.mobs.clear()
+  s.hero.p=Vector2(460,512)
+  var victim:=s.spawn_mob("raider",Vector2(670,536),12000)
+  victim.wait=900
+  s.queue_action(pair[0])
+  var opened:=false
+  var sent_chase:=false
+  for i in 195:
+   s.step(Vector2(-0.6,-0.5))
+   if not sent_chase and victim.vz>180.0 and s.hero.move==pair[1]:
+    opened=true
+    s.queue_action("chase")
+    sent_chase=true
+  var landed:=s.trace.any(func(row):return row.move=="knight_pursuit" and row.event=="hit" and row.target==victim.id and row.target_height>4.0)
+  check(opened and landed,"real buffered pursuit reaches a rebounding target despite opposing stick "+pair[1])
  s.finish_run()
  s.confirm()
  check(s.phase=="create_character" and s.selected_class==1 and not s.trial_session,"trial completion returns to the same card")

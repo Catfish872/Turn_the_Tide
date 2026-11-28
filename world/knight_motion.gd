@@ -10,6 +10,22 @@ const CLIPS:={
  "knight_drive":["drive",3],"knight_fold":["sweep_alt",3],"knight_pursuit":["aircut",3],
  "knight_break":["drop",3],"knight_ult":["ult",3],"hurt":["hurt",1]
 }
+# Ordered whole-body poses. Each section has its own preparation and contact,
+# rather than replaying the same clip or returning to idle between strikes.
+const CHOREOGRAPHY:={
+ "knight_fold":[
+  [0,"sweep",0],[4,"sweep_alt",1],[8,"sweep",1],[12,"sweep_alt",2],[16,"sweep",2],[19,"sweep",3],[24,"sweep",4],[29,"sweep",5],[33,"sweep",6],
+  [36,"sweep_alt",3],[41,"sweep_alt",4],[45,"rise",1],[49,"rise",3],[53,"rise",4],[57,"rise",5],[62,"drop",1],[67,"drop",2],[73,"drop",3],
+  [79,"drop",4],[86,"drop",5],[92,"drop",6]],
+ "knight_break":[
+  [0,"drive",0],[4,"drive",1],[9,"drive",2],[14,"rise",2],[18,"drive",3],[23,"drive",4],[28,"rise",1],[32,"rise",2],[35,"rise",3],[38,"rise",4],
+  [42,"rise",5],[47,"drop",1],[52,"drop",2],[58,"ult",5],[62,"ult",6],[69,"ult",7],[76,"drop",5],[83,"drop",6]],
+ "knight_ult":[
+  [0,"ult",0],[4,"ult",1],[10,"sweep_alt",1],[15,"sweep_alt",2],[20,"ult",2],[24,"ult",3],[30,"ult",4],[35,"drive",2],[40,"drive",3],
+  [45,"drive",4],[50,"sweep_alt",2],[53,"sweep",2],[56,"sweep_alt",3],[62,"sweep_alt",4],[67,"rise",2],[70,"rise",3],[73,"rise",4],[78,"rise",5],
+  [84,"drop",1],[89,"drop",2],[94,"ult",5],[98,"ult",6],[107,"ult",7],[116,"drop",5],[124,"ult",8]],
+}
+
 const BOUNDS_PATH:="res://data/knight_motion_bounds.json"
 const KnightCombat=preload("res://world/knight_combat.gd")
 const ROOT_HEIGHT:=195.0
@@ -61,16 +77,14 @@ static func cursor(f,alpha:float,_tick:int)->Array:
   var count:=int(clip_spec(name)[4])
   var age:float=f.visual_age(alpha)
   if f.move=="knight_guard":
-   if f.knight_counter>0 and age<19:return [name,3]
-   return [name,0 if age<2 else (1 if age<5 else (2 if age<19 else (4 if age<23 else 5)))]
+   return [name,0 if age<2 else (1 if age<5 else (2 if age<KnightCombat.GUARD_ACTIVE else (4 if age<24 else 5)))]
   if f.move=="hurt":
    return [name,timed(age,2,4,float(f.total()),1,count)]
-  if f.move=="knight_ult":
-   if age<25.0:return [name,mini(2,floori(age*3.0/25.0))]
-   if age<34.0:return [name,3]
-   if age<52.0:return [name,4 if age<43.0 else 5]
-   if age<62.0:return [name,6]
-   return [name,7 if age<71.0 else 8]
+  if CHOREOGRAPHY.has(f.move):
+   var frames:Array=CHOREOGRAPHY[f.move]
+   for i in range(frames.size()-1,-1,-1):
+    if age>=float(frames[i][0]):return [frames[i][1],frames[i][2]]
+   return [frames[0][1],frames[0][2]]
   var row:Array=f.attack_row()
   return [name,timed(age,float(row[0]),minf(float(row[1]),5.0),float(row[2]),int(clip[1]),count)]
  if f.z>1.0:
@@ -123,7 +137,12 @@ static func passive_hud(s)->void:
  if n>.001:s.draw_arc(p,20,-PI/2,-PI/2+TAU*n,32,Color("#ffb86c"),2.5,true)
 
 static func strike(s,f)->void:
- if not f.live():return
+ if not f.live():
+  if KnightCombat.finisher(f.move,f.age):
+   var last:Array=f.attack_row()
+   var after:int=f.age-int(last[0])-int(last[1])
+   if after>=0 and after<16:finisher_wake(s,f,last,after)
+  return
  var row:Array=f.attack_row()
  var elapsed:float=(f.age-int(row[0]))/maxf(1.0,float(row[1]))
  var high:=false
@@ -133,9 +152,9 @@ static func strike(s,f)->void:
   "knight_drop":"drop","knight_drive":"drive","knight_fold":"sweep",
   "knight_pursuit":"rise","knight_break":"break"
  }.get(f.move,"sweep")
- if f.move=="knight_ult":
-  key="ult_wave" if int(row[0])==25 else "ult_burst"
-  high=true
+ if KnightCombat.CHAIN_FX.has(f.move):
+  key=KnightCombat.CHAIN_FX[f.move][KnightCombat.pulse(f.move,f.age)]
+  high=f.move=="knight_ult"
  var width:=float(row[3])
  var back:float=width*.20 if f.move in ["knight_sweep","knight_fold","knight_ult"] else 0.0
  var foot:Vector2=f.visual_p(s.render_fraction)-Vector2(0,f.visual_z(s.render_fraction))
@@ -157,6 +176,17 @@ static func strike(s,f)->void:
  s.draw_set_transform(foot+offset,0,Vector2(f.face,1.0))
  s.draw_texture_rect(effect,region,false,Color(1,1,1,fade))
  s.draw_set_transform(offset)
+
+static func finisher_wake(s,f,row:Array,after:int)->void:
+ var image:=painted("fx","falloff")
+ if image==null:return
+ var t:=float(after)/16.0
+ var half_width:float=float(row[3])*.36*lerpf(.68,1.13,sqrt(t))
+ var depth:float=float(row[4])*.42*lerpf(.88,1.20,t)
+ var center:Vector2=f.visual_p(s.render_fraction)+s.knight_camera_offset+Vector2(f.face*float(row[3])*.55,-7)
+ s.draw_set_transform(center)
+ s.draw_texture_rect(image,Rect2(-half_width,-depth,half_width*2.0,depth*2.0),false,Color(1.0,.87,.63,.66*(1.0-t)*(1.0-t)))
+ s.draw_set_transform(s.knight_camera_offset)
 
 static func pull_fx(s,fx:Dictionary)->void:
  var elapsed:=1.0-float(fx.life)/25.0
