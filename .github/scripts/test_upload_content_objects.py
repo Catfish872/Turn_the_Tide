@@ -159,6 +159,8 @@ class DraftDiscoveryTests(unittest.TestCase):
         from unittest.mock import Mock
         (self.root/'content').mkdir()
         files=[self.root/'universal.apk',self.root/'SHA256SUMS.txt',self.root/'content/content-manifest.json',self.root/'content/content-manifest.sig']
+        delta=self.root/'delta-from-20902.zip';files.append(delta)
+        (self.root/'stable-content-delta.txt').write_text(delta.name+'\n')
         for file in files:file.write_bytes(b'fixture')
         release=dict(self.make_release(77),tag_name='android-v2.9.3',prerelease=False)
         api=self.api([release],{77:{p.name:u.identity(p) for p in files}});api.read.side_effect=lambda route:dict(release)
@@ -171,6 +173,14 @@ class DraftDiscoveryTests(unittest.TestCase):
                 with patch.object(u.sys,'argv',['uploader',str(self.root),'--stable']+flags):u.main()
         self.assertEqual(u.json.loads((self.root/'stable-release-id.json').read_text())['id'],77);self.assertEqual(api.request.call_count,1)
         self.assertEqual(release['make_latest'],'true');self.assertIs(release['draft'],False);self.assertIs(release['prerelease'],False)
+    def test_stable_delta_requires_an_exact_inventory(self):
+        (self.root/'delta-from-113.zip').write_bytes(b'fixture')
+        self.assertEqual(len(u.stable_files(self.root)),4)
+        path=self.root/'stable-content-delta.txt'
+        for names in ('../delta-from-113.zip\n','delta-from-0.zip\n','delta-from-2100000001.zip\n',
+                      'delta-from-113.zip\ndelta-from-112.zip\n','delta-from-112.zip\n'):
+            with self.subTest(names=names),self.assertRaises(u.Conflict):
+                path.write_text(names);u.stable_files(self.root)
     @patch.object(u,'ensure_equivalent_target')
     def test_equivalent_sidecar_extra_logic_preserved_only_missing_uploaded(self,_):
         extra_name='obj-'+'b'*64+'.zip';extra={'name':extra_name,'state':'uploaded','size':123,'digest':'sha256:'+'b'*64}

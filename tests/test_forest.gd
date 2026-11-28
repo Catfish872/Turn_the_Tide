@@ -19,11 +19,10 @@ func run()->void:
  s.set_process_input(false)
  s.set_physics_process(false)
  s.harbor=P.new("")
- for route in ["warehouse","watergate","hunt","marsh"]:
-  var rewarded:=true
-  for _repeat in range(P.Catalog.XP_SCALE):
-   rewarded=rewarded and not s.harbor.complete(route,33,[]).is_empty()
-  check(rewarded,"fixture can reach "+route)
+ var profile:Dictionary=s.harbor.state.duplicate(true)
+ profile.xp=P.Catalog.xp_floor(11)
+ for route in ["warehouse","watergate","hunt","marsh"]:profile.clears[route]=1
+ check(s.harbor.commit(profile),"forest fixture is independent of the progression XP curve")
  var urls: Dictionary={}
  for route in ["hunt","marsh","altar","wolf_den"]:
   s.start_adventure(route,11)

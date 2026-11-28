@@ -13,7 +13,7 @@ func run()->void:
  var path:="user://saves/profile_roundtrip_%d.json"%Time.get_ticks_usec()
  var sample:=P.new("")
  var data:=sample.state.duplicate(true)
- for field in ["claimed","forge","pity","crest","shard"]:
+ for field in ["claimed","forge","pity","crest","shard","xpCurve"]:
   data.erase(field)
  data.clears.warehouse=1
  data.clears.watergate=1
@@ -28,7 +28,7 @@ func run()->void:
  out.close()
  var older:=P.new(path,v1_path)
  check(not older.blocked and older.state.gold==321 and older.state.claimed.is_empty(),"old disk save migrates optional fields without losing gold")
- check(older.level()==5 and older.state.xp==P.Catalog.xp_floor(5)+17*6 and FileAccess.get_file_as_string(v1_path)==legacy_raw,"XP migration preserves level and fractional progress without altering rollback file")
+ check(older.level()==5 and older.state.xp==P.Catalog.xp_floor(5)+floori(float(17)/46.0*P.Catalog.xp_to_next(5)) and FileAccess.get_file_as_string(v1_path)==legacy_raw,"XP migration preserves level and fractional progress without altering rollback file")
  check(P.new(path,v1_path).state.xp==older.state.xp,"second opening never multiplies migrated XP")
  check(older.job_status("port_lights")=="ready","valid prior clear immediately grants claim eligibility")
  check(older.claim_job("port_lights").begins_with("获得"),"one-time reward writes to real save")

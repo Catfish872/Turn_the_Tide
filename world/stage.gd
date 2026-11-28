@@ -10,18 +10,22 @@ const Harbor=preload("res://world/harbor_progress.gd")
 const HarborMenu=preload("res://world/harbor_menu.gd")
 const Forest=preload("res://world/forest_rework.gd")
 const End=preload("res://world/end_rework.gd")
+const RegionalAbyss=preload("res://world/regional_abyss.gd")
 const Layout=preload("res://world/corridor_layout.gd")
 const Front=preload("res://world/front_rework.gd")
 const Abbey=preload("res://world/abbey_rework.gd")
 const Snow=preload("res://world/snow_rework.gd")
 const Forge=preload("res://world/forge_rework.gd")
+const LootGrid=preload("res://world/loot_grid.gd")
 const SEARCH_TICKS=43
 var harbor: Harbor
 var harbor_tab:=0
 var harbor_region:=0
 var town_route:=""
 var town_difficulty:=0
+var town_abyss:=false
 var harbor_compare:=""
+var harbor_sale_offer:=""
 var harbor_commissions:=false
 var harbor_owned_page:=0
 var harbor_recipe_page:=0
@@ -49,6 +53,15 @@ var journey_pieces:=0
 var journey_bulwark:=0
 var loot_bag: Array=[]
 var loot_overlay:=false
+var loot_source:Array=[]
+var loot_has_source:=false
+var loot_shows_source:=false
+var loot_selected:=-1
+var loot_message:=""
+var loot_reveal_id:=-1
+var loot_reveal_left:=0
+var loot_ambush_pending:=false
+var journey_coin_total:=0
 var retreat_armed:=false
 var corridor_variant:=0
 var area_tick:=0
@@ -63,6 +76,9 @@ var end_props: Dictionary={}
 var front_props: Dictionary={}
 var journey_captures:=0
 var journey_difficulty:=0
+var journey_abyss_nonce:=0
+var journey_abyss_room:=0
+var journey_abyss_defeated:=false
 var abbey_props: Dictionary={}
 var snow_props: Dictionary={}
 var forge_props: Dictionary={}
@@ -225,6 +241,7 @@ func _exit_tree()->void:
 
 func enter_harbor()->void:
  stop_scan_audio()
+ exit_fade=0
  supply_menu=false
  stat_page=-1
  if DisplayServer.get_name()!="headless":Motion.warm_region(0)
@@ -248,7 +265,26 @@ func enter_harbor()->void:
  buffer.clear()
  stick_id=-999
 
-func start_adventure(route: String,seed_override: int=-1,difficulty: int=0)->void:
+func leave_harbor()->void:
+ if phase!="harbor":return
+ stop_scan_audio()
+ clear_combat_input()
+ exit_fade=0
+ stat_page=-1
+ journal_page=-1
+ journal_selection=""
+ supply_menu=false
+ harbor_compare=""
+ harbor_owned=false
+ harbor_commissions=false
+ recommended_gear=""
+ loot_overlay=false
+ retreat_armed=false
+ town_abyss=false
+ harbor_tab=-1
+ phase="title"
+
+func start_adventure(route: String,seed_override: int=-1,difficulty: int=0,regional_abyss:bool=false)->void:
  if not harbor.eligible(route):
   harbor_notice="完成当前主线后开放"
   return
@@ -259,11 +295,22 @@ func start_adventure(route: String,seed_override: int=-1,difficulty: int=0)->voi
    recommended_gear=route
    return
  recommended_gear=""
+ var nonce:=harbor.begin_abyss(route,seed_value,difficulty) if regional_abyss else 0
+ if regional_abyss and nonce==0:
+  harbor_notice="进入需持有对应区域的深渊挑战书"
+  return
  var variants: Array=Harbor.ROUTES[route].rooms
  journey_seed=seed_value
  harbor_region=int(Harbor.ROUTES[route].get("region",0))
  journey_rooms=variants[posmod(seed_value,variants.size())].duplicate()
- start_run(route,difficulty)
+ var special:=0
+ if nonce>0:
+  special=journey_rooms.size()
+  journey_rooms.insert(special-1,13)
+ start_run(route,difficulty,nonce,special)
+
+func is_abyss_room(room_number:int=0)->bool:
+ return journey_abyss_nonce>0 and journey_abyss_room==(room if room_number==0 else room_number)
 
 func route_length()->int:
  return ROOM_NAMES.size() if journey_route.is_empty() else journey_rooms.size()
@@ -272,7 +319,8 @@ func adventure_title()->String:
  return str(Harbor.ROUTES[journey_route].name)
 
 func foe_name(f: Fighter)->String:
- if f.type=="warden" and not journey_route.is_empty():
+ if f.type=="warden" and is_abyss_room():return RegionalAbyss.NAME
+ if f.is_boss() and not journey_route.is_empty():
   return str(Harbor.Catalog.BOSSES.get(journey_route,"遗迹守将"))
  if f.adventure_art<8:
   return ""
@@ -297,8 +345,11 @@ func room_art(room_number: int=0)->int:
 func action_unlocked(key: String)->bool:
  return journey_route.is_empty() or harbor.skill_allowed(key)
 
-func start_run(route: String="",difficulty: int=0) -> void:
+func start_run(route: String="",difficulty: int=0,abyss_nonce:int=0,abyss_room:int=0) -> void:
  journey_route=route
+ journey_abyss_nonce=abyss_nonce
+ journey_abyss_room=abyss_room
+ journey_abyss_defeated=false
  journey_difficulty=0 if route.is_empty() else clampi(difficulty,0,2)
  corridor_variant=0
  forest_props.clear()
@@ -320,6 +371,8 @@ func start_run(route: String="",difficulty: int=0) -> void:
  journey_fragments.clear()
  journey_fragment_notice=""
  loot_bag.clear()
+ reset_loot_source()
+ journey_coin_total=0
  loot_overlay=false
  retreat_armed=false
  journey_result={}
@@ -429,7 +482,17 @@ func spawn_adventure_wave()->void:
  var art_id:=room_art()
  if DisplayServer.get_name()!="headless":Motion.warm_region(art_id)
  var previous: Array
- if journey_route=="warehouse":
+ if is_abyss_room():
+  area_pattern="regional_abyss"
+  forest_props.clear()
+  end_props.clear()
+  front_props.clear()
+  abbey_props.clear()
+  snow_props.clear()
+  forge_props.clear()
+  var region_level:=int(Harbor.ROUTES[journey_route].level)
+  previous=[["warden",848,510,1100+region_level*22],["sentry",1060,459,300+region_level*5]]
+ elif journey_route=="warehouse":
   previous=([["raider",719,520,222],["sentry",939,457,275]] if room==1 else
    ([["warden",865,515,760],["raider",1032,450,252]] if room==route_length() else
    ([["raider",689,458,238],["sentry" if art_id==3 else "guard",933,537,280]] if room%2==0 else
@@ -444,10 +507,10 @@ func spawn_adventure_wave()->void:
    [["guard",721,503,350],["crusher",942,477,444],["sentry",1010,551,275]]))
  else:
   previous=Harbor.encounter(journey_route,room,art_id,route_length())
- if journey_detour and room==2:
+ if journey_detour and room==2 and not is_abyss_room():
   previous=[["raider" if journey_route=="supply" else "crusher",874,508,365+harbor.level()*5],["sentry",1025,454,202+harbor.level()*3]]
  corridor_variant=Layout.variant(journey_seed,room,route_length()) if int(Harbor.ROUTES[journey_route].get("region",0))>0 else 0
- if not journey_detour or room!=2:
+ if (not journey_detour or room!=2) and not is_abyss_room():
   previous=Layout.adjust(previous,corridor_variant)
  var multiplier:=Harbor.threat_scale(journey_route)
  for row in previous:
@@ -455,13 +518,44 @@ func spawn_adventure_wave()->void:
   if room>1 and room!=route_length() and posmod(journey_seed,2)==1:
    at.y=1017-at.y
   var base_hp:=maxi(1,roundi(row[3]*multiplier))
-  var mob:=add_mob(row[0],at,base_hp+(820 if row[0]=="warden" and journey_route=="ordeal" else 0))
+  var boss_slot:bool=row[0]=="warden"
+  var archetype:String=Harbor.Catalog.BOSS_ARCHETYPES.get(journey_route,"warden") if boss_slot and not is_abyss_room() else row[0]
+  var mob:=add_mob(archetype,at,base_hp+(820 if boss_slot and journey_route=="ordeal" else 0))
+  mob.promoted_boss=boss_slot and archetype!="warden"
   if art_id>=8:
    mob.adventure_art=art_id
-  if mob.type=="warden" and journey_route=="wolf_den":
+  if mob.type=="warden" and journey_route=="wolf_den" and not is_abyss_room():
    mob.forest_alpha=true
   mob.wait+=enemy_wait(27*mobs.size() if multiplier<=.25 else 5*mobs.size())
- Front.bind(self)
+ if not is_abyss_room():
+  Front.bind(self)
+  add_rank_reinforcements(multiplier,art_id)
+
+func add_rank_reinforcements(threat:float,art_id:int)->void:
+ if journey_difficulty==0:
+  return
+ # Keep the authored boss formation. King adds one escort only to otherwise solo bosses.
+ var terminal:=room==route_length()
+ var recruits:=journey_difficulty if not terminal else int(journey_difficulty==2 and mobs.size()==1)
+ for index in range(recruits):
+  var anchors:=[Vector2(810,423),Vector2(827,590),Vector2(1066,423),Vector2(1054,590),Vector2(615,508)]
+  var offset:=posmod(journey_seed+room+index,anchors.size())
+  var at:=Vector2.ZERO
+  var best_clearance:=-1.0
+  for lane in range(anchors.size()):
+   var candidate:Vector2=anchors[(offset+lane)%anchors.size()]
+   var clearance:=INF
+   for mob in mobs:
+    clearance=minf(clearance,candidate.distance_squared_to(mob.p))
+   if clearance>best_clearance:
+    best_clearance=clearance
+    at=candidate
+  # A short lag separates their first attack from the original formation.
+  var kind:="guard" if index==1 and room>1 else "raider"
+  var recruit:=add_mob(kind,at,roundi((245.0 if kind=="guard" else 198.0)*threat))
+  recruit.wait+=enemy_wait(25+index*18)
+  if art_id>=8:
+   recruit.adventure_art=art_id
 
 func spawn_mob(kind: String, at: Vector2, previous_hp: int) -> Fighter:
  return add_mob(kind,at,roundi(previous_hp*MOB_HP_MULTIPLIER))
@@ -470,7 +564,9 @@ func enemy_wait(ticks: int)->int:
  return maxi(1,roundi(float(ticks)*float(Harbor.Catalog.tier(journey_difficulty).recovery)))
 
 func add_mob(kind: String, at: Vector2, hp: int) -> Fighter:
- var h:=Fighter.new(next_id,kind,at,hp*int(Harbor.Catalog.tier(journey_difficulty).hp))
+ var scaled_hp:=hp if journey_route.is_empty() else maxi(1,roundi(hp*Harbor.Catalog.ENEMY_HP_SCALE))
+ var supported_hp:=scaled_hp*int(Harbor.Catalog.tier(journey_difficulty).hp)
+ var h:=Fighter.new(next_id,kind,at,supported_hp)
  h.wait=enemy_wait(24+next_id*11%32)
  next_id+=1
  mobs.append(h)
@@ -492,7 +588,10 @@ func _physics_process(delta: float) -> void:
  input_vec=keyboard()
  if stick_id!=-999:
   input_vec=stick_now
- if loot_overlay or journal_page>=0:
+ if loot_overlay:
+  HarborMenu.Salvage.tick_grid(self)
+  return
+ if journal_page>=0 or (phase=="harbor" and stat_page>=0):
   return
  if phase=="harbor" and harbor_tab<0:
   hero.snapshot()
@@ -595,7 +694,8 @@ func step(motion: Vector2) -> void:
  advance_fields()
  advance_bolts()
  if not journey_route.is_empty() and not exit_open:
-  adventure_mechanics()
+  if is_abyss_room():RegionalAbyss.tick_room(self)
+  else:adventure_mechanics()
  for enemy in mobs:
   if enemy.hp>0 and hero.hp>0 and enemy.live() and not ((journey_route=="aerie" and enemy.move=="warden_sky") or (journey_route=="cathedral" and enemy.move=="warden_bell")) and enemy.intersects(hero) and not enemy.hit_ids.has(hero.id):
    if not hero.invulnerable():
@@ -612,6 +712,15 @@ func step(motion: Vector2) -> void:
  if transition<39:
   transition+=1
   if transition==39:
+   if is_abyss_room():
+    journey_abyss_defeated=true
+    journey_loot_notice="渊门行刑者已击败，通关后结算深渊战利品"
+    journey_loot_key=""
+    journey_loot_notice_ticks=115
+   elif boss_cache():
+    journey_loot_notice="首领倒下了 · 门前留下奖匣"
+    journey_loot_key=""
+    journey_loot_notice_ticks=115
    play("good")
    exit_open=true
    area_warning=0
@@ -637,6 +746,8 @@ func begin_room_transition()->void:
  exit_fade=1
 
 func finish_run() -> void:
+ if phase=="journey_clear":return
+ if journey_abyss_nonce>0 and (phase=="journey_clear" or not journey_abyss_defeated or room!=route_length() or not exit_open):return
  stop_scan_audio()
  exit_fade=0
  if not journey_route.is_empty():
@@ -644,10 +755,13 @@ func finish_run() -> void:
   var recovered:=loot_bag.duplicate()
   for id in journey_fragments:
    recovered.append({"key":"","fragment":id})
-  journey_result=harbor.complete(journey_route,journey_seed,recovered,journey_detour,journey_captures,journey_difficulty)
+  journey_result=harbor.complete(journey_route,journey_seed,recovered,journey_detour,journey_captures,journey_difficulty,journey_abyss_nonce)
   phase="journey_retry" if journey_result.is_empty() else "journey_clear"
   if not journey_result.is_empty():
-   play("extract_red" if journey_result.get("drop","")=="moon_spear" and audio.has("extract_red") else "good")
+   journey_result["coin_pickups"]=journey_coin_total
+   var special:Dictionary=journey_result.get("abyss_reward",{})
+   var rare:bool=journey_result.get("drop","")=="moon_spear" or not str(special.get("item","")).is_empty()
+   play("extract_red" if rare and audio.has("extract_red") else "good")
   return
  phase="won"
  var seconds:=maxi(1,roundi(time_alive))
@@ -783,11 +897,18 @@ func advance(f: Fighter) -> void:
    if f.type=="warden" and old in ["boss","sweep","warden_counter","warden_charge","warden_stomp","warden_bell","warden_sky","abyss_lance","warden_banner","alpha_bite","alpha_howl","furnace_step"]:
     f.wait=enemy_wait(28 if old=="warden_charge" or old=="warden_stomp" else 19)
     f.weak=true
+   elif f.promoted_boss:
+    # Telegraph is unchanged; boss pacing only shortens the gap after the complete animation.
+    f.wait=enemy_wait(int({"sentry":33,"crusher":31,"guard":21,"raider":17}[f.type]))
+    f.weak=old in ["raider_counter","guard_counter","crusher_slam","sentry_fire"]
    elif f.type!="hero":
     f.wait=enemy_wait(int({"sentry":59,"crusher":46,"guard":24,"raider":20}.get(f.type,28)))
  if f.move=="sentry_fire" and f.stat_action_advanced and f.age==int(Fighter.Action.sentry_fire[0]):
   var ember:=f.adventure_art==11
-  bolts.append({"p":f.p+Vector2(f.face*(Abbey.EMBER_REACH if ember else 28.0),0),"face":f.face,"life":68,"ember":ember})
+  for lane in f.shot_lanes():
+   var y:=f.p.y+lane
+   if y>=MIN_Y-20.0 and y<=MAX_Y+20.0:
+    bolts.append({"p":Vector2(f.p.x+f.face*(Abbey.EMBER_REACH if ember else 28.0),y),"face":f.face,"life":68,"ember":ember})
   play("bell" if ember else "pike")
  if f.move=="abyss_lance" and f.stat_action_advanced and f.age==int(Fighter.Action.abyss_lance[0]):
   rumble=maxf(rumble,7.0)
@@ -1241,7 +1362,7 @@ func hit_field(field: TideField, enemy: Fighter) -> void:
  var damage:=int(field.config.damage[field.pulse])
  if Forge.protected_target(self,enemy):
   damage=maxi(1,roundi(damage*.70))
- if enemy.type=="warden":
+ if enemy.is_boss():
   if enemy.is_broken():
    damage=roundi(damage*1.10)
   else:
@@ -1269,7 +1390,7 @@ func hit_field(field: TideField, enemy: Fighter) -> void:
 func apply_attack(f: Fighter)->void:
  Forest.strike_props(self,f)
  Forge.hit_kiln(self,f)
- Front.attack(self,f)
+ if not is_abyss_room():Front.attack(self,f)
  End.hit_prism(self,f)
  for enemy in mobs:
   if enemy.hp>0 and f.intersects(enemy) and not f.hit_ids.has(enemy.id):
@@ -1416,7 +1537,7 @@ func begin_player(move: String,motion: Vector2) -> void:
  record("move",hero,null)
 
 func damage_poise(f: Fighter,amount: int) -> void:
- if f.type!="warden" or f.is_broken() or f.hp<=0:
+ if not f.is_boss() or f.is_broken() or f.hp<=0:
   return
  f.poise=maxi(0,f.poise-roundi(float(amount)*(1.40 if f.weak else 1.0)))
  if f.poise>0:
@@ -1455,7 +1576,7 @@ func warden_intent(e: Fighter,d: Vector2) -> String:
    return "warden_bell"
   if area_pattern=="aerie" and absf(d.x)<327.0 and absf(d.y)<61.0:
    return "warden_sky"
-  if area_pattern in ["abyss","ordeal"] and absf(d.x)<390.0 and absf(d.y)<46.0:
+  if area_pattern in ["abyss","ordeal","regional_abyss"] and absf(d.x)<390.0 and absf(d.y)<46.0:
    return "abyss_lance"
  if absf(d.y)<53.0 and absf(d.x)>=210.0 and absf(d.x)<=454.0:
   return "warden_charge"
@@ -1465,11 +1586,27 @@ func warden_intent(e: Fighter,d: Vector2) -> String:
   return "warden_stomp"
  return "boss" if e.boss_pattern%3==0 else "sweep"
 
+func promoted_boss_intent(e:Fighter,d:Vector2)->String:
+ # These are the original archetype animations and hitboxes, not warden attacks.
+ match e.type:
+  "raider":
+   if e.adventure_art==8 and absf(d.x)<179.0 and absf(d.y)<35.0:return "wolf_lunge"
+   if absf(d.x)<143.0 and absf(d.y)<33.0 and (e.boss_pattern%2==1 or absf(d.x)>=81.0):return "raider_counter"
+   if absf(d.x)<81.0 and absf(d.y)<30.0:return "enemy"
+  "guard":
+   if absf(d.x)<181.0 and absf(d.y)<42.0 and (e.boss_pattern%2==1 or absf(d.x)>=80.0):return "guard_counter"
+   if absf(d.x)<80.0 and absf(d.y)<31.0:return "guard"
+  "crusher":
+   if absf(d.x)<155.0 and absf(d.y)<60.0:return "crusher_slam"
+  "sentry":
+   if absf(d.x)<550.0 and absf(d.y)<27.0:return "sentry_fire"
+ return ""
+
 func drive_enemy(e: Fighter) -> void:
  if e.is_broken() or e.move!="" or e.lock>0 or e.z>0.1 or e.ground<8:
   e.locomotion=e.locomotion.move_toward(Vector2.ZERO,22.0)
   return
- if Front.retreating(self,e):
+ if not is_abyss_room() and Front.retreating(self,e):
   var escape_motion:=(Front.GOAL-e.p).normalized()
   update_face(e,escape_motion.x)
   move_input(e,escape_motion,Vector2(224,132),22.0,true)
@@ -1490,8 +1627,16 @@ func drive_enemy(e: Fighter) -> void:
    e.start(intent)
    play("boss")
    return
+ if e.promoted_boss and e.wait<=0:
+  var intent:=promoted_boss_intent(e,d)
+  if not intent.is_empty():
+   e.face=1 if d.x>=0 else -1
+   e.locomotion=Vector2.ZERO
+   e.boss_pattern+=1
+   e.start(intent)
+   return
  if e.type=="sentry":
-  if e.wait<=0 and absf(d.y)<28.0 and absf(d.x)<555.0:
+  if not e.promoted_boss and e.wait<=0 and absf(d.y)<28.0 and absf(d.x)<555.0:
    e.locomotion=Vector2.ZERO
    e.face=1 if d.x>=0 else -1
    e.start("sentry_fire")
@@ -1533,7 +1678,7 @@ func drive_enemy(e: Fighter) -> void:
  var approach_x:=signf(d.x)*smoothstep(64.0 if e.type!="warden" else 121.0,134.0 if e.type!="warden" else 206.0,absf(d.x))
  var approach_y:=signf(d.y)*smoothstep(9.0,56.0,absf(d.y))
  var pace:=124.0 if e.type=="warden" else (152.0 if e.type=="raider" else (94.0 if e.type=="crusher" else 115.0))
- pace*=float(Harbor.Catalog.tier(journey_difficulty).pace)
+ pace*=float(Harbor.Catalog.tier(journey_difficulty).pace)*(1.09 if e.promoted_boss else 1.0)
  if e.type=="raider" and area_pattern in ["wolves","hunt","chase"] and absf(d.x)>102.0:
   # Side flank uses a stable per-actor lane instead of fighting for the same spot.
   var side: float=1.0 if e.id%2==0 else -1.0
@@ -1583,7 +1728,7 @@ func hit(source: Fighter,target: Fighter) -> void:
   damage=maxi(1,roundi(damage*.75))
  if Forge.protected_target(self,target):
   damage=maxi(1,roundi(damage*.70))
- if target.type=="warden" and not target.is_broken():
+ if target.is_boss() and not target.is_broken():
   damage=roundi(damage*.76)
   var strain: int={"pike1":5,"pike2":6,"pike3":9,"pikeair":7,"spear_lift":18,"pikeheavy":20,"tide_dash":15,"sky_chase":11,"pike_dive":20,"tide_break":27}.get(source.move,9)
   if source.move=="rapid_thrust":
@@ -1593,20 +1738,20 @@ func hit(source: Fighter,target: Fighter) -> void:
  elif target.is_broken():
   damage=roundi(damage*1.10)
  var blocked:=false
- if target.type=="guard" and target.move=="" and target.lock==0 and target.z<1 and source.z<1:
+ if not target.is_broken() and target.type=="guard" and target.move=="" and target.lock==0 and target.z<1 and source.z<1:
   if (source.p.x-target.p.x)*target.face>0 and source.move not in ["lift","cut3","dashcut","wave","surge","pike_ult","bell_ult","spear_lift","pikeheavy","pike_dive","rapid_thrust","tide_break"]:
    blocked=true
  if blocked:
   damage=maxi(1,roundi(damage*.45))
   target.wait=0
  var suppress_basic_reaction:=false
- if basic and target.type!="warden" and not (source.move=="pikeair" and was_air):
+ if basic and not target.is_boss() and not (source.move=="pikeair" and was_air):
   if target.basic_guard>0:
    suppress_basic_reaction=true
   else:
    var limit:=1 if target.type=="guard" else 2
    if target.basic_flinches>=limit and target.basic_window>0:
-    target.basic_guard=76 if target.type!="warden" else 97
+    target.basic_guard=76
     target.basic_flinches=0
     target.basic_window=0
     target.wait=0
@@ -1615,7 +1760,7 @@ func hit(source: Fighter,target: Fighter) -> void:
     target.basic_flinches+=1
     target.basic_window=65
   if suppress_basic_reaction:
-   damage=maxi(1,roundi(damage*(.50 if target.type=="guard" else (.55 if target.type=="warden" else .72))))
+   damage=maxi(1,roundi(damage*(.50 if target.type=="guard" else .72)))
  var effective_damage:=mini(target.hp,damage)
  target.hp=maxi(0,target.hp-damage)
  after_stat_hit(target,effective_damage)
@@ -1656,7 +1801,7 @@ func hit(source: Fighter,target: Fighter) -> void:
  if was_air:
   air_combo+=1
  combo_age=105
- if armored and target.type!="warden":
+ if armored and not target.is_boss():
   fx.append({"kind":"armor","p":target.p-Vector2(0,target.z),"life":12})
  var strength:=2
  if source.move in ["pike1","pike2","pikeair","sky_chase"] or (source.move=="rapid_thrust" and source.rapid_pulse()<2):
@@ -1670,7 +1815,7 @@ func hud_enemy() -> Fighter:
  var distance:=INF
  var focused: Fighter=null
  for e in mobs:
-  if e.type=="warden" and (e.hp>0 or not exit_open):
+  if e.is_boss() and (e.hp>0 or not exit_open):
    return e
   if e.id==hud_focus_id and (e.hp>0 or hud_focus_hold>0):
    focused=e
@@ -1739,6 +1884,7 @@ func next_room() -> void:
  current_mp=mini(max_mp,current_mp+26)
  hero.hp=mini(hero.max_hp,hero.hp+(43 if journey_bulwark>=3 else 33))
  journey_search_index=0
+ reset_loot_source()
  retreat_armed=false
  fields.clear()
  hero.p=Vector2(250,524)
@@ -1811,8 +1957,7 @@ func _input(e: InputEvent)->void:
   if e.keycode==KEY_ESCAPE and update_ui:
    update_ui=false
   elif e.keycode==KEY_ESCAPE and loot_overlay:
-   loot_overlay=false
-   scanner.stream_paused=false
+   close_loot()
   elif (e.keycode==KEY_ESCAPE or e.keycode==KEY_C) and stat_page>=0:
    stat_page=-1
   elif e.keycode==KEY_C and phase in ["harbor","fight"] and not supply_menu and journal_page<0:
@@ -1821,11 +1966,16 @@ func _input(e: InputEvent)->void:
    supply_menu=false
   elif e.keycode==KEY_ESCAPE and phase=="harbor":
    if journal_page>=0: journal_page=-1
-   elif not harbor_compare.is_empty(): harbor_compare=""
+   elif not harbor_compare.is_empty():
+    harbor_compare=""
+    harbor_sale_offer=""
    elif harbor_owned: harbor_owned=false
    elif harbor_commissions: harbor_commissions=false
    elif harbor_tab>=0: harbor_tab=-1
-   else: phase="title"
+   else: leave_harbor()
+  elif e.keycode==KEY_ESCAPE and phase=="fight" and journey_route.is_empty():
+   demo=false
+   enter_harbor()
   elif e.keycode==KEY_F3 and phase=="harbor" and stat_page<0 and not supply_menu and not harbor_owned and harbor_compare.is_empty():
    journal_page=-1 if journal_page>=0 else 0
    journal_selection=""
@@ -1833,14 +1983,8 @@ func _input(e: InputEvent)->void:
   elif journal_page>=0:
    return
   elif e.keycode==KEY_E and phase=="harbor" and harbor_tab<0:
-   if hero.p.distance_to(HarborMenu.Towns.GATE_POSITION)<148.0:
-    harbor_tab=4
-    return
-   for i in HarborMenu.STREET_NPC.size():
-    if hero.p.distance_to(HarborMenu.STREET_NPC[i])<148.0:
-     harbor_tab=i
-     break
-  elif e.keycode==KEY_E and phase=="fight" and Snow.cold_fire(self)>=0:
+   HarborMenu.interact(self)
+  elif e.keycode==KEY_E and phase=="fight" and not is_abyss_room() and Snow.cold_fire(self)>=0:
    Snow.relight(self)
   elif e.keycode==KEY_E and phase=="fight" and Forge.near_valve(self):
    Forge.pull_valve(self)
@@ -1935,10 +2079,8 @@ func touch(index: int,at: Vector2,down: bool)->void:
   if journal_page>=0:
    HarborMenu.Salvage.journal_touch(self,at)
    return
-  if HarborMenu.Salvage.JOURNAL_BUTTON.has_point(at) and not harbor_owned and harbor_compare.is_empty():
-   journal_page=clampi(harbor_region,0,Harbor.Catalog.REGION_NAMES.size()-1)
-   journal_selection=""
-   clear_combat_input()
+  if harbor_tab<0 and HarborMenu.nearest_station(self)==4 and HarborMenu.TownNavigation.MAP_SIGN.has_point(at):
+   HarborMenu.interact(self,4)
    return
   if harbor_tab<0 and at.x<205 and at.y>440 and stick_id==-999:
    begin_move_stick(index,at)
@@ -1949,13 +2091,15 @@ func touch(index: int,at: Vector2,down: bool)->void:
   if Rect2(453,478,374,91).has_point(at):
    confirm()
   return
+ if journey_route.is_empty() and HarborMenu.RETURN_BUTTON.has_point(at):
+  demo=false
+  enter_harbor()
+  return
  if exit_fade>0:
   return
  if not journey_route.is_empty():
   if loot_overlay:
-   if HarborMenu.BAG_CLOSE.has_point(at):
-    loot_overlay=false
-    scanner.stream_paused=false
+   HarborMenu.Salvage.grid_touch(self,at)
    return
   if HarborMenu.RETURN_BUTTON.has_point(at):
    if retreat_armed:
@@ -1965,7 +2109,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
     retreat_armed=true
    return
   retreat_armed=false
-  if Snow.RELIGHT_BUTTON.has_point(at) and Snow.cold_fire(self)>=0:
+  if Snow.RELIGHT_BUTTON.has_point(at) and not is_abyss_room() and Snow.cold_fire(self)>=0:
    Snow.relight(self)
    return
   if Forge.VALVE_BUTTON.has_point(at) and Forge.near_valve(self):
@@ -1975,9 +2119,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
    take_detour()
    return
   if HarborMenu.BAG_BUTTON.has_point(at):
-   loot_overlay=true
-   clear_combat_input()
-   scanner.stream_paused=true
+   open_loot(false)
    return
   if journey_route=="salvage" and HarborMenu.EXIT_BUTTON.has_point(at) and exit_open and journey_search_ticks==0:
    finish_run()
@@ -2000,7 +2142,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
  elif at.x<205 and at.y>420 and stick_id==-999:
   begin_move_stick(index,at)
 func has_detour()->bool:
- return not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
+ return journey_abyss_nonce==0 and not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
 
 func take_detour()->void:
  if not has_detour():
@@ -2046,7 +2188,7 @@ func adventure_mechanics()->void:
   return
  var cadence: int=142 if area_pattern=="ordeal" else (181 if area_pattern in ["rift","abyss"] else 221)
  if area_tick%cadence==120:
-  var boss:=mobs.filter(func(e):return e.hp>0 and e.type=="warden")
+  var boss:=mobs.filter(func(e):return e.hp>0 and e.is_boss())
   if not boss.is_empty() and boss[0].is_broken():
    return
   area_target=Forest.poison_source(self) if area_pattern=="poison" else hero.p
@@ -2056,25 +2198,31 @@ func adventure_mechanics()->void:
   area_radius=139.0 if area_pattern in ["abyss","ordeal","aerie"] else 103.0
 
 func search_count()->int:
- if journey_route.is_empty():return 0
+ if journey_route.is_empty() or is_abyss_room():return 0
  # The historical route id survives in existing saves; standard runs use
  # a cargo box in the first side room and a discretionary sealed cache later.
+ if boss_cache():return 1
  if journey_route=="salvage":return 2 if room==2 else 1
  var count:=route_length()
  if room==mini(2,count) or (count>=4 and room==count-1):
   return 1
  return 0
 
+func boss_cache()->bool:
+ return not journey_route.is_empty() and room==route_length() and not is_abyss_room()
+
 func risky_search()->bool:
  return search_risky_at(journey_search_index)
 
 func search_risky_at(index:int)->bool:
+ if boss_cache():return false
  if journey_route=="salvage":
   return room>=2 and index==search_count()-1
  return route_length()>=4 and room==route_length()-1
 
 func search_point(index:int=-1)->Vector2:
  var slot:=journey_search_index if index<0 else index
+ if boss_cache():return Vector2(1021,548)
  if journey_route=="salvage":
   return Vector2(765.0+153.0*slot,497.0-65.0*slot)
  return Vector2(871,548) if search_risky_at(slot) else Vector2(777,462)
@@ -2084,6 +2232,9 @@ func near_search()->bool:
 
 func begin_search()->void:
  if journey_route.is_empty() or not exit_open or exit_fade>0 or journey_search_ticks>0 or journey_search_index>=search_count() or not near_search():
+  return
+ if loot_has_source:
+  open_loot(true)
   return
  journey_search_ticks=SEARCH_TICKS
  if scanner.stream!=null and not muted and DisplayServer.get_name()!="headless":
@@ -2108,26 +2259,74 @@ func update_search()->void:
   return
  stop_scan_audio()
  var risk:=risky_search()
- journey_fragment_notice=""
+ var entries:=harbor.chest_loot(journey_route,journey_seed,room,journey_search_index,risk,boss_cache(),journey_difficulty,loot_bag)
  var notes:Dictionary=harbor.state.get("fragments",{})
- if Harbor.Journal.FRAGMENTS.has(journey_route) and not notes.has(journey_route) and not journey_fragments.has(journey_route):
-  journey_fragments.append(journey_route)
-  journey_fragment_notice=journey_route
- var key:=Harbor.cache_item(journey_seed,room,journey_search_index,risk,journey_difficulty)
- if Harbor.bag_place(loot_bag,key):
-  journey_loot_key=key
-  journey_loot_notice="找到 "+Harbor.CARGO[key].name
-  journey_loot_notice_ticks=115
-  var rarity: int=Harbor.CARGO[key].rarity
-  var sound_key: String="extract_red" if rarity>=5 else ("extract_gold" if rarity>=4 else ("extract_purple" if rarity>=2 else "extract_common"))
-  play(sound_key if audio.has(sound_key) else ("loot_rare" if rarity>=2 else "loot_blue"))
-  fx.append({"kind":"search_reveal","p":search_point(),"life":44,"tier":rarity})
- else:
-  journey_loot_key=""
-  journey_loot_notice="行囊已满"
-  journey_loot_notice_ticks=115 if not journey_fragment_notice.is_empty() else 85
- journey_search_index+=1
- if risk:
+ var can_take_note:=not notes.has(journey_route) and not journey_fragments.has(journey_route)
+ if not can_take_note:entries=entries.filter(func(e):return e.kind!="fragment")
+ for i in entries.size():
+  entries[i]["id"]=i
+  entries[i]["discovered"]=false
+ loot_source=LootGrid.pack(entries,LootGrid.SOURCE_SIZE)
+ loot_has_source=not loot_source.is_empty()
+ loot_ambush_pending=risk
+ open_loot(true)
+
+func reset_loot_source()->void:
+ loot_source.clear()
+ loot_has_source=false
+ loot_selected=-1
+ loot_message=""
+ loot_reveal_id=-1
+ loot_reveal_left=0
+ loot_ambush_pending=false
+
+func open_loot(source:bool)->void:
+ loot_overlay=true
+ loot_shows_source=source
+ loot_selected=-1
+ loot_reveal_id=-1
+ loot_reveal_left=0
+ loot_message=""
+ clear_combat_input()
+ scanner.stream_paused=true
+
+func take_loot(id:int)->bool:
+ if not loot_shows_source:return false
+ for index in loot_source.size():
+  var row:Dictionary=loot_source[index]
+  if int(row.id)!=id or not row.discovered:continue
+  match str(row.kind):
+   "coin":
+    if not harbor.collect_coins(int(row.amount)):
+     loot_message="保存失败，金币仍在箱中"
+     return false
+    journey_coin_total+=int(row.amount)
+    loot_message="金币 +%d · 已入账"%int(row.amount)
+   "fragment":
+    var fragment:String=row.fragment
+    if not journey_fragments.has(fragment):journey_fragments.append(fragment)
+    loot_message="收好手记残页"
+   _:
+    if not LootGrid.auto_place(loot_bag,row):
+     loot_message="行囊空间不足，物品仍在箱中"
+     return false
+    loot_message="放入行囊：%s"%str(row.name)
+  loot_source.remove_at(index)
+  loot_selected=-1
+  return true
+ return false
+
+func close_loot()->void:
+ loot_overlay=false
+ scanner.stream_paused=false
+ if not loot_shows_source:return
+ loot_shows_source=false
+ var trigger:=loot_ambush_pending
+ loot_ambush_pending=false
+ if loot_source.is_empty():
+  reset_loot_source()
+  journey_search_index+=1
+ if trigger:
   exit_open=false
   transition=0
   var level:int=Harbor.ROUTES[journey_route].level

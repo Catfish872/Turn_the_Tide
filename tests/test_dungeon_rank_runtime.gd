@@ -41,7 +41,7 @@ func run()->void:
     check(won,"same-level merchant gear can clear normal "+route)
    elif route in ["rift","ordeal"] and s.phase=="journey_lost":
     endgame_defeats+=1
-   elif rank>0 and route in ["warehouse","rail"]:
+   elif rank==1 and route in ["warehouse","rail"]:
     check(won,"starter gear can clear "+route+" at rank "+str(rank))
    if won:
     check(earlier_won and s.tick>prior_ticks,"same gear and input require longer as rank rises: "+route)

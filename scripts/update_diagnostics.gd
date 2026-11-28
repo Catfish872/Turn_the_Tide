@@ -1,6 +1,6 @@
 extends RefCounted
 
-const PHASE := {"queued":"准备请求","index":"检查版本","manifest":"读取清单","signature":"读取签名","verify":"验证签名与版本","platform":"检查平台","cache":"核对本机素材","object":"下载变化内容","hash":"校验文件","stage":"保存待更新版本","done":"等待重启"}
+const PHASE := {"queued":"准备请求","index":"检查版本","manifest":"读取清单","signature":"读取签名","verify":"验证签名与版本","platform":"检查平台","cache":"核对本机素材","bundle":"下载增量包","bundle_verify":"校验增量包","object":"下载变化内容","hash":"校验文件","stage":"保存待更新版本","done":"等待重启"}
 const CONNECTION := ["未连接","解析域名","建立连接","连接失败","已连接","等待响应","接收数据","中断","TLS 握手失败"]
 const RESULT := {
 	HTTPRequest.RESULT_SUCCESS:"成功", HTTPRequest.RESULT_CHUNKED_BODY_SIZE_MISMATCH:"数据不完整",

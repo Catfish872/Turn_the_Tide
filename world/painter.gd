@@ -8,11 +8,13 @@ const SalvageUI=preload("res://world/salvage_ui.gd")
 const Forest=preload("res://world/forest_rework.gd")
 const Layout=preload("res://world/corridor_layout.gd")
 const End=preload("res://world/end_rework.gd")
+const RegionalAbyss=preload("res://world/regional_abyss.gd")
 const Front=preload("res://world/front_rework.gd")
 const Abbey=preload("res://world/abbey_rework.gd")
 const Snow=preload("res://world/snow_rework.gd")
 const Forge=preload("res://world/forge_rework.gd")
 const HUD=preload("res://world/battle_hud.gd")
+const Awakening=preload("res://world/awakening_cutin.gd")
 const INK=Color("#101e28")
 const CREAM=Color("#e8e6d2")
 const MINT=Color("#a9edda")
@@ -63,13 +65,12 @@ static func paint(s) -> void:
    HarborUI.street(s)
    draw_ground_player(s,s.hero,Color.WHITE)
    HarborUI.street_people(s,true)
+   HarborUI.street_props(s,true)
    HarborUI.npc_labels(s)
   else:
    HarborUI.town(s)
   if s.journal_page>=0:
    SalvageUI.journal(s)
-  elif not s.harbor_owned and s.harbor_compare.is_empty() and not s.supply_menu and s.stat_page<0:
-   HarborUI.action(s,SalvageUI.JOURNAL_BUTTON,"行旅手记")
   return
  Motion.load_packs()
  landscape(s)
@@ -81,7 +82,9 @@ static func paint(s) -> void:
  var offset:=camera_offset(s)
  s.draw_set_transform(offset)
  room_door(s)
- if s.journey_route in Snow.ROUTES:
+ if s.is_abyss_room():
+  RegionalAbyss.draw(s)
+ elif s.journey_route in Snow.ROUTES:
   snow_scene(s)
  elif s.journey_route in ["priory","cathedral"]:
   abbey_scene(s)
@@ -143,21 +146,26 @@ static func paint(s) -> void:
  s.draw_set_transform(Vector2.ZERO)
  if s.phase=="fight":
   hud(s)
-  var forest_hint:=Forest.stage_hint(s)
-  if forest_hint.is_empty(): forest_hint=Forge.hint(s)
-  if forest_hint.is_empty(): forest_hint=Snow.hint(s)
-  if forest_hint.is_empty(): forest_hint=Abbey.hint(s)
-  if forest_hint.is_empty(): forest_hint=Front.hint(s)
-  if forest_hint.is_empty(): forest_hint=End.hint(s)
+  var forest_hint:=""
+  if s.is_abyss_room():
+   forest_hint="深渊裂隙 · 躲开落印" if not s.exit_open else "渊门行刑者已击败 · 通关结算深渊战利品"
+  else:
+   forest_hint=Forest.stage_hint(s)
+   if forest_hint.is_empty(): forest_hint=Forge.hint(s)
+   if forest_hint.is_empty(): forest_hint=Snow.hint(s)
+   if forest_hint.is_empty(): forest_hint=Abbey.hint(s)
+   if forest_hint.is_empty(): forest_hint=Front.hint(s)
+   if forest_hint.is_empty(): forest_hint=End.hint(s)
   if s.corridor_variant>0:
    HUD.write(s,Vector2(1120,110),Layout.TAGS[s.corridor_variant],17,HUD.BONE,112,HORIZONTAL_ALIGNMENT_CENTER,4)
-  if Snow.cold_fire(s)>=0:
+  if not s.is_abyss_room() and Snow.cold_fire(s)>=0:
    HarborUI.action(s,Snow.RELIGHT_BUTTON,"点燃火盆",true,true)
   if Forge.near_valve(s):
    HarborUI.action(s,Forge.VALVE_BUTTON,"转动冷却阀",true,true)
   if not forest_hint.is_empty():
    HUD.write(s,Vector2(393,128),forest_hint,19,HUD.IVORY,453,HORIZONTAL_ALIGNMENT_CENTER,5)
   HarborUI.search_hud(s)
+  if s.journey_route.is_empty():HarborUI.action(s,HarborUI.RETURN_BUTTON,"返回城镇")
   if s.banner>0:
    cutin(s)
   if s.exit_fade>0:
@@ -523,6 +531,15 @@ static func room_door(s)->void:
 
 static func crossbow_guide(s,f)->void:
  var t:=clampf(float(f.age)/38.0,0.0,1.0)
+ if f.shot_lanes().size()>1:
+  var x0:float=f.p.x+float(f.face)*(Abbey.EMBER_REACH if f.adventure_art==11 else 28.0)
+  var x1:=clampf(x0+659.6*float(f.face),41.0,1239.0)
+  for lane in f.shot_lanes():
+   var y:float=f.p.y+lane
+   if y<s.MIN_Y-20.0 or y>s.MAX_Y+20.0:continue
+   s.draw_rect(Rect2(minf(x0,x1),y-29.0,absf(x0-x1),58.0),Color("#d65135",.06+t*.14))
+   for side in [-29.0,29.0]:
+    s.draw_line(Vector2(x0,y+side),Vector2(x1,y+side),Color("#ff996e",.26+t*.43),1.4,true)
  if f.adventure_art==11:
   var feet:Vector2=f.p+Vector2(f.face*Abbey.EMBER_REACH,0.0)
   var limit:float=clampf(feet.x+660.0*f.face,41.0,1239.0)
@@ -574,6 +591,7 @@ static func label(s,at: Vector2,t: String,size: int,col: Color=CREAM,width: floa
 static func land_fill(s,points: Array,color: String)->void:
  poly(s,points,Color(color))
 static func room_plate_path(s,room_number: int)->String:
+ if s.is_abyss_room(room_number) and ResourceLoader.exists(RegionalAbyss.PLATE):return RegionalAbyss.PLATE
  var art_id: int=s.room_art(room_number)
  var path: String="res://assets/rooms/%s.webp"%ROOM_ART[clampi(art_id-1,0,ROOM_ART.size()-1)]
  if art_id>=8:
@@ -928,7 +946,7 @@ static func camera_offset(s) -> Vector2:
  return Vector2(sin(s.tick*1.93),cos(s.tick*1.38)*.48)*s.rumble
 
 static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
- if f.move=="" and f.z<.5 and f.vz<=0 and f.ground>=5 and anim!="hurt":
+ if f.move=="" and f.z<.5 and f.vz<=0 and (f.ground>=5 or (f.ground_gait!=null and f.ground_gait.ready)) and anim!="hurt":
   return draw_ground_player(s,f,light)
  var key := "thrust"
  var index := 0
@@ -951,9 +969,6 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  elif f.ground<5 and s.tick>14:
   key="air"
   index=14+clampi(f.ground-1,0,2)
- elif anim=="run":
-  key="run_stride"
-  index=Motion.hero_run_index(f.gait(s.render_fraction,Motion.HERO_STRIDE_PX))
  elif anim=="hurt":
   index=14
  var tex:=Motion.clip_frame(key,index)
@@ -990,27 +1005,45 @@ static func draw_solo_sprite(s,f,anim: String,light: Color) -> bool:
  return true
 
 static func draw_ground_player(s,f,light: Color) -> bool:
- var weight:float=f.visual_walk(s.render_fraction)
- var phase:float=f.gait(s.render_fraction,Motion.HERO_STRIDE_PX)
- var index:=Motion.hero_run_index(phase)
- var sprite:=Rect2(-120,-194,314,208)
- var frame:Texture2D
- if weight<=.09:
-  frame=Motion.clip_frame("thrust",0)
-  sprite=Rect2(-137,-180,314,194)
- elif weight<.67:
-  frame=Motion.clip_frame("run_entry",Motion.grounded_entry_index(weight))
- else:
-  frame=Motion.clip_frame("run_stride",index)
- if frame==null:frame=Motion.clip_frame("run_registered",Motion.loop_index(phase))
- if frame==null:return false
- var foot:Vector2=f.visual_p(s.render_fraction)+camera_offset(s)
- var scale:float=1.09+(f.p.y-510.0)*.00062
- var intent:float=lerpf(f.prev_walking_lean,f.walking_lean,s.render_fraction)
- # Draw exactly one pose instead of two overlaid bodies during acceleration.
- s.draw_set_transform(foot,intent*.35,Vector2(scale*f.face,scale))
- s.draw_texture_rect(frame,sprite,false,light)
- s.draw_set_transform(camera_offset(s))
+ var torso:=Motion.clip_frame("hero_ground_rig",0)
+ var thigh:=Motion.clip_frame("hero_ground_rig",1)
+ var shin:=Motion.clip_frame("hero_ground_rig",2)
+ var boot:=Motion.clip_frame("hero_ground_rig",3)
+ if torso==null or thigh==null or shin==null or boot==null or f.ground_gait==null:
+  return false
+ var alpha:float=s.render_fraction
+ var camera:=camera_offset(s)
+ var root:Vector2=f.visual_p(alpha)
+ var scale:float=1.09+(root.y-510.0)*.00062
+ var art_scale:=scale*208.0/256.0
+ var weight:float=f.visual_walk(alpha)
+ var gait=f.ground_gait
+ # Both feet share this body pose, not its rotation. Planted soles stay in
+ # stage coordinates even while the body leans, steers or reverses.
+ var swing:float=gait.lift(0,alpha)-gait.lift(1,alpha)
+ var bounce:=maxf(gait.lift(0,alpha),gait.lift(1,alpha))*.15
+ var hip:Vector2=root+camera+Vector2((5.0+swing*.04)*f.face*weight,(-lerpf(82.0,77.0,weight)-bounce)*scale)
+ for index in [1,0]:
+  var landing:Vector2=gait.foot(index,alpha)
+  var height:float=gait.lift(index,alpha)
+  var sole:=landing+camera-Vector2(0.0,height*scale)
+  var foot_scale:float=(1.09+(landing.y-510.0)*.00062)*208.0/256.0
+  var bearing:float=gait.bearing(index,alpha)
+  var facing:=1 if bearing>=0.0 else -1
+  var ankle:=sole+Vector2(-6.0*bearing,-15.0)*foot_scale
+  var leg_hip:=hip+Vector2((3.0 if index==0 else -4.0)*f.face,0.0)*scale
+  var knee:=Motion.hero_run_knee(leg_hip,ankle,scale,bearing,weight)
+  var tint:=light if index==0 else light*Color(.77,.78,.80,1.0)
+  s.draw_set_transform_matrix(Motion.hero_rig_segment(leg_hip,knee,Motion.RUN_THIGH_ROOT,Motion.RUN_THIGH_KNEE,art_scale,facing))
+  s.draw_texture(thigh,Vector2.ZERO,tint)
+  s.draw_set_transform_matrix(Motion.hero_rig_segment(knee,ankle,Motion.RUN_SHIN_KNEE,Motion.RUN_SHIN_ANKLE,art_scale,facing))
+  s.draw_texture(shin,Vector2.ZERO,tint)
+  s.draw_set_transform_matrix(Motion.hero_rig_boot(sole,foot_scale,bearing))
+  s.draw_texture(boot,Vector2.ZERO,tint)
+ # The hands, shaft and spear tip are one painted piece; no warping or crossfade.
+ s.draw_set_transform_matrix(Motion.hero_rig_torso(hip,art_scale,f.face,weight,swing))
+ s.draw_texture(torso,Vector2.ZERO,light)
+ s.draw_set_transform(camera)
  return true
 
 static func draw_reaction(s,f,tex: Texture2D,col: Color)->void:
@@ -1538,6 +1571,9 @@ static func icon(s,key: String,p: Vector2,c: Color)->void:
  s.draw_colored_polygon(arr,c)
 
 static func cutin(s)->void:
+ if s.banner_kind=="ult":
+  Awakening.paint(s)
+  return
  var c: Color=Color("#b6ede3")
  var mix: float=minf(s.banner/9.0,clampf((59.0-s.banner)/7.0,0.0,1.0))
  var ult: bool=s.banner_kind=="ult"
@@ -1561,7 +1597,8 @@ static func overlay(s)->void:
  HUD.write(s,Vector2(260,343),title,92,HUD.IVORY,760,HORIZONTAL_ALIGNMENT_CENTER,10)
  s.draw_line(Vector2(464,380),Vector2(816,380),Color("#aa805066"),1.3,true)
  HUD.badge(s,Vector2(640,380),9.0,Color("#6b5347"),HUD.GOLD)
- s.ForgedUI.button(s,s.FontR,Rect2(453,478,374,91),{"title":"前往灰鹭港","lost":"回到灰鹭港","won":"回到灰鹭港"}[s.phase],true,true,false,false,25)
+ var destination:String=HarborUI.HUB_NAMES[HarborUI.current_hub(s.harbor_region)]
+ s.ForgedUI.button(s,s.FontR,Rect2(453,478,374,91),("前往" if s.phase=="title" else "回到")+destination,true,true,false,false,25)
  if s.phase=="title" and not s.preview_build:
   s.ForgedUI.button(s,s.FontR,Rect2(1030,37,203,54),"检查更新")
  if s.phase=="title" and s.best_run>0:

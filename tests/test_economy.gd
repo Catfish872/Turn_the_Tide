@@ -36,7 +36,7 @@ func run()->void:
     check(profile.buy(merchant[0]).begins_with("已"),"region transition buys "+merchant[0]+" without drops and side jobs")
   var result:Dictionary={}
   var milestone:=int(P.ROUTES[route].get("goal",0))
-  for r in P.Catalog.XP_SCALE:
+  for r in 10:
    result=profile.complete(route,3,[])
    if profile.level()>=milestone:break
   check(not result.is_empty(),"route unlocks through normal chain "+route)
@@ -47,7 +47,7 @@ func run()->void:
  check(profile.state.gold>=729,"campaign without drops or side quests can afford both level-50 upgrades")
  check(profile.buy("veteran_spear").begins_with("已") and profile.buy("veteran_coat").begins_with("已"),"both level 50 blue pieces before first endgame run, no lotto or side content")
  var repeat:=profile.complete("citadel",1,[])
- check(repeat.gold==122,"transition allowance does not inflate repeat payouts")
+ check(repeat.gold==roundi(P.ROUTES.citadel.gold*.45),"transition allowance does not inflate repeat payouts")
  var safe:Dictionary={}
  var risky:Dictionary={}
  var gold_safe:=0
@@ -69,6 +69,7 @@ func run()->void:
  stage.harbor=profile
  stage.harbor_tab=-1
  stage.harbor_region=0
+ stage.hero.p=UI.STREET_NPC[0]
  stage.touch(8,UI.STREET_NPC[0]-Vector2(0,90),true)
  stage.touch(8,UI.STREET_NPC[0]-Vector2(0,90),false)
  check(stage.harbor_tab==0 and profile.job_status("port_lights")=="ready","street quest NPC opens a ready commission")

@@ -5,11 +5,14 @@ signal changed(value: Dictionary)
 signal apk_required
 
 const Store = preload("res://scripts/content_store.gd")
+const Delta = preload("res://scripts/content_delta.gd")
+const BUNDLE_PART := Store.ROOT + "/delta-download.part"
 const Diag = preload("res://scripts/update_diagnostics.gd")
 const RELEASES := "https://github.com/Catfish872/Turn_the_Tide/releases/download/"
 const MANIFEST_LIMIT := 4194304
 const METADATA_DEADLINE_MS := 15000
 const OBJECT_DEADLINE_MS := 90000
+const BUNDLE_DEADLINE_MS := 180000
 var busy := false
 var _cancelled := false
 var _request: HTTPRequest
@@ -40,7 +43,7 @@ func _process(delta: float) -> void:
 		return
 	# Start the deadline before any deferred/coroutine work. Landing here
 	# without an HTTPRequest is itself an actionable diagnostic.
-	if _watch_ms>0 and Time.get_ticks_msec()-_phase_started>=_watch_ms:
+	if _phase!="bundle" and _watch_ms>0 and Time.get_ticks_msec()-_phase_started>=_watch_ms:
 		var d := _diagnostic()
 		_last_sample=d
 		_generation+=1
@@ -75,7 +78,7 @@ func _diagnostic(code := "") -> Dictionary:
 	d.tag=_tag
 	d.object_index=_object_index
 	d.object_total=_object_total
-	d.all_rx=_received+(int(d.get("rx",0)) if _phase=="object" else 0)
+	d.all_rx=mini(_total, _received+(int(d.get("rx",0)) if _phase in ["object","bundle"] else 0))
 	d.all_total=_total
 	if not code.is_empty():
 		d.code=code
@@ -95,6 +98,8 @@ func _enter(phase: String, message: String) -> void:
 			_watch_ms=_request_deadline_ms("")
 		"object":
 			_watch_ms=OBJECT_DEADLINE_MS
+		"bundle":
+			_watch_ms=BUNDLE_DEADLINE_MS
 	_request_dispatched=false
 	_last_sample={}
 	_headline=message
@@ -109,11 +114,12 @@ func cancel() -> void:
 	if _request != null:
 		_last_sample=Diag.sample(_request,_phase_started,_watch_ms)
 		_release_request(_request)
+	DirAccess.remove_absolute(BUNDLE_PART)
 	busy = false
 	_publish("download_error","下载已取消；已完成的内容会保留。","CANCELLED")
 
 func _request_deadline_ms(destination: String) -> int:
-	return METADATA_DEADLINE_MS if destination.is_empty() else OBJECT_DEADLINE_MS
+	return METADATA_DEADLINE_MS if destination.is_empty() else (BUNDLE_DEADLINE_MS if destination == BUNDLE_PART else OBJECT_DEADLINE_MS)
 
 func _start_request(request: HTTPRequest, url: String) -> Error:
 	return request.request(url)
@@ -249,6 +255,11 @@ func _run(candidate: Dictionary, generation: int) -> void:
 	_object_total=missing.size()
 	for object in missing:
 		_total += int(object.size)
+	var bundle_used: int = await _try_bundle(candidate, manifest, missing, generation)
+	if _cancelled or generation != _generation:
+		return
+	if bundle_used > 0:
+		missing = Store.missing_objects(manifest)
 	for object in missing:
 		if _cancelled or generation != _generation:
 			return
@@ -288,6 +299,79 @@ func _run(candidate: Dictionary, generation: int) -> void:
 	busy = false
 	_phase="done"
 	_publish("content_ready","更新已就绪，完全关闭游戏后重新打开。","READY")
+
+func _try_bundle(candidate: Dictionary, manifest: Dictionary, missing: Array, generation: int) -> int:
+	var bundle: Variant = candidate.get("delta_bundle", {})
+	if not bundle is Dictionary or bundle.is_empty() or missing.is_empty():
+		return 0
+	var base: Variant = bundle.get("base")
+	var size: Variant = bundle.get("size")
+	if not Store._integer(base, 2100000000) or not Store._integer(size, Delta.MAX_BUNDLE):
+		return 0
+	var url := str(bundle.get("url", ""))
+	if not trusted_asset(url, _tag, "delta-from-%d.zip" % int(base)):
+		return 0
+	# A resumed download with only a few holes is cheaper via cached objects.
+	if int(size) > _total + 4096 * missing.size():
+		_publish("downloading", "继续下载剩余文件……", "BUNDLE_SKIP_SIZE")
+		return 0
+	DirAccess.remove_absolute(BUNDLE_PART)
+	if DirAccess.make_dir_recursive_absolute(Store.ROOT) != OK:
+		return 0
+	_enter("bundle", "正在一次下载变化内容……")
+	var response: Dictionary = await _fetch(url, int(size), BUNDLE_PART)
+	if generation != _generation:
+		return 0
+	var file := FileAccess.open(BUNDLE_PART, FileAccess.READ)
+	if response.is_empty() or file == null or file.get_length() != int(size):
+		if file != null:
+			file.close()
+		DirAccess.remove_absolute(BUNDLE_PART)
+		_publish("downloading", "增量包未下载完成，改用逐文件更新……", "BUNDLE_FALLBACK_FETCH")
+		return 0
+	_enter("bundle_verify", "正在校验增量包中的文件……")
+	var allowed := {str(manifest.logic.sha256): int(manifest.logic.size)}
+	for object in manifest.assets:
+		allowed[str(object.sha256)] = int(object.size)
+	var needed := {}
+	for object in missing:
+		needed[str(object.sha256)] = true
+	var seen := {}
+	var done := 0
+	var rejected := false
+	while generation == _generation:
+		var member := Delta.next_object(file, allowed, seen)
+		if member.get("end", false):
+			break
+		if member.is_empty():
+			rejected = true
+			break
+		var digest: String = member.sha256
+		var length: int = member.size
+		if needed.has(digest):
+			var bytes := file.get_buffer(length)
+			var ctx := HashingContext.new()
+			ctx.start(HashingContext.HASH_SHA256)
+			ctx.update(bytes)
+			if bytes.size() != length or ctx.finish().hex_encode() != digest:
+				rejected = true
+				break
+			if Store.atomic_write(Store.object_path(digest), bytes) != OK:
+				rejected = true
+				break
+			done += 1
+			_received += length
+			_object_index += 1
+		else:
+			file.seek(file.get_position() + length)
+		# Keep cancellation and progress responsive between stored objects.
+		await get_tree().process_frame
+	file.close()
+	if generation == _generation:
+		DirAccess.remove_absolute(BUNDLE_PART)
+		var fallback := rejected or done < missing.size()
+		_publish("downloading", "将补齐缺少的文件……" if fallback else "增量包校验完成。", "BUNDLE_FALLBACK_OBJECTS" if fallback else "BUNDLE_VERIFIED")
+	return done
 
 static func verify_file(path: String, sha256: String, size: int) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)

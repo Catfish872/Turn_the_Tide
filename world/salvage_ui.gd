@@ -1,19 +1,20 @@
 extends RefCounted
 const Progress=preload("res://world/harbor_progress.gd")
 const HUD=preload("res://world/battle_hud.gd")
+const LootPanel=preload("res://world/loot_panel.gd")
+const LootGrid=preload("res://world/loot_grid.gd")
 const Cell:=272
 const REVEAL_TICKS:=115
 const SEARCH_BUTTON:=Rect2(460,486,260,56)
-const BAG_CLOSE:=Rect2(785,189,115,44)
-const JOURNAL_BUTTON:=Rect2(1024,647,182,43)
+const BAG_CLOSE:=LootPanel.CLOSE
+const JOURNAL_BUTTON:=Rect2(986,28,105,49)
 const JOURNAL_CLOSE:=Rect2(983,135,122,46)
 const COLORS:=[Color("#e9dcc5"),Color("#85d3f0"),Color("#cfa5fb"),Color("#ee93b0"),Color("#ffc575"),Color("#ff8062")]
 const RANKS:=["寻常","优良","稀有","珍稀","珍品","至宝"]
 static var chest_atlas:Texture2D
-static var bag_art:Texture2D
 
 static func chest_state(s,index:int)->int:
- if index<s.journey_search_index:return 2
+ if index<s.journey_search_index or (index==s.journey_search_index and s.loot_has_source):return 2
  if index!=s.journey_search_index or s.journey_search_ticks==0:return 0
  var progress:=1.0-float(s.journey_search_ticks)/float(s.SEARCH_TICKS)
  return 1 if progress>.62 else 0
@@ -60,7 +61,7 @@ static func draw_prop(s,prop:Dictionary)->void:
   tween=clampf(smoothstep(.62,.76,progress),.01,1.0)
  elif state==2 and index==s.journey_search_index-1 and s.journey_loot_notice_ticks>REVEAL_TICKS-7:
   tween=clampf(smoothstep(0.0,7.0,float(REVEAL_TICKS-s.journey_loot_notice_ticks)),.01,1.0)
- chest(s,point,1 if s.search_risky_at(index) else 0,state,108.0,pulse if ready else 0.0,tween)
+ chest(s,point,1 if s.boss_cache() or s.search_risky_at(index) else 0,state,108.0,pulse if ready else 0.0,tween)
  if ready and s.journey_search_ticks==0:
   var dh:=sin(float(s.tick)*.095)*3.0
   var p:=point+Vector2(0,-79+dh)
@@ -126,44 +127,13 @@ static func reveal(s,ui:Script)->void:
    s.draw_circle(socket.get_center(),70.0*float(age)/31.0,Color(tint,burst*.35),false,2.0,true)
 
 static func bag(s,ui:Script)->void:
- s.draw_rect(Rect2(0,0,1280,720),Color("#080b14e7"))
- frame(s,Rect2(348,160,584,461),Color("#191c26"),Color("#c9a977"))
- HUD.write(s,Vector2(383,221),"撤离行囊",29,HUD.IVORY)
- ui.action(s,BAG_CLOSE,"返回")
- var at:=Vector2(388,256)
- var estimate:=0
- var occupied:=0
- for i in range(56):
-  var cell:=Rect2(at+Vector2(i%7*43,(i/7)*43),Vector2(42,42))
-  s.draw_rect(cell,Color("#101722"))
-  s.draw_rect(cell,Color("#625345"),false,.9)
- for entry in s.loot_bag:
-  var data:Dictionary=Progress.CARGO[entry.key]
-  var r:=Rect2(at+Vector2(entry.rect.position)*43,Vector2(entry.rect.size)*43-Vector2.ONE)
-  var tint:Color=COLORS[data.rarity]
-  HUD.bevel(s,r,5,Color("#1e2131").lerp(tint,.21),tint,1.2)
-  ui.cache_icon(s,entry.key,r.grow(-3.0))
-  occupied+=entry.rect.size.x*entry.rect.size.y
-  estimate+=data.price
- s.draw_line(Vector2(710,252),Vector2(710,595),Color("#675347"),1.0,true)
- var portrait:=Rect2(734,254,157,148)
- HUD.bevel(s,portrait,11,Color("#201d24"),Color("#745d4b"),1.0)
- s.draw_arc(portrait.get_center(),61.0,PI*.06,TAU*.97,42,Color("#9c775659"),1.15,true)
- s.draw_arc(portrait.get_center(),55.0,PI*.16,TAU*.89,42,Color("#9c775637"),.8,true)
- if bag_art==null:
-  bag_art=load("res://assets/salvage/cutout_satchel.webp")
- if bag_art!=null:
-  var tex_size:=Vector2(bag_art.get_size())*minf(139.0/bag_art.get_width(),115.0/bag_art.get_height())
-  s.draw_texture_rect(bag_art,Rect2(portrait.get_center()-tex_size*.5,tex_size),false)
- HUD.write(s,Vector2(734,432),"占用  %d / 56 格"%occupied,17,HUD.BONE)
- var cap:=Rect2(734,444,157,4)
- s.draw_rect(cap,Color("#0c111a"))
- s.draw_rect(Rect2(cap.position,Vector2(cap.size.x*float(occupied)/56.0,cap.size.y)),Color("#ab875d"))
- HUD.write(s,Vector2(734,474),"带出后估值",17,HUD.BONE)
- HUD.write(s,Vector2(734,506),"%s 金币"%str(estimate),25,HUD.GOLD)
- s.draw_line(Vector2(734,520),Vector2(891,520),Color("#735c47"),1.0,true)
- HUD.write(s,Vector2(734,546),"手记残页：%d"%s.journey_fragments.size(),17,HUD.BONE)
- HUD.write(s,Vector2(734,572),"安全通关后入库",16,Color("#dca694"))
+ LootPanel.paint(s,ui)
+
+static func grid_touch(s,at:Vector2)->void:
+ LootPanel.touch(s,at)
+
+static func tick_grid(s)->void:
+ LootPanel.tick(s)
 
 static func journal_ids(region:int)->Array[String]:
  var out:Array[String]=[]

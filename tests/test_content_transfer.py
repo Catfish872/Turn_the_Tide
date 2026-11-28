@@ -9,7 +9,7 @@ def run():
         project = base / 'project'; project.mkdir()
         for directory in ['scripts','data','assets']:
             (project / directory).mkdir()
-        for name in ['content_store.gd','content_downloader.gd','update_diagnostics.gd']:
+        for name in ['content_store.gd','content_downloader.gd','content_delta.gd','update_diagnostics.gd']:
             shutil.copy(ROOT / 'scripts' / name, project / 'scripts' / name)
         (project/'project.godot').write_text('config_version=5\n[application]\nconfig/name="Content transfer isolated test"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
         subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(base/'test.key')],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -40,6 +40,18 @@ def run():
         subprocess.run(['openssl','dgst','-sha256','-sign',str(base/'test.key'),'-out',str(base/'signature'),str(base/'manifest')],check=True)
         responses['content-manifest.json']=manifest_bytes; responses['content-manifest.sig']=(base/'signature').read_bytes()
         changed_name=changed['url'].split('/')[-1]
+        bundle_name='delta-from-20903.zip'
+        logic_name=logic['url'].split('/')[-1]
+        def bundle(object_bytes, compression=zipfile.ZIP_STORED):
+            archive=io.BytesIO()
+            with zipfile.ZipFile(archive,'w',compression=compression,allowZip64=False) as z:
+                z.writestr(logic_name,responses[logic_name])
+                z.writestr(changed_name,object_bytes)
+            return archive.getvalue()
+        bundle_bytes=bundle(responses[changed_name])
+        corrupted_bundle=bundle(b'x'*len(responses[changed_name]))
+        assert len(bundle_bytes)==len(corrupted_bundle)
+        responses[bundle_name]=bundle_bytes
         other_manifest=dict(manifest,platform_id='b'*64)
         other_bytes=json.dumps(other_manifest,sort_keys=True).encode(); (base/'other-manifest').write_bytes(other_bytes)
         subprocess.run(['openssl','dgst','-sha256','-sign',str(base/'test.key'),'-out',str(base/'other-signature'),str(base/'other-manifest')],check=True)
@@ -61,7 +73,9 @@ def run():
                 data=(platform_responses if scenario=='platform' else responses).get(name)
                 if scenario=='signature' and name=='content-manifest.sig': data=b'x'*256
                 if data is None: self.send_error(404); return
-                if name == changed_name and requests.count((scenario,name))==1: data=b'x'*len(data)
+                if scenario=='normal' and name == changed_name and requests.count((scenario,name))==1: data=b'x'*len(data)
+                if scenario=='bundle-corrupt' and name==bundle_name: data=corrupted_bundle
+                if scenario=='bundle-missing' and name==bundle_name: self.send_error(404); return
                 self.send_response(200); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
         server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler)
         threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -141,6 +155,24 @@ func run():
   elif journal.has("downloading"):
    quit(9)
    return
+ candidate["delta_bundle"]={"base":20903,"size":BUNDLE_LENGTH,"url":"PREFIXdelta-from-20903.zip"}
+ for scenario in ["bundle-good","bundle-corrupt","bundle-missing"]:
+  var prev = S.load_manifest(S.read_state().get("pending",""))
+  if prev.is_empty():
+   quit(21)
+   return
+  DirAccess.remove_absolute(S.object_path(prev.logic.sha256))
+  for item in prev.assets:
+   DirAccess.remove_absolute(S.object_path(item.sha256))
+  d.scenario = scenario
+  d.begin(candidate)
+  var checked = await d.changed
+  while checked.status == "downloading":
+   checked = await d.changed
+  if checked.status != "content_ready" or not S.missing_objects(prev).is_empty() or FileAccess.file_exists(D.BUNDLE_PART):
+   push_error(str(checked))
+   quit(22)
+   return
  var state = S.read_state()
  if not state.has("pending") or S.load_manifest(state.pending).version_code != 20906:
   quit(4)
@@ -186,7 +218,7 @@ func run():
  print("HTTP_TRANSFER: corruption rejected, cached retry, embedded reuse, multi-version jump staged")
  d.queue_free()
  quit(0)
-'''.replace('PORT',str(server.server_port)).replace('PREFIX',prefix)
+'''.replace('PORT',str(server.server_port)).replace('PREFIX',prefix).replace('BUNDLE_LENGTH',str(len(bundle_bytes)))
         (project/'test.gd').write_text(script)
         env=os.environ.copy()
         for name in ['CONFIG','DATA','CACHE']:
@@ -205,6 +237,12 @@ func run():
         assert requests.count(('normal','content-manifest.json'))==2,requests
         assert requests.count(('redirect-manifest','content-manifest.json'))==2,requests
         assert requests.count(('redirect-signature','content-manifest.sig'))==2,requests
-        assert all(not name.startswith('obj-') for scenario,name in requests if scenario != 'normal'),requests
+        assert all(not name.startswith('obj-') for scenario,name in requests if not scenario.startswith('bundle-') and scenario != 'normal'),requests
+        def payloads(scenario):
+            return [name for s,name in requests if s==scenario and (name==bundle_name or name.startswith('obj-'))]
+        assert payloads('bundle-good')==[bundle_name],requests
+        assert payloads('bundle-corrupt')==[bundle_name,changed_name],requests
+        assert payloads('bundle-missing')==[bundle_name,logic_name,changed_name],requests
+        print('HTTP_TRANSFER: one bundle payload request; tamper falls back only for the missing object; unavailable bundle falls back safely')
         print('HTTP_TRANSFER: both metadata redirects time out safely; 0 unchanged bytes transferred')
 if __name__=='__main__': run()

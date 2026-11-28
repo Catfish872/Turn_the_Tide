@@ -30,15 +30,18 @@ func sample()->void:
    s.steer(Vector2(207,562))
   57: s.touch(9,Vector2(121,591),false)
   84:
-   tap(UI.STREET_NPC[1]-Vector2(0,72))
+   s.hero.p=UI.STREET_NPC[1]+Vector2(-46,21)
+   tap(UI.station_hit(1).get_center())
    assert(s.harbor_tab==1)
-  142: tap(UI.nav_rect(0).get_center())
-  143: tap(UI.region_rect(4).get_center())
-  145: tap(UI.STREET_EXIT.get_center())
+  142:
+   tap(UI.STREET_EXIT.get_center())
+   s.hero.p=UI.TownNavigation.MAP_POSITION
+   tap(UI.INTERACT_BUTTON.get_center())
+  143: tap(UI.TownNavigation.town_rect(4).get_center())
   200:
-   tap(UI.STREET_NPC[0]-Vector2(0,76))
+   s.hero.p=UI.STREET_NPC[0]
+   tap(UI.station_hit(0).get_center())
    assert(s.harbor_tab==0 and s.harbor_region==4)
-  212: tap(UI.JOB_TOGGLE.get_center())
   257: tap(UI.JOB_CLAIM.get_center())
   294:
    assert(s.harbor.job_status("abbey_letters")=="claimed")

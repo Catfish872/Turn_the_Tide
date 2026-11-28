@@ -6,7 +6,8 @@ dest=$(realpath -m "${1:-build}")
 mkdir -p "$dest/content"
 python3 tools/build/validate_version.py "${RELEASE_TAG:-}"
 key=$(mktemp)
-trap 'rm -f "$key"' EXIT
+previous_dir=$(mktemp -d)
+trap 'rm -f "$key"; rm -rf "$previous_dir"' EXIT
 java tools/build/SignContent.java public "$key"
 cmp data/content_public_key.pem "$key"
 python3 tools/build/content_release.py platform .
@@ -17,10 +18,10 @@ python3 tests/test_content_runtime_mount.py "$dest/universal.apk"
 BASELINE_APK="$dest/universal.apk" python3 tests/test_content_transfer.py
 previous=()
 if [[ -n "${GH_TOKEN:-}" ]]; then
-  python3 tools/build/reuse_content_manifest.py . "$dest"
-  if [[ -f "$dest/previous.json" ]]; then previous=(--previous "$dest/previous.json"); fi
+  python3 tools/build/reuse_content_manifest.py . "$previous_dir"
+  if [[ -f "$previous_dir/previous.json" ]]; then previous=(--previous "$previous_dir/previous.json"); fi
 fi
-python3 tools/build/content_release.py build "$dest/universal.apk" "$dest/content" "${previous[@]}"
+python3 tools/build/content_release.py build "$dest/universal.apk" "$dest/content" --delta-output "$dest" "${previous[@]}"
 cp "$dest/content/content-manifest.json" "$dest/content-manifest.json"
 java tools/build/SignContent.java sign "$dest/content-manifest.json" "$dest/content/content-manifest.sig"
 openssl dgst -sha256 -verify data/content_public_key.pem -signature "$dest/content/content-manifest.sig" "$dest/content-manifest.json"

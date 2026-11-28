@@ -193,13 +193,28 @@ def publish_by_id(api,release,tag,current,files,prerelease):
             api.sleep(delay)  # next iteration reads ID before any retry
     raise Conflict('Publication retry budget exhausted')
 
+def stable_files(output):
+    files=[output/'universal.apk',output/'SHA256SUMS.txt',output/'content/content-manifest.json',output/'content/content-manifest.sig']
+    inventory=output/'stable-content-delta.txt'
+    if not inventory.is_file():
+        return files
+    names=inventory.read_text().splitlines()
+    if len(names)>1 or any(not re.fullmatch(r'delta-from-[1-9][0-9]{0,9}\.zip',name) or int(name[11:-4])>2100000000 for name in names):
+        raise Conflict('Invalid stable delta upload inventory')
+    for name in names:
+        archive=output/name
+        if not archive.is_file() or not 0<archive.stat().st_size<=256*1024*1024:
+            raise Conflict('Missing or oversized stable delta archive')
+        files.append(archive)
+    return files
+
 def main():
     output=Path(sys.argv[1]);repo=os.environ['GITHUB_REPOSITORY'];stable='--stable' in sys.argv[2:]
     tag=os.environ['RELEASE_TAG']+('' if stable else '-assets');current=os.environ['GITHUB_SHA'];token=os.environ['GH_TOKEN']
     if repo!='Catfish872/Turn_the_Tide' or not re.fullmatch(r'android-v[0-9]+\.[0-9]+\.[0-9]+(?:-assets)?',tag):raise Conflict('Unexpected release destination')
     api=API(repo,token);verify_only='--verify-only' in sys.argv[2:];publish='--publish' in sys.argv[2:];prerelease=not stable
     if stable:
-        files=[output/'universal.apk',output/'SHA256SUMS.txt',output/'content/content-manifest.json',output/'content/content-manifest.sig']
+        files=stable_files(output)
     else:
         names=(output/'content-upload-list.txt').read_text().splitlines()
         if len(names)!=len(set(names)) or not all(re.fullmatch(r'obj-[0-9a-f]{64}\.zip',n) for n in names):raise Conflict('Invalid upload inventory')

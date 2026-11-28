@@ -51,7 +51,17 @@ const AFFIXES: Dictionary = {
  "forge_boots":{"stats":{"move_speed":0.05,"fire_resist":8.0},"traits":{"doorstep":true}},
  "trapper_band":{"stats":{"physical_crit":0.03,"jump_power":0.08},"traits":{"bleed":0.08}},
  "monk_chain":{"stats":{"cast_speed":0.10,"intelligence":5.0,"magical_attack":6.0,"mp_regen":0.5}},
- "front_legs":{"stats":{"vitality":4.0,"bleed_resist":0.15},"traits":{"trap_guard":0.15}}
+ "front_legs":{"stats":{"vitality":4.0,"bleed_resist":0.15},"traits":{"trap_guard":0.15}},
+ "dock_tunic":{"stats":{"vitality":2.0,"chill_resist":0.05}},
+ "trail_ring":{"stats":{"hit_rate":0.02,"poison_resist":0.06}},
+ "rail_belt":{"stats":{"poise":2.0,"fire_resist":7.0}},
+ "beacon_bracelet":{"stats":{"hit_recovery":0.05,"ice_resist":8.0}},
+ "abyss_dock_belt":{"stats":{"physical_defense":3.0,"hit_recovery":0.04}},
+ "abyss_forest_ring":{"stats":{"poison_resist":0.14,"physical_crit":0.024}},
+ "abyss_iron_shoulder":{"stats":{"poise":4.0,"fire_resist":12.0}},
+ "abyss_frost_boots":{"stats":{"ice_resist":15.0,"chill_resist":0.12},"traits":{"doorstep":true}},
+ "abyss_abbey_chain":{"stats":{"light_resist":12.0,"magical_defense":8.0,"spirit":4.0}},
+ "abyss_banner_greaves":{"stats":{"vitality":3.0,"bleed_resist":0.16},"traits":{"trap_guard":0.12}}
 }
 const TRAIT_NAMES: Dictionary = {"doorstep":"穿过房门后，移动速度提高10%，持续4秒。","tide_cut":"每数次命中追加一次独立攻击伤害。","bleed":"命中有几率使目标出血3秒。","chill":"命中有几率使目标寒蚀2秒。","once_guard":"每次冒险一次：受到伤害降至30%生命以下，获得8秒防护。","trap_guard":"降低机关与环境伤害。"}
 

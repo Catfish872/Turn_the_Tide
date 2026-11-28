@@ -19,13 +19,19 @@ func sample()->void:
  t+=1
  match t:
   21: tap(Vector2(640,515))
-  112: tap(UI.nav_rect(1).get_center())
+  112:
+   s.hero.p=UI.STREET_NPC[1]
+   tap(UI.station_hit(1).get_center())
   157: tap(UI.row_rect(0).get_center())
   202: tap(UI.row_rect(3).get_center())
-  248: tap(UI.nav_rect(3).get_center())
+  248:
+   tap(UI.STREET_EXIT.get_center())
+   tap(UI.STREET_GEAR.get_center())
   330:
-   tap(UI.nav_rect(0).get_center())
-   tap(UI.route_rect(0).get_center())
+   tap(UI.STREET_EXIT.get_center())
+   s.hero.p=UI.station_position(3)
+   tap(UI.INTERACT_BUTTON.get_center())
+   tap(UI.TownNavigation.ENTER_BUTTON.get_center())
   420:
    for r in ["warehouse","watergate","hunt"]:
     for _repeat in range(P.Catalog.XP_SCALE):
@@ -39,9 +45,12 @@ func sample()->void:
     for _repeat in range(P.Catalog.XP_SCALE):
      assert(not s.harbor.complete(r,1,[]).is_empty())
    s.enter_harbor()
-   tap(UI.nav_rect(0).get_center())
-   tap(UI.region_rect(6).get_center())
-  596: tap(UI.nav_rect(2).get_center())
+   s.hero.p=UI.TownNavigation.MAP_POSITION
+   tap(UI.INTERACT_BUTTON.get_center())
+   tap(UI.TownNavigation.town_rect(6).get_center())
+  596:
+   s.hero.p=UI.STREET_NPC[2]
+   tap(UI.station_hit(2).get_center())
   682:
    s.start_adventure("abyss",0)
    s.room=s.route_length()

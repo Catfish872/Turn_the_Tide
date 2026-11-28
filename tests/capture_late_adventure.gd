@@ -27,9 +27,8 @@ func start()->void:
  assert(s.harbor.commit(save))
  s.harbor.buy("veteran_spear")
  s.harbor.buy("veteran_coat")
- s.phase="harbor"
- s.harbor_tab=0
  s.harbor_region=4
+ s.enter_harbor()
  physics_frame.connect(sample)
 func tap(at: Vector2)->void:
  s.touch(8,at,true)
@@ -37,12 +36,16 @@ func tap(at: Vector2)->void:
 func sample()->void:
  time+=1
  match time:
-  12: tap(UI.JOB_TOGGLE.get_center())
+  12:
+   s.hero.p=UI.STREET_NPC[0]
+   tap(UI.station_hit(0).get_center())
   64:
    tap(UI.JOB_CLAIM.get_center())
    assert(s.harbor.job_status("abbey_letters")=="claimed")
   94:
-   tap(UI.nav_rect(1).get_center())
+   tap(UI.STREET_EXIT.get_center())
+   s.hero.p=UI.STREET_NPC[1]
+   tap(UI.station_hit(1).get_center())
    tap(UI.detail_rect(UI.row_rect(0)).get_center())
    assert(s.harbor_compare=="dock_spear")
   170:

@@ -3,6 +3,8 @@
 import argparse, hashlib, io, json, os, re, subprocess, zipfile
 from pathlib import Path
 REPOSITORY = 'Catfish872/Turn_the_Tide'
+MAX_DELTA_BYTES = 256 * 1024 * 1024
+MAX_DELTA_ENTRY_BYTES = 64 * 1024 * 1024
 PROTECTED = ('scripts/content_store.gd', 'scripts/content_bootstrap.gd', 'scripts/content_save_guard.gd')
 EXCLUDED = {'content_bootstrap.tscn', 'content_bootstrap.tscn.remap', 'data/content_public_key.pem', 'data/content_platform.json', 'project.binary', 'project.godot', '.godot/extension_list.cfg', 'assets.sparsepck', '_cl_'}
 def digest(data): return hashlib.sha256(data).hexdigest()
@@ -70,13 +72,76 @@ def build(apk, output, previous=None):
     (output/'content-upload-list.txt').write_text('\n'.join(created)+'\n')
     return manifest
 
+def build_delta(objects, output, current, previous):
+    """Wrap the exact new object ZIPs in one optional, deterministic transfer."""
+    output.mkdir(parents=True,exist_ok=True)
+    upload_list=output/'stable-content-delta.txt'
+    upload_list.write_text('')
+    if previous is None:
+        return None
+    source=previous['version_code']
+    if type(source) is not int or not 0 < source < current['version_code'] <= 2100000000:
+        raise ValueError('Delta source must be an older Android version')
+    known={obj['sha256'] for obj in [previous['logic']]+previous['assets']}
+    members={}
+    for obj in [current['logic']]+current['assets']:
+        sha,size=obj['sha256'],obj['size']
+        if sha in known:
+            continue
+        if not re.fullmatch('[0-9a-f]{64}',sha) or type(size) is not int or size <= 0:
+            raise ValueError('Invalid delta object identity')
+        name='obj-'+sha+'.zip'
+        if name in members and members[name]!=(sha,size):
+            raise ValueError('Conflicting delta object identity: '+name)
+        members[name]=(sha,size)
+    if not members:
+        return None
+    # No extras, comments, descriptors or ZIP64: each entry has the 30-byte
+    # local and 46-byte central headers plus its ASCII filename in both.
+    expected_size=22+sum(76+2*len(name)+size for name,(_,size) in members.items())
+    if expected_size > MAX_DELTA_BYTES or any(size > MAX_DELTA_ENTRY_BYTES for _,size in members.values()):
+        print('Delta exceeds the client transfer budget; individual objects remain available')
+        return None
+    target=output/f'delta-from-{source}.zip'
+    temporary=target.with_suffix('.zip.tmp')
+    try:
+        with zipfile.ZipFile(temporary,'w',compression=zipfile.ZIP_STORED,allowZip64=False) as archive:
+            for name,(sha,size) in sorted(members.items()):
+                path=objects/name
+                if path.stat().st_size!=size:
+                    raise ValueError('Delta source size mismatch: '+name)
+                info=zipfile.ZipInfo(name,(1980,1,1,0,0,0))
+                info.compress_type=zipfile.ZIP_STORED
+                info.external_attr=0o100644<<16
+                info.file_size=size
+                digest=hashlib.sha256()
+                streamed=0
+                with path.open('rb') as source_file, archive.open(info,'w') as member:
+                    for block in iter(lambda:source_file.read(1024*1024),b''):
+                        streamed+=len(block)
+                        if streamed>size:
+                            raise ValueError('Delta source grew while reading: '+name)
+                        digest.update(block)
+                        member.write(block)
+                if streamed!=size or digest.hexdigest()!=sha:
+                    raise ValueError('Delta source digest mismatch: '+name)
+        if temporary.stat().st_size!=expected_size:
+            raise ValueError('Unexpected delta ZIP layout')
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    upload_list.write_text(target.name+'\n')
+    return target
+
 def main():
     p=argparse.ArgumentParser(); sub=p.add_subparsers(dest='command',required=True)
     a=sub.add_parser('platform'); a.add_argument('root',type=Path)
-    a=sub.add_parser('build'); a.add_argument('apk',type=Path); a.add_argument('output',type=Path); a.add_argument('--previous',type=Path)
+    a=sub.add_parser('build'); a.add_argument('apk',type=Path); a.add_argument('output',type=Path); a.add_argument('--previous',type=Path); a.add_argument('--delta-output',type=Path)
     args=p.parse_args()
     if args.command=='platform': (args.root/'data/content_platform.json').write_bytes(canonical(platform(args.root)))
     else:
         previous=json.loads(args.previous.read_text()) if args.previous else None
-        result=build(args.apk,args.output,previous); print(json.dumps({'version':result['version_name'],'objects':len(result['assets']),'logic_bytes':result['logic']['size']}))
+        result=build(args.apk,args.output,previous)
+        delta=build_delta(args.output,args.delta_output,result,previous) if args.delta_output else None
+        print(json.dumps({'version':result['version_name'],'objects':len(result['assets']),'logic_bytes':result['logic']['size'],'delta':delta.name if delta else None,'delta_bytes':delta.stat().st_size if delta else 0}))
 if __name__=='__main__': main()

@@ -3,8 +3,8 @@ const Progress=preload("res://world/harbor_progress.gd")
 const HUD=preload("res://world/battle_hud.gd")
 const Towns=preload("res://world/town_catalog.gd")
 const TownNavigation=preload("res://world/town_navigation.gd")
-const NAV:=["委托","商人","铁匠","装备","城门","世界地图"]
 const Catalog=preload("res://world/adventure_catalog.gd")
+const SELL_GEAR:=Rect2(791,486,175,43)
 const Salvage=preload("res://world/salvage_ui.gd")
 const SEARCH_BUTTON:=Salvage.SEARCH_BUTTON
 const BAG_BUTTON:=Rect2(747,28,111,42)
@@ -45,12 +45,8 @@ static func cache_icon(s,key:String,r:Rect2,modulate:Color=Color.WHITE)->bool:
  return true
 
 
-static func nav_rect(i: int)->Rect2:
- return Rect2(69+i*144,145,132,48)
 static func row_rect(i: int)->Rect2:
  return Rect2(483,239+i*55,664,48)
-static func route_rect(i: int)->Rect2:
- return Rect2(483,235+i*88,664,74)
 static func display(s,p: Vector2,txt: String,size: int,c:=HUD.IVORY)->void:
  HUD.write(s,p,txt,size,c)
 static func action(s,r: Rect2,txt: String,enabled:=true,accent:=false)->void:
@@ -84,41 +80,86 @@ static func street_people(s,foreground:bool)->void:
 static func backdrop(s)->void:
  var art:=TownNavigation.image_for(s.harbor_region)
  if art!=null:s.draw_texture_rect(art,Rect2(0,0,1280,720),false)
- s.draw_rect(Rect2(0,0,1280,205),Color("#10142170"))
- if s.harbor_tab>=0:s.draw_rect(Rect2(0,205,1280,515),Color("#1014218c"))
+ if s.harbor_tab>=0:
+  s.draw_rect(Rect2(0,0,1280,720),Color("#1114219c"))
 
 static func listed_routes(s)->Array:
  return TownNavigation.route_ids(s.harbor_region)
 
-static func region_rect(i: int)->Rect2:
- return Rect2(87+i%2*164,365+i/2*35,154,30)
-
-const JOB_TOGGLE:=Rect2(105,503,286,34)
 const JOB_CLAIM:=Rect2(884,505,221,55)
-const STREET_EXIT:=Rect2(1060,145,146,48)
+const STREET_EXIT:=Rect2(1104,28,105,49)
+const STREET_GEAR:=Rect2(750,28,105,49)
+const STREET_STATS:=Rect2(868,28,105,49)
+const STREET_JOURNAL:=Salvage.JOURNAL_BUTTON
 const STREET_NPC:=Towns.POSITIONS
+const SERVICES:=["委托事务所","杂货铺","铁匠作坊","城门","旅行路标"]
+const INTERACT_BUTTON:=Rect2(1012,623,200,55)
+const INTERACT_RADIUS:=109.0
+
+static func station_position(index:int,region:int=0)->Vector2:
+ if index<3:return STREET_NPC[index]
+ if index==3:return TownNavigation.street_gate_position(region)
+ return TownNavigation.MAP_POSITION
+
+static func nearest_station(s)->int:
+ var result:=-1
+ var best:=INTERACT_RADIUS*INTERACT_RADIUS
+ for i in SERVICES.size():
+  var distance:float=s.hero.p.distance_squared_to(station_position(i,s.harbor_region))
+  if distance<=best:
+   result=i
+   best=distance
+ return result
+
+static func station_hit(index:int,region:int=0)->Rect2:
+ var p:=station_position(index,region)
+ if index<3:return Rect2(p-Vector2(68,201),Vector2(136,254))
+ if index==3:return TownNavigation.street_gate_rect(region).grow(14.0)
+ return TownNavigation.MAP_SIGN.grow(14.0)
+
+static func interact(s,index:int=-1)->void:
+ if s.phase!="harbor" or s.harbor_tab>=0 or s.stat_page>=0 or s.supply_menu or s.journal_page>=0:return
+ var near:=nearest_station(s)
+ if near<0 or (index>=0 and near!=index):return
+ s.clear_combat_input()
+ s.hero.locomotion=Vector2.ZERO
+ s.harbor_tab=[0,1,2,4,5][near]
+ s.harbor_notice=""
 
 static func street(s)->void:
  backdrop(s)
- display(s,Vector2(69,76),HUB_NAMES[current_hub(s.harbor_region)],48)
- display(s,Vector2(74,114),"赤翎   等级 %d    ·    %d 金币"%[s.harbor.level(),s.harbor.state.gold],21,HUD.GOLD)
- for i in NAV.size():action(s,nav_rect(i),NAV[i])
- action(s,STREET_EXIT,"返回标题")
- TownNavigation.draw_gate_prop(s,Rect2(1047,342,175,187))
+ display(s,Vector2(69,70),HUB_NAMES[current_hub(s.harbor_region)],43)
+ display(s,Vector2(74,104),"赤翎   等级 %d    ·    %d 金币"%[s.harbor.level(),s.harbor.state.gold],19,HUD.GOLD)
+ action(s,STREET_GEAR,"装备")
+ action(s,STREET_STATS,"属性")
+ action(s,STREET_JOURNAL,"手记")
+ action(s,STREET_EXIT,"退出")
+ street_props(s,false)
  street_people(s,false)
- action(s,TownNavigation.GATE_BUTTON,"城门 · 副本",true,s.hero.p.distance_to(Towns.GATE_POSITION)<160)
- action(s,TownNavigation.MAP_BUTTON,"旅行路标",true)
- action(s,TownNavigation.TRAIN_BUTTON,"自由试招",true)
- display(s,Vector2(277,675),"走近居民按 E 交谈，也可点击入口。",18,HUD.BONE)
- var stick: Vector2=s.stick_at if s.stick_id!=-999 else Vector2(120,600)
- HUD.dial(s,stick,s.stick_now*37.0,s.stick_id!=-999)
+
+static func street_props(s,foreground:bool)->void:
+ if (TownNavigation.street_gate_position(s.harbor_region).y>s.hero.p.y)==foreground:TownNavigation.draw_street_gate(s)
+ if (TownNavigation.MAP_POSITION.y>s.hero.p.y)==foreground:TownNavigation.draw_sign(s)
 
 static func npc_labels(s)->void:
+ var near:=nearest_station(s)
  for i in STREET_NPC.size():
   var p:Vector2=STREET_NPC[i]
-  var near:bool=s.hero.p.distance_to(p)<148.0
-  action(s,Rect2(p.x-67,p.y+12,134,39),Towns.short_name(s.harbor_region,i),true,near)
-  display(s,p+Vector2(-57,72),["委托事务所","杂货铺","铁匠作坊"][i],16,HUD.GOLD)
+  HUD.write(s,p+Vector2(-78,30),Towns.short_name(s.harbor_region,i)+" · "+SERVICES[i],17,HUD.GOLD if i==near else HUD.IVORY,156,HORIZONTAL_ALIGNMENT_CENTER)
+ var g:=station_position(3,s.harbor_region)
+ HUD.write(s,g+Vector2(-65,29),"城门",18,HUD.GOLD if near==3 else HUD.IVORY,130,HORIZONTAL_ALIGNMENT_CENTER)
+ if near>=0:
+  var station:=station_position(near,s.harbor_region)
+  var marker:=station+Vector2(0,-225 if near<3 else (-205 if near==3 else -85))
+  HUD.badge(s,marker,8.0,HUD.GOLD,HUD.INK)
+  action(s,INTERACT_BUTTON,("交谈 · "+SERVICES[near] if near<3 else ("进入城门" if near==3 else "打开世界地图")),true,true)
+  display(s,Vector2(1016,609),"靠近后点按 / E",15,HUD.GOLD)
+ else:
+  display(s,Vector2(225,673),"走近居民、城门或旅行路标即可互动。",17,HUD.BONE)
+ if not s.harbor_notice.is_empty():
+  display(s,Vector2(225,637),s.harbor_notice,18,HUD.GOLD)
+ var stick:Vector2=s.stick_at if s.stick_id!=-999 else Vector2(120,600)
+ HUD.dial(s,stick,s.stick_now*37.0,s.stick_id!=-999)
 
 static func town(s)->void:
  backdrop(s)
@@ -127,16 +168,17 @@ static func town(s)->void:
  var town_name:String=HUB_NAMES[hub]
  display(s,Vector2(69,76),town_name,48)
  display(s,Vector2(74,114),"赤翎   等级 %d"%p.level(),21,HUD.GOLD)
- HUD.bevel(s,Rect2(804,45,403,63),12,INK,LINE)
- display(s,Vector2(829,81),"金币  %d     精铁  %d"%[p.state.gold,p.state.iron],24,HUD.GOLD)
- for i in NAV.size():
-  action(s,nav_rect(i),NAV[i],true,s.harbor_tab==i)
+ HUD.bevel(s,Rect2(718,33,360,59),12,INK,LINE)
+ display(s,Vector2(743,69),"金币  %d     精铁  %d"%[p.state.gold,p.state.iron],24,HUD.GOLD)
+ var section:String=["委托","杂货铺","铁匠作坊","装备","选择副本","世界地图"][s.harbor_tab]
+ display(s,Vector2(72,177),section,28,HUD.GOLD)
  action(s,STREET_EXIT,"返回街道")
  if s.harbor_tab==4:
   TownNavigation.gate(s)
   return
  if s.harbor_tab==5:
   TownNavigation.map_page(s)
+  if not s.harbor_notice.is_empty():display(s,Vector2(386,702),s.harbor_notice,17,HUD.GOLD)
   return
  HUD.bevel(s,Rect2(65,218,383,391),14,SHELL,LINE,1.5)
  HUD.bevel(s,Rect2(464,218,703,391),14,SHELL,LINE,1.5)
@@ -168,11 +210,11 @@ static func town(s)->void:
    var value:=0
    for key in p.state.cargo:
     cargo_n+=int(p.state.cargo[key])
-    value+=int(p.state.cargo[key])*int(Progress.CARGO[key].price)
+    value+=int(p.state.cargo[key])*int(Progress.cargo_info(key).price)
    display(s,Vector2(90,444),"收藏品 %d 件，值 %d 金币"%[cargo_n,value],19,HUD.GOLD)
    action(s,Rect2(105,507,286,43),"卖出收藏品",cargo_n>0)
    action(s,Rect2(105,459,286,42),"购买消耗品")
-   if int(p.state.cargo.get("plate",0))>0:
+   if p.iron_cargo_count()>0:
     action(s,Rect2(105,563,286,35),"拆解精铁锭",true,true)
    var stock: Array=p.available_stock()
    for i in stock.size():
@@ -183,10 +225,23 @@ static func town(s)->void:
     display(s,Vector2(90,370),"异界徽记 %d    深渊碎片 %d"%[p.state.crest,p.state.shard],18,HUD.GOLD)
     action(s,Rect2(107,428,290,46),"强化武器 +%d"%p.state.forge.get("weapon",0),true,true)
     action(s,Rect2(107,490,290,46),"强化上衣 +%d"%p.state.forge.get("coat",0))
-    action(s,Rect2(107,547,290,46),"切换到磐石套" if s.harbor_recipe_page==0 else "切换到裂界套",true,true)
    else:
     display(s,Vector2(90,369),"精铁来自普通副本。",18,HUD.BONE)
     display(s,Vector2(90,404),"配方随主线进度开放。",18,HUD.BONE)
+    var next_keys:Array=[]
+    for item_id in Catalog.UNLOCK_RECIPE:
+     var gate_id:String=Catalog.UNLOCK_RECIPE[item_id]
+     if not p.cleared(gate_id) or p.level()<int(Progress.ITEMS[item_id].level):next_keys.append(item_id)
+    next_keys.sort_custom(func(a,b):return int(Progress.ITEMS[a].level)<int(Progress.ITEMS[b].level))
+    for i in mini(2,next_keys.size()):
+     var item_id:String=next_keys[i]
+     var spec:Dictionary=Progress.ITEMS[item_id]
+     var gate_id:String=Catalog.UNLOCK_RECIPE[item_id]
+     display(s,Vector2(90,442+i*58),spec.name,18,HUD.GOLD)
+     HUD.write(s,Vector2(90,467+i*58),"%d 级 · 通关%s"%[spec.level,Progress.ROUTES[gate_id].name],16,HUD.BONE,337)
+   var page_count:int=p.recipe_page_count()
+   s.harbor_recipe_page=posmod(s.harbor_recipe_page,maxi(1,page_count))
+   if page_count>1:action(s,Rect2(107,547,290,46),"切换配方 %d/%d"%[s.harbor_recipe_page+1,page_count],true,true)
    var recipes: Array=p.available_recipes(s.harbor_recipe_page)
    for i in recipes.size():
     item_row(s,recipes[i],row_rect(i))
@@ -323,12 +378,17 @@ static func comparison(s)->void:
  if item.get("shard",0)>0:cost+=" · 碎片 %d"%item.shard
  if item.get("crest",0)>0:cost+=" · 徽记 %d"%item.crest
  display(s,Vector2(331,513),cost if not s.harbor.state.owned.has(key) else "已经拥有",17,HUD.BONE)
+ if s.harbor_owned and s.harbor.state.owned.has(key):
+  var wearing:bool=s.harbor.state.equipped.values().has(key)
+  var price:=Progress.gear_sale_price(key)
+  action(s,SELL_GEAR,"穿戴中" if wearing else ("确认出售 · %d 金"%price if s.harbor_sale_offer==key else "出售 · %d 金"%price),not wearing,s.harbor_sale_offer==key)
 
 static func inventory(s)->void:
  s.draw_rect(Rect2(0,0,1280,720),Color("#100c18d9"))
  HUD.bevel(s,Rect2(363,95,555,544),14,SHELL,HUD.BRASS)
  display(s,Vector2(393,146),"已拥有的装备",27,HUD.GOLD)
  action(s,Rect2(797,107,96,42),"关闭")
+ display(s,Vector2(392,625),s.harbor_notice if not s.harbor_notice.is_empty() else "点图标查看详情，也可出售未穿戴的装备。",16,HUD.BONE)
  var start: int=s.harbor_owned_page*8
  if s.harbor.state.owned.size()>8:
   action(s,Rect2(685,107,98,42),"换页")
@@ -341,7 +401,25 @@ static func touch_town(s,at: Vector2)->void:
   if compare_rows.size()>8 and Rect2(821,246,145,34).has_point(at):
    comparison_page=(comparison_page+1)%ceili(compare_rows.size()/8.0)
    return
-  if Rect2(861,171,105,43).has_point(at) or not Rect2(284,156,712,408).has_point(at):s.harbor_compare=""
+  if s.harbor_owned and SELL_GEAR.has_point(at):
+   var key:String=s.harbor_compare
+   if not s.harbor.state.owned.has(key) or s.harbor.state.equipped.values().has(key):return
+   if s.harbor_sale_offer!=key:
+    s.harbor_sale_offer=key
+    return
+   var sale:int=s.harbor.sell_gear(key)
+   if sale>0:
+    s.harbor_sale_offer=""
+    s.harbor_compare=""
+    s.harbor_owned_page=mini(s.harbor_owned_page,maxi(0,ceili(s.harbor.state.owned.size()/8.0)-1))
+    s.harbor_notice="已出售装备 · 金币 +%d"%sale
+   elif sale<0:
+    s.harbor_sale_offer=""
+    s.harbor_notice="保存失败，装备已保留"
+   return
+  if Rect2(861,171,105,43).has_point(at) or not Rect2(284,156,712,408).has_point(at):
+   s.harbor_compare=""
+   s.harbor_sale_offer=""
   return
  if s.harbor_owned:
   if Rect2(797,107,96,42).has_point(at):
@@ -353,6 +431,7 @@ static func touch_town(s,at: Vector2)->void:
    for i in range(mini(8,s.harbor.state.owned.size()-start)):
     var row:=Rect2(380,168+i*54,520,45)
     if detail_rect(row).has_point(at):
+     s.harbor_sale_offer=""
      s.harbor_compare=s.harbor.state.owned[start+i]
      return
     if row.has_point(at):
@@ -360,13 +439,8 @@ static func touch_town(s,at: Vector2)->void:
      s.harbor_owned=false
      break
   return
- for i in NAV.size():
-  if nav_rect(i).has_point(at):
-   s.harbor_tab=i
-   s.harbor_notice=""
-   return
  if STREET_EXIT.has_point(at):
-  if s.harbor_tab<0:s.phase="title"
+  if s.harbor_tab<0:s.leave_harbor()
   else:
    s.harbor_tab=-1
    s.harbor_commissions=false
@@ -376,14 +450,21 @@ static func touch_town(s,at: Vector2)->void:
   TownNavigation.touch(s,at)
   return
  if s.harbor_tab<0:
-  if TownNavigation.GATE_BUTTON.has_point(at):s.harbor_tab=4;return
-  if TownNavigation.MAP_BUTTON.has_point(at):s.harbor_tab=5;return
-  if TownNavigation.TRAIN_BUTTON.has_point(at):s.start_run();return
-  for i in STREET_NPC.size():
-   var p: Vector2=STREET_NPC[i]
-   if Rect2(p-Vector2(75,198),Vector2(150,260)).has_point(at):
-    s.harbor_tab=i
-    return
+  if STREET_GEAR.has_point(at):
+   s.clear_combat_input()
+   s.harbor_tab=3
+   s.harbor_notice=""
+  elif STREET_STATS.has_point(at):
+   s.clear_combat_input()
+   s.stat_page=0
+  elif STREET_JOURNAL.has_point(at):
+   s.clear_combat_input()
+   s.journal_page=clampi(s.harbor_region,0,Catalog.REGION_NAMES.size()-1)
+   s.journal_selection=""
+  elif INTERACT_BUTTON.has_point(at):interact(s)
+  else:
+   var near:=nearest_station(s)
+   if near>=0 and station_hit(near,s.harbor_region).has_point(at):interact(s,near)
   return
  match int(s.harbor_tab):
   0:
@@ -403,7 +484,7 @@ static func touch_town(s,at: Vector2)->void:
     if row_rect(i).has_point(at):
      s.harbor_notice=s.harbor.buy(stock[i])
      return
-   if Rect2(105,563,286,35).has_point(at) and int(s.harbor.state.cargo.get("plate",0))>0:
+   if Rect2(105,563,286,35).has_point(at) and s.harbor.iron_cargo_count()>0:
     s.harbor_notice=s.harbor.reclaim_iron()
     return
    if Rect2(105,507,286,52).has_point(at):
@@ -423,8 +504,8 @@ static func touch_town(s,at: Vector2)->void:
      s.harbor_notice=s.harbor.improve("weapon")
     elif Rect2(107,490,290,46).has_point(at):
      s.harbor_notice=s.harbor.improve("coat")
-    elif Rect2(107,547,290,46).has_point(at):
-     s.harbor_recipe_page=1-s.harbor_recipe_page
+   var pages:int=s.harbor.recipe_page_count()
+   if pages>1 and Rect2(107,547,290,46).has_point(at):s.harbor_recipe_page=(s.harbor_recipe_page+1)%pages
   3:
    if s.Supply.BUTTON_DEFENSIVE.has_point(at):
     s.supply_menu=true
@@ -481,7 +562,8 @@ static func result(s)->void:
  HUD.bevel(s,Rect2(402,188,476,401),17,SHELL,HUD.GOLD)
  var won: bool=s.phase=="journey_clear"
  var epic: bool=won and s.journey_result.get("drop","")=="moon_spear"
- var result_title: String=("史诗装备" if epic else ("安全撤离" if s.journey_route=="salvage" else "委托完成")) if won else ("结算待保存" if s.phase=="journey_retry" else "返回"+HUB_NAMES[current_hub(s.harbor_region)])
+ var deep_reward:Dictionary=s.journey_result.get("abyss_reward",{})
+ var result_title: String=("史诗装备" if epic else ("深渊挑战完成" if not deep_reward.is_empty() else ("安全撤离" if s.journey_route=="salvage" else "委托完成"))) if won else ("结算待保存" if s.phase=="journey_retry" else "返回"+HUB_NAMES[current_hub(s.harbor_region)])
  if epic:
   var age: float=float(s.journey_result_ticks)
   var glow:=1.0-smoothstep(21.0,112.0,age)
@@ -493,15 +575,30 @@ static func result(s)->void:
  var gain: Dictionary=s.journey_result
  if won:
   HUD.write(s,Vector2(402,334),"金币 +%d    精铁 +%d    经验 +%d"%[gain.gold,gain.iron,gain.xp],21,HUD.GOLD,476,HORIZONTAL_ALIGNMENT_CENTER)
-  if gain.drop!="":
+  var depth_item:String=deep_reward.get("item","")
+  if not depth_item.is_empty():
+   var prize:String=Progress.ITEMS[depth_item].name
+   if gain.drop!="":prize+="  ·  "+Progress.ITEMS[gain.drop].name
+   HUD.write(s,Vector2(402,377),prize,22,CARGO_COLORS[Progress.ITEMS[depth_item].rarity],476,HORIZONTAL_ALIGNMENT_CENTER)
+  elif gain.drop!="":
    HUD.write(s,Vector2(402,377),Progress.ITEMS[gain.drop].name,22,CARGO_COLORS[Progress.ITEMS[gain.drop].rarity],476,HORIZONTAL_ALIGNMENT_CENTER)
   var findings:PackedStringArray=[]
+  if int(gain.get("abyss_ticket",0))>0:
+   findings.append("当地深渊挑战书 +1")
+  if not deep_reward.is_empty():
+   findings.append("含深渊奖励：金币 %d、精铁 %d"%[deep_reward.gold,deep_reward.iron])
   if gain.cargo>0:
-   findings.append("带出收藏品 %d 件"%gain.cargo)
+   findings.append("收藏品 %d 件"%gain.cargo)
+  if not gain.get("loot_gear",[]).is_empty():
+   findings.append("带出装备 %d 件"%gain.loot_gear.size())
+  if int(gain.get("coin_pickups",0))>0:
+   findings.append("搜得金币 %d（已入账）"%gain.coin_pickups)
   if not gain.get("fragments",[]).is_empty():
    findings.append("手记收录 1 篇")
   if not findings.is_empty():
-   HUD.write(s,Vector2(402,405),"    ·    ".join(findings),19,HUD.IVORY,476,HORIZONTAL_ALIGNMENT_CENTER)
+   HUD.write(s,Vector2(414,399),"  ·  ".join(findings.slice(0,3)),16,HUD.IVORY,452,HORIZONTAL_ALIGNMENT_CENTER)
+  if findings.size()>3:
+   HUD.write(s,Vector2(414,422),"  ·  ".join(findings.slice(3)),15,HUD.IVORY,452,HORIZONTAL_ALIGNMENT_CENTER)
   if gain.get("shard",0)>0 or gain.get("crest",0)>0:
    HUD.write(s,Vector2(402,440),"深渊碎片 +%d    异界徽记 +%d"%[gain.shard,gain.crest],19,HUD.GOLD,476,HORIZONTAL_ALIGNMENT_CENTER)
   elif gain.get("captures",0)>0:

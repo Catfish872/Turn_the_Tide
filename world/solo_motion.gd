@@ -1,7 +1,7 @@
 extends RefCounted
 ## Sprite templates and their visual timing, separate from input and cooldowns.
 const PACKS := {
- "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4], "run_stride":[24,4], "run_entry":[5,4], "ground_sweep":[21,4],
+ "hero_recoil":[16,4], "thrust": [17, 4], "braced_sweep":[21,4], "sweep": [17, 4], "air": [17, 4], "dodge": [17, 4], "run": [16, 4], "run_registered":[16,4], "run_stride":[24,4], "run_entry":[5,4], "hero_ground_rig":[4,4], "ground_sweep":[21,4],
  "thrust_fx": [6, 3], "sweep_fx": [6, 3], "heavy_fx": [6, 3],
  "bramble_run":[16,4], "bramble_bite":[21,4], "abyss_lance":[21,4], "frost_dive":[22,4], "stone_walk":[16,4], "stone_stoop":[21,4], "chapel_cast":[22,4],
  "sentry_walk":[16,4], "crusher_walk":[16,4], "sentry_attack":[16,4], "crusher_attack":[16,4],
@@ -28,11 +28,6 @@ const MOVES := {
  "ritual_cast":["sweep","ritual",false],
 }
 const FX_END := 12
-# Full cycle covers two alternating steps, tied to actual ground travel.
-const HERO_STRIDE_PX:=218.0
-# Distance at each contact/compression/rise/push-off key, measured against
-# the planted boot rather than divided into equal-length airborne phases.
-const HERO_RUN_KEYS=[0.0,63.0,86.0,101.0,109.0,165.0,192.0,208.0,218.0]
 const REGIONAL_PACKS:={8:["bramble_run","bramble_bite"],10:["frost_dive","stone_walk","stone_stoop"],11:["chapel_cast"],13:["abyss_lance"]}
 static var frames:Dictionary={}
 static var core_preloaded:=false
@@ -41,7 +36,7 @@ static var missing:Dictionary={}
 static func load_pack(key:String)->void:
  if frames.has(key) or missing.has(key) or not PACKS.has(key):
   return
- var ext:="webp" if key in ["run_stride","run_entry","ground_sweep"] else "png"
+ var ext:="webp" if key in ["run_stride","run_entry","hero_ground_rig","ground_sweep"] else "png"
  var path:="res://assets/motion/%s.%s"%[key,ext]
  if not ResourceLoader.exists(path):
   missing[key]=true
@@ -65,7 +60,7 @@ static func load_packs()->void:
  if core_preloaded: return
  core_preloaded=true
  for key:String in PACKS:
-  if key not in ["run","run_registered","braced_sweep","bramble_run","bramble_bite","frost_dive","abyss_lance","stone_walk","stone_stoop","chapel_cast"]:
+  if key not in ["run","run_registered","run_stride","run_entry","braced_sweep","bramble_run","bramble_bite","frost_dive","abyss_lance","stone_walk","stone_stoop","chapel_cast"]:
    load_pack(key)
 
 static func warm_region(region:int)->void:
@@ -82,16 +77,43 @@ const RUN_SOLE_Y: Array[int] = [0,0,0,0,0,8,15,11,0,0,0,0,0,0,18,17]
 static func loop_index(phase: float) -> int:
  return mini(15, floori(fposmod(phase, 1.0)*16.0))
 
-static func hero_run_index(phase:float)->int:
- var distance:=fposmod(phase,1.0)*HERO_STRIDE_PX
- for i in range(1,HERO_RUN_KEYS.size()):
-  if distance<float(HERO_RUN_KEYS[i]):
-   var progress:float=inverse_lerp(HERO_RUN_KEYS[i-1],HERO_RUN_KEYS[i],distance)
-   return (i-1)*3+mini(2,floori(progress*3.0))
- return 23
+# These landmarks are in the 384 × 256 art cells, shared by both facings.
+const RUN_TORSO_PIVOT := Vector2(150.0,146.0)
+const RUN_THIGH_ROOT := Vector2(154.0,150.0)
+const RUN_THIGH_KNEE := Vector2(185.0,178.0)
+const RUN_SHIN_KNEE := Vector2(191.0,181.0)
+const RUN_SHIN_ANKLE := Vector2(205.0,223.0)
+const RUN_BOOT_ANKLE := Vector2(205.0,223.0)
+const RUN_BOOT_SOLE := Vector2(211.0,238.0)
 
-static func grounded_entry_index(weight:float)->int:
- return clampi(floori(smoothstep(.08,.67,weight)*5.0),0,4)
+static func hero_run_knee(hip: Vector2, ankle: Vector2, scale: float, bearing: float, demand: float) -> Vector2:
+ var delta:=ankle-hip
+ var length:=maxf(1.0,delta.length())
+ var axis:=delta/length
+ var flex:=maxf(0.0,1.0-pow(length/(96.0*scale),2.0))
+ return hip+delta*.49+Vector2(axis.y,-axis.x)*bearing*lerpf(13.0,25.0,demand)*scale*sqrt(flex)
+
+static func hero_rig_torso(hip: Vector2, scale: float, face: int, weight: float, swing: float) -> Transform2D:
+ var rotation:=float(face)*(lerpf(-.23,.018,weight)+swing*.00063*weight)
+ var pose:=Transform2D(rotation,Vector2(scale*face,scale),0.0,hip)
+ pose.origin-=pose.basis_xform(RUN_TORSO_PIVOT)
+ return pose
+
+static func hero_rig_boot(sole: Vector2, scale: float, bearing: float) -> Transform2D:
+ # A boot turns over several airborne ticks; its support transform is immutable.
+ var pose:=Transform2D(Vector2(scale*bearing,0.0),Vector2(0.0,scale),sole)
+ pose.origin-=pose.basis_xform(RUN_BOOT_SOLE)
+ return pose
+
+static func hero_rig_segment(a: Vector2, b: Vector2, source_a: Vector2, source_b: Vector2, width: float, face: int) -> Transform2D:
+ var reference:=source_b-source_a
+ var axis:=reference.normalized()
+ var target:=b-a
+ var longitudinal:=target/reference.length()
+ var lateral:=Vector2(-target.y,target.x).normalized()*width*float(face)
+ var basis_x:=longitudinal*axis.x-lateral*axis.y
+ var basis_y:=longitudinal*axis.y+lateral*axis.x
+ return Transform2D(basis_x,basis_y,a-basis_x*source_a.x-basis_y*source_a.y)
 
 static func walk_sole_offset(key: String, index: int) -> float:
  return float(RUN_SOLE_Y[index])*208.0/256.0 if key=="run" else 0.0

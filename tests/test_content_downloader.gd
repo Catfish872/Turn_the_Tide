@@ -62,6 +62,14 @@ func run() -> void:
 		release.assets.append({"name":name,"state":"uploaded","browser_download_url":base + name,"size":100})
 	var result := Updates.evaluate_release(release, local)
 	check(result.status == "available" and result.content_manifest == base + "content-manifest.json", "content-only release available")
+	var packed := release.duplicate(true)
+	packed.assets.append({"name":"delta-from-20903.zip","state":"uploaded","browser_download_url":base+"delta-from-20903.zip","size":123})
+	check(Updates.evaluate_release(packed, local).delta_bundle == {"base":20903,"size":123,"url":base+"delta-from-20903.zip"}, "only matching published base archive is selected")
+	packed.assets[-1].browser_download_url=base+"delta-from-20903.zip?external=1"
+	check(Updates.evaluate_release(packed, local).delta_bundle.is_empty(), "untrusted optional archive falls back to objects")
+	packed.assets[-1].browser_download_url=base+"delta-from-20903.zip"
+	packed.assets.append(packed.assets[-1].duplicate())
+	check(Updates.evaluate_release(packed, local).delta_bundle.is_empty(), "ambiguous optional archive falls back to objects")
 	var large := release.duplicate(true)
 	for index in range(700):
 		large.assets.append({"name":"obj-%064d.zip" % index, "description":"x".repeat(1600)})

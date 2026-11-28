@@ -1,5 +1,6 @@
 extends RefCounted
 const Stats=preload("res://world/character_stats.gd")
+const HeroGroundGait=preload("res://world/hero_ground_gait.gd")
 const Motion=preload("res://world/solo_motion.gd")
 const RAPID_IMPACTS := [
  [10,3,43,322,65,-14,100,22,0],
@@ -73,6 +74,7 @@ var prev_age := 0
 var locomotion := Vector2.ZERO
 var gait_travel := 0.0
 var prev_gait := 0.0
+var ground_gait: HeroGroundGait
 var walk_weight := 0.0
 var prev_walk_weight := 0.0
 var walking_lean:=0.0
@@ -134,6 +136,7 @@ var rush_stage := 0
 var rush_left := 0
 var aim_id := -1
 var turned := false
+var promoted_boss:=false
 var poise:=BREAK_MAX
 var broken_ticks:=0
 var boss_pattern:=0
@@ -164,7 +167,12 @@ func _init(serial: int, kind: String, pt: Vector2, health: int) -> void:
  hp_seen=health
  hp_trail=float(health)
  face=1 if kind=="hero" else -1
+ if kind=="hero":
+  ground_gait=HeroGroundGait.new()
+  ground_gait.reset(pt,face)
 func snapshot() -> void:
+ if ground_gait!=null and ground_gait.ready and p.distance_squared_to(ground_gait.last_root)>28.0*28.0:
+  ground_gait.reset(p,face)
  prev_p=p
  prev_z=z
  prev_move=move
@@ -188,18 +196,29 @@ func update_walk_weight() -> void:
  var goal:=smoothstep(.03,.72,speed_norm) if walking else 0.0
  walk_weight=move_toward(walk_weight,goal,.23 if walking else .16)
  walking_lean=lerpf(walking_lean,clampf(locomotion.x/366.0,-1.0,1.0)*.057 if walking else 0.0,.26)
+ if ground_gait!=null:
+  if move.is_empty() and z<.5 and vz<=0.0 and (ground_gait.ready or ground>=5):
+   ground_gait.tick(p,gait_travel>prev_gait,face)
+  else:
+   ground_gait.ready=false
 
 func invulnerable() -> bool:
  return inv>0 or (move=="dodge" and age<DODGE_I)
 
+func is_boss() -> bool:
+ return promoted_boss or type=="warden"
+
+func shot_lanes() -> Array[float]:
+ return [-70.0,0.0,70.0] if promoted_boss and type=="sentry" and boss_pattern%3==0 else [0.0]
+
 func super_armor() -> bool:
- if type=="warden":
+ if is_boss():
   return broken_ticks==0
  var span: Vector2i=ARMOR_WINDOWS.get(move,Vector2i.ZERO)
  return age>=span.x and age<span.y
 
 func is_broken() -> bool:
- return type=="warden" and broken_ticks>0
+ return is_boss() and broken_ticks>0
 
 func update_hp_display() -> void:
  if hp<hp_seen:

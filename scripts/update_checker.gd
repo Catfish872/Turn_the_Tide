@@ -7,6 +7,7 @@ signal state_changed(state: Dictionary)
 
 const Diag = preload("res://scripts/update_diagnostics.gd")
 const Store = preload("res://scripts/content_store.gd")
+const Delta = preload("res://scripts/content_delta.gd")
 const ContentDownloader = preload("res://scripts/content_downloader.gd")
 const AndroidUpdater = preload("res://scripts/android_updater.gd")
 const REPOSITORY := "Catfish872/Turn_the_Tide"
@@ -279,6 +280,19 @@ static func evaluate_release(release: Dictionary, metadata: Dictionary) -> Dicti
 		return _status("missing_asset", "发现新版本 %s，但尚未提供 universal.apk。" % candidate.version_name)
 	if matched > 1:
 		return _status("invalid_asset", "存在多个同名 APK 附件，无法安全选择。")
+	var delta_bundle := {}
+	var delta_name := "delta-from-%d.zip" % int(metadata.version_code)
+	var delta_matches := 0
+	for asset in assets:
+		if not asset is Dictionary or asset.get("name") != delta_name:
+			continue
+		delta_matches += 1
+		var bundle_url := str(asset.get("browser_download_url", ""))
+		var bundle_size: Variant = asset.get("size")
+		if asset.get("state") == "uploaded" and ContentDownloader.trusted_asset(bundle_url, tag, delta_name) and Store._integer(bundle_size, Delta.MAX_BUNDLE):
+			delta_bundle = {"base": int(metadata.version_code), "size": int(bundle_size), "url": bundle_url}
+	if delta_matches != 1:
+		delta_bundle.clear()
 	var notes: Variant = release.get("body", "")
 	if notes == null:
 		notes = ""
@@ -290,7 +304,7 @@ static func evaluate_release(release: Dictionary, metadata: Dictionary) -> Dicti
 	return {"status": "available", "message": "发现新版本 %s" % candidate.version_name,
 		"version_name": candidate.version_name, "version_code": candidate.version_code,
 		"tag": tag, "release_url": release_url, "download_url": download_url, "sha256": digest, "size": download_size,
-		"content_manifest": content_manifest, "content_signature": content_signature,
+		"content_manifest": content_manifest, "content_signature": content_signature, "delta_bundle": delta_bundle,
 		"release_notes": display_notes if not display_notes.is_empty() else "此版本未填写发布说明。"}
 
 func check_for_updates() -> void:

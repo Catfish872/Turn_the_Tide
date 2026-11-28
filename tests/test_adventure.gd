@@ -85,14 +85,15 @@ func run()->void:
   s.step(Vector2.ZERO)
  check(s.phase=="journey_lost" and s.harbor.state.gold==110 and s.harbor.level()==1,"a failed attempt leaves pre-dungeon gear affordable")
  tap(Vector2(640,516))
- tap(UI.nav_rect(1).get_center())
+ s.hero.p=UI.STREET_NPC[1]
+ tap(UI.station_hit(1).get_center())
  tap(UI.row_rect(0).get_center())
  tap(UI.row_rect(3).get_center())
  check(s.harbor.state.gold==24 and s.harbor.stat("atk")==4 and s.harbor.stat("hp")==24,"initial wallet covers both transition items")
  var reopened:=P.new(save_path)
  check(not reopened.blocked and JSON.stringify(reopened.state)==JSON.stringify(s.harbor.state),"merchant persists after reload")
  s.start_adventure("warehouse",0)
- check(s.hero.max_hp==228 and s.mobs[0].max_hp==56 and not s.action_unlocked("lift") and not s.action_unlocked("ult"),"real campaign equips bonuses, 25% early health and enforces skill gates")
+ check(s.hero.max_hp==228 and s.mobs[0].max_hp==84 and not s.action_unlocked("lift") and not s.action_unlocked("ult"),"real campaign equips bonuses, early health raised 50% from prior chapter baseline and enforces skill gates")
  s.start_adventure("warehouse",1)
  check(s.journey_rooms==[2,1,4,3,5],"alternate authored port path with fixed start and boss")
  for i in MAIN.size():
@@ -105,10 +106,10 @@ func run()->void:
   if not won:
    break
   if i==0:
-   check(not s.harbor.eligible("watergate") and s.harbor.state.xp==125,"first clear does not bypass the new XP pace")
+   check(not s.harbor.eligible("watergate") and s.harbor.state.xp==P.ROUTES.warehouse.xp,"first clear does not bypass the new XP pace")
    check(play_route(route,5),"real repeat clear from starter gear")
   # First clear of each route runs live; test replays use the same reward contract.
-  for n in range(P.Catalog.XP_SCALE):
+  for n in range(10):
    if s.harbor.level()>=LEVELS[i]:break
    s.harbor.complete(route,3,[])
   check(s.harbor.level()==LEVELS[i],"repeated clears reach intended campaign level "+str(LEVELS[i]))
@@ -187,6 +188,10 @@ func run()->void:
  check(s.journey_search_ticks>0,"search starts through touch in range")
  for i in s.SEARCH_TICKS+1:
   s.step(Vector2.ZERO)
+ for i in 300:UI.Salvage.tick_grid(s)
+ for entry in s.loot_source.duplicate():
+  if entry.kind=="cargo":s.take_loot(entry.id)
+ s.close_loot()
  check(s.loot_bag.size()==1 and not s.loot_bag[0].rect.intersects(Rect2i(6,7,1,1)),"real search places revealed cargo into the 7x8 bag")
  var key: String=s.loot_bag[0].key
  tap(UI.EXIT_BUTTON.get_center())

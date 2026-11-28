@@ -43,9 +43,9 @@ static func beam(s,p:Vector2)->void:
    if foe.hp<=0 or not in_beam(foe.p,foe.z,p,state.face):
     continue
    var before:int=foe.hp
-   foe.hp=maxi(0,foe.hp-(124 if foe.type=="warden" else 96))
+   foe.hp=maxi(0,foe.hp-(124 if foe.is_boss() else 96))
    foe.flash=8
-   if foe.type=="warden":
+   if foe.is_boss():
     s.damage_poise(foe,26)
    elif not foe.super_armor():
     foe.start("")

@@ -21,6 +21,11 @@ func search(s)->void:
  press(s,UI.SEARCH_BUTTON.get_center())
  assert(s.journey_search_ticks==s.SEARCH_TICKS)
  for i in s.SEARCH_TICKS:s.update_search()
+ assert(s.loot_overlay and UI.Salvage.chest_state(s,s.journey_search_index)==2)
+ for i in 360:UI.Salvage.tick_grid(s)
+ for entry in s.loot_source.duplicate():
+  if entry.kind in ["cargo","fragment"]:s.take_loot(entry.id)
+ s.close_loot()
 
 func run()->void:
  var s=Level.instantiate()
@@ -79,7 +84,7 @@ func run()->void:
  var next:=saved.complete("warehouse",0,[{"key":"","fragment":"warehouse"},{"key":"","fragment":"watergate"}])
  assert(next.fragments.is_empty() and next.cargo==0 and saved.state.fragments.size()==1)
  s.confirm()
- press(s,UI.Salvage.JOURNAL_BUTTON.get_center())
+ press(s,UI.STREET_JOURNAL.get_center())
  assert(s.journal_page==0)
  press(s,UI.Salvage.journal_row(0).get_center())
  assert(s.journal_selection=="warehouse")

@@ -1,16 +1,25 @@
 extends RefCounted
 ## Stable route ids, route layouts and difficulty multipliers.
-const XP_SCALE:=6
+const XP_SCALE:=6 # Legacy save conversion only.
+const ENEMY_HP_SCALE:=1.5
 const DIFFICULTIES:=[
- {"name":"普通","hp":1,"damage":1.0,"xp":1.0,"drop":1.0,"recovery":1.0,"pace":1.0},
- {"name":"冒险级","hp":2,"damage":1.18,"xp":1.5,"drop":1.5,"recovery":.86,"pace":1.08},
- {"name":"王者级","hp":3,"damage":1.38,"xp":2.0,"drop":2.0,"recovery":.73,"pace":1.16}]
+ {"name":"普通","hp":1,"damage":1.0,"xp":1.0,"gold":1.0,"drop":1.0,"recovery":1.0,"pace":1.0},
+ {"name":"冒险级","hp":2,"damage":1.18,"xp":1.5,"gold":1.35,"drop":1.5,"recovery":.86,"pace":1.08},
+ {"name":"王者级","hp":3,"damage":1.38,"xp":2.0,"gold":1.7,"drop":2.0,"recovery":.73,"pace":1.16}]
 const BOSSES:={
  "warehouse":"走私头目","watergate":"铜冠","salvage":"封仓巡卫","hunt":"棘牙哨长","marsh":"沼泽铁颚",
  "altar":"白鹿守灵","wolf_den":"荆棘猎王","rail":"断轨监工","forge":"赤炉巨匠","furnace":"封炉守卫",
  "bridge":"冻桥看守","beacon":"烽火督军","aerie":"霜牙","avalanche":"白崖石怪","priory":"执灯大祭司",
  "cathedral":"无钟主祭","citadel":"王旗守将","supply":"辎重指挥官","tomb":"古王残影","rift":"裂界守将",
  "abyss":"深渊看门人","ordeal":"破界审判官"}
+
+# Unlisted bosses keep their authored warden action sets (e.g. the wolf, drake or bell priest).
+const BOSS_ARCHETYPES:={
+ "warehouse":"raider","watergate":"guard","salvage":"guard","hunt":"raider",
+ "marsh":"crusher","altar":"guard","rail":"crusher","forge":"crusher",
+ "bridge":"guard","beacon":"sentry","avalanche":"crusher","priory":"sentry",
+ "supply":"crusher","tomb":"guard","rift":"crusher"
+}
 
 static func tier(difficulty:int)->Dictionary:
  return DIFFICULTIES[clampi(difficulty,0,DIFFICULTIES.size()-1)]
@@ -67,7 +76,26 @@ const REWARDS:= {
  "monk_chain":{"name":"百灯项链","slot":"necklace","rarity":2,"level":35,"hp":24,"guard":2,"price":70,"iron":3},
  "front_legs":{"name":"前线护腿","slot":"trousers","rarity":2,"level":45,"hp":35,"guard":2,"price":124,"iron":4}
 }
-const UNLOCK_RECIPE:={"oath_shoulder":"priory","forge_boots":"rail","trapper_band":"hunt","monk_chain":"aerie","front_legs":"cathedral"}
+const EXTRA_RECIPES:={
+ "dock_tunic":{"name":"防潮皮衣","slot":"coat","rarity":2,"level":4,"hp":28,"guard":3,"price":47,"iron":3},
+ "trail_ring":{"name":"石纹指环","slot":"ring","rarity":2,"level":8,"hp":15,"guard":1,"price":48,"iron":3},
+ "rail_belt":{"name":"矿监铆带","slot":"belt","rarity":2,"level":20,"hp":24,"guard":2,"price":72,"iron":4},
+ "beacon_bracelet":{"name":"烽台腕扣","slot":"bracelet","rarity":2,"level":28,"hp":25,"guard":2,"price":82,"iron":4}
+}
+const REGIONAL_DROPS:=[
+ "abyss_dock_belt","abyss_forest_ring","abyss_iron_shoulder",
+ "abyss_frost_boots","abyss_abbey_chain","abyss_banner_greaves"
+]
+const REGIONAL_REWARDS:={
+ "abyss_dock_belt":{"name":"沉锚束带","slot":"belt","rarity":3,"level":1,"hp":14,"guard":2,"price":0},
+ "abyss_forest_ring":{"name":"空枝誓环","slot":"ring","rarity":3,"level":5,"hp":23,"guard":2,"price":0},
+ "abyss_iron_shoulder":{"name":"暗炉肩铠","slot":"shoulder","rarity":3,"level":15,"hp":26,"guard":3,"price":0},
+ "abyss_frost_boots":{"name":"冻影铁靴","slot":"boots","rarity":3,"level":25,"hp":32,"guard":2,"price":0},
+ "abyss_abbey_chain":{"name":"失辉念珠","slot":"necklace","rarity":3,"level":35,"hp":34,"guard":3,"price":0},
+ "abyss_banner_greaves":{"name":"折旗护腿","slot":"trousers","rarity":3,"level":45,"hp":41,"guard":3,"price":0}
+}
+const REGIONAL_ODDS:=[28,40,55]
+const UNLOCK_RECIPE:={"dock_tunic":"watergate","trail_ring":"hunt","rail_belt":"rail","beacon_bracelet":"bridge","oath_shoulder":"priory","forge_boots":"rail","trapper_band":"hunt","monk_chain":"aerie","front_legs":"cathedral"}
 const ELITES:=["hunt","forge","aerie","bell","siege","tomb","rift","abyss","ordeal"]
 
 static func route_book(base: Dictionary)->Dictionary:
@@ -86,8 +114,15 @@ static func route_book(base: Dictionary)->Dictionary:
    alternate.append(art_id)
   out[row[0]]={"name":row[1],"level":row[2],"requires":row[3],"goal":first,
     "rooms":[direct,alternate],
-    "gold":120+zone*30 if row[2]<50 else 125,"iron":3+zone/2,"xp":legacy_xp_floor(first)-legacy_xp_floor(row[2]) if not optional else (120 if row[2]<50 else 0),"region":zone,"pattern":row[6],
+    "iron":3+zone/2,"region":zone,"pattern":row[6],
     "optional":optional}
+ for id in out:
+  var spec:Dictionary=out[id]
+  var lv:int=spec.level
+  var goal:int=spec.get("goal",0)
+  var clears:=6 if lv<5 else (7 if lv<25 else (8 if lv<40 else 9))
+  spec.xp=ceili(float(xp_floor(goal)-xp_floor(lv))/clears) if goal>lv else (roundi(xp_to_next(lv)*.42) if lv<50 else 0)
+  if lv>=5:spec.gold=110+lv*7+int(spec.get("region",0))*12
  return out
 
 static func item_book(base: Dictionary)->Dictionary:
@@ -98,10 +133,27 @@ static func item_book(base: Dictionary)->Dictionary:
   if row[2]=="coat":
    out[row[0]].guard=roundi(row[5]/8.0)+1
  out.merge(REWARDS,true)
+ out.merge(EXTRA_RECIPES,true)
+ out.merge(REGIONAL_REWARDS,true)
  return out
 
 static func xp_floor(lv: int)->int:
- return legacy_xp_floor(lv)*XP_SCALE
+ var total:=0
+ for l in range(1,clampi(lv,1,50)):
+  total+=xp_to_next(l)
+ return total
+
+static func xp_to_next(lv:int)->int:
+ return 540+lv*48+lv*lv*8
+
+static func upgrade_legacy_xp(xp:int)->int:
+ for lv in range(50,0,-1):
+  var low:=legacy_xp_floor(lv)*XP_SCALE
+  if xp<low:continue
+  if lv==50:return xp_floor(50)
+  var high:=legacy_xp_floor(lv+1)*XP_SCALE
+  return xp_floor(lv)+mini(xp_to_next(lv)-1,floori(float(xp-low)/(high-low)*xp_to_next(lv)))
+ return 0
 
 static func legacy_xp_floor(lv: int)->int:
  if lv<=1:return 0

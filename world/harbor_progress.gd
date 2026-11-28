@@ -72,7 +72,7 @@ var blocked:=false
 func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
  path=save_path
  if path!=SAVE_PATH and legacy_path==PREVIOUS_SAVE_PATH: legacy_path=""
- state={"schema":2,"gold":110,"iron":0,"xp":0,"owned":[],"equipped":{},"clears":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{}}
+ state={"schema":2,"xpCurve":2,"gold":110,"iron":0,"xp":0,"owned":[],"equipped":{},"clears":{},"cargo":{},"shard":0,"crest":0,"forge":{},"pity":{},"claimed":{},"fragments":{}}
  if path.is_empty():
   return
  var source:=path
@@ -93,14 +93,17 @@ func _init(save_path:=SAVE_PATH,legacy_path: String=PREVIOUS_SAVE_PATH)->void:
  for k in ["clears","cargo","forge","pity"]:
   for id in restored[k]:
    restored[k][id]=int(restored[k][id])
- if int(restored.schema)==1:
-  restored.xp=mini(Catalog.xp_floor(50),int(restored.xp)*Catalog.XP_SCALE)
+ if int(restored.get("xpCurve",0))!=2:
+  var legacy_xp:=int(restored.xp)*(Catalog.XP_SCALE if int(restored.schema)==1 else 1)
+  restored.xp=Catalog.upgrade_legacy_xp(legacy_xp)
   restored.schema=2
+  restored["xpCurve"]=2
   if not commit(restored):
    blocked=true
    state=restored # The original file stays intact if migration cannot write.
    return
  restored.schema=2
+ restored["xpCurve"]=2
  state=restored
 
 static func whole(v: Variant)->bool:
@@ -109,6 +112,7 @@ static func whole(v: Variant)->bool:
 static func valid(v: Variant)->bool:
  if not v is Dictionary or (v.get("schema",0)!=1 and v.get("schema",0)!=2):
   return false
+ if v.has("xpCurve") and v.xpCurve!=2:return false
  if v.has("supplies") and not Supply.valid(v.supplies):return false
  if v.has("lastTown") and (not whole(v.lastTown) or int(v.lastTown)>6):return false
  for key in ["gold","iron","xp","shard","crest"]:
@@ -129,7 +133,22 @@ static func valid(v: Variant)->bool:
   if not ROUTES.has(route) or not whole(v.clears[route]):
    return false
  for item in v.cargo:
-  if not CARGO.has(item) or not whole(v.cargo[item]):
+  if not valid_cargo_key(item) or not whole(v.cargo[item]):
+   return false
+ var tickets:Variant=v.get("abyssTickets",{})
+ if not tickets is Dictionary:return false
+ for region in tickets:
+  if not region is String or not region.is_valid_int() or str(int(region))!=region or int(region)<0 or int(region)>=Catalog.REGIONAL_DROPS.size() or not whole(tickets[region]) or int(tickets[region])>9:
+   return false
+ var nonce:Variant=v.get("abyssNonce",0)
+ if not whole(nonce):return false
+ if v.has("abyssEntry"):
+  var entry:Variant=v.abyssEntry
+  if not entry is Dictionary:return false
+  var seed_value:Variant=entry.get("seed",-1)
+  if not (seed_value is int or seed_value is float) or seed_value<0 or seed_value>1000000000 or seed_value!=floorf(float(seed_value)):
+   return false
+  if not abyss_route_supported(str(entry.get("route",""))) or not whole(entry.get("rank",-1)) or int(entry.rank)>2 or not whole(entry.get("nonce",-1)) or int(entry.nonce)!=int(nonce) or int(nonce)<1:
    return false
  var fragments:Variant=v.get("fragments",{})
  if not fragments is Dictionary:return false
@@ -219,16 +238,29 @@ func available_stock()->Array:
    stock.append(row[0])
  return stock
 
+const RECIPE_PAGE_SIZE:=6
+
 func available_recipes(page: int=-1)->Array:
- var out: Array=["heron_spear"]
- if level()>=50:
-  var tab0: Array=["crosswind_spear","rift_cuirass","rift_ring","rift_belt","moon_spear"]
-  var tab1: Array=["bulwark_coat","bulwark_ring","bulwark_belt"]
-  return tab0+tab1 if page==-1 else (tab0 if page==0 else tab1)
+ var regional:Array=["heron_spear"]
  for key in Catalog.UNLOCK_RECIPE:
   if cleared(Catalog.UNLOCK_RECIPE[key]) and level()>=ITEMS[key].level:
-   out.append(key)
+   regional.append(key)
+ var pages:Array=[]
+ if level()>=50:
+  pages.append(["crosswind_spear","rift_cuirass","rift_ring","rift_belt","moon_spear"])
+  pages.append(["bulwark_coat","bulwark_ring","bulwark_belt"])
+ for i in range(0,regional.size(),RECIPE_PAGE_SIZE):
+  pages.append(regional.slice(i,i+RECIPE_PAGE_SIZE))
+ if page>=0:return pages[clampi(page,0,pages.size()-1)]
+ var out:Array=[]
+ for set_page in pages:out.append_array(set_page)
  return out
+
+func recipe_page_count()->int:
+ var unlocked:=1
+ for key in Catalog.UNLOCK_RECIPE:
+  if cleared(Catalog.UNLOCK_RECIPE[key]) and level()>=ITEMS[key].level:unlocked+=1
+ return ceili(float(unlocked)/RECIPE_PAGE_SIZE)+(2 if level()>=50 else 0)
 
 func skill_allowed(key: String)->bool:
  return level()>=int(SKILL_LEVELS.get(key,99))
@@ -344,27 +376,86 @@ static func incoming_scale(route: String)->float:
  var lv:=int(ROUTES[route].level)
  return .66 if lv<=3 else (1.25 if route=="ordeal" else minf(1.10,.75+lv*.007))
 
-func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0,difficulty:=0)->Dictionary:
+static func abyss_route_supported(route:String)->bool:
+ return ROUTES.has(route) and route!="salvage" and int(ROUTES[route].get("region",0))<Catalog.REGIONAL_DROPS.size()
+
+func abyss_tickets(region:int)->int:
+ return int(state.get("abyssTickets",{}).get(str(region),0))
+
+func abyss_available(route:String)->bool:
+ return abyss_route_supported(route) and eligible(route) and abyss_tickets(int(ROUTES[route].get("region",0)))>0
+
+static func abyss_ticket_price(region:int)->int:
+ return 26+9*clampi(region,0,Catalog.REGIONAL_DROPS.size()-1)
+
+func buy_abyss_ticket(region:int)->String:
+ if region<0 or region>=Catalog.REGIONAL_DROPS.size() or not ROUTES.keys().any(func(route):return abyss_route_supported(route) and int(ROUTES[route].get("region",0))==region and eligible(route)):
+  return "这一区域的深渊尚未开放"
+ if abyss_tickets(region)>=9:return "此地深渊挑战书已达 9 张"
+ var price:=abyss_ticket_price(region)
+ if int(state.gold)<price or int(state.iron)<2:return "兑换需要 %d 金币与 2 精铁"%price
+ var next:=state.duplicate(true)
+ var tickets:Dictionary=next.get("abyssTickets",{})
+ tickets[str(region)]=abyss_tickets(region)+1
+ next["abyssTickets"]=tickets
+ next["gold"]-=price
+ next["iron"]-=2
+ return "已兑换当地深渊挑战书" if commit(next) else "保存失败，未扣除材料"
+
+func begin_abyss(route:String,seed_value:int,difficulty:int)->int:
+ if not abyss_available(route) or seed_value<0 or seed_value>1000000000:
+  return 0
+ var region:=str(int(ROUTES[route].get("region",0)))
+ var next:=state.duplicate(true)
+ var nonce:=int(next.get("abyssNonce",0))+1
+ next.abyssTickets[region]=int(next.abyssTickets[region])-1
+ next["abyssNonce"]=nonce
+ next["abyssEntry"]={"route":route,"seed":seed_value,"rank":clampi(difficulty,0,2),"nonce":nonce}
+ return nonce if commit(next) else 0
+
+static func abyss_loot_roll(route:String,seed_value:int)->int:
+ var rng:=RandomNumberGenerator.new()
+ rng.seed=seed_value^int(route.hash())^2647113
+ return rng.randi_range(0,99)
+
+func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0,difficulty:=0,abyss_nonce:=0)->Dictionary:
  if not eligible(route):
   return {}
  var spec: Dictionary=ROUTES[route]
+ var region:=int(spec.get("region",0))
+ var tier_index:=clampi(difficulty,0,2)
+ var abyss_reward:Dictionary={}
+ var reservation:Dictionary=state.get("abyssEntry",{})
+ if abyss_nonce>0 and (int(reservation.get("nonce",0))!=abyss_nonce or reservation.get("route","")!=route or int(reservation.get("seed",-1))!=seed_value or int(reservation.get("rank",-1))!=tier_index):
+  return {}
  var first:=not cleared(route)
- # XP repeats earn a smaller payout until the main route's level gate is reached.
- var repeat_rate:=.15 if level()<int(spec.get("goal",0)) else .45
- var gold:=int(spec.gold) if first else roundi(float(spec.gold)*repeat_rate)
+ var gold:=clear_gold(route,tier_index)
  var iron:=int(spec.iron) if first else mini(2,int(spec.iron))
- if first and route=="citadel":
-  gold+=230 # One-time transition credit for both level-50 blue pieces.
+ iron+=tier_index
  if detour:
   gold+=35
   iron+=2
  var recovered:=clampi(captures,0,5) if route=="supply" else 0
  gold+=recovered*34
- var tier_index:=clampi(difficulty,0,2)
- var rank:=Catalog.tier(tier_index)
- var xp:=clampi(roundi(float(spec.xp)*float(rank.xp)),0,maxi(0,Catalog.xp_floor(50)-int(state.xp)))
+ var xp:=clear_xp(route,tier_index)
  var before_level:=level()
  var next:=state.duplicate(true)
+ var tickets:Dictionary=next.get("abyssTickets",{})
+ var ticket_reward:=0
+ if abyss_nonce>0:
+  var special:String=Catalog.REGIONAL_DROPS[region]
+  var unique_found:bool=not next.owned.has(special) and abyss_loot_roll(route,seed_value)<int(Catalog.REGIONAL_ODDS[tier_index])
+  if unique_found:next.owned.append(special)
+  var abyss_gold:=20+6*region+7*tier_index
+  var abyss_iron:=2+tier_index
+  gold+=abyss_gold
+  iron+=abyss_iron
+  abyss_reward={"item":special if unique_found else "","gold":abyss_gold,"iron":abyss_iron}
+  next.erase("abyssEntry")
+ elif abyss_route_supported(route) and abyss_tickets(region)<9 and (first or (int(state.clears.get(route,0))+1)%3==0):
+  tickets[str(region)]=abyss_tickets(region)+1
+  ticket_reward=1
+ if not tickets.is_empty():next["abyssTickets"]=tickets
  var dropped:=""
  if route=="watergate" and first:
   dropped="warden_clasp"
@@ -376,14 +467,23 @@ func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0
   dropped="rift_ring"
  elif route!="salvage" and posmod(seed_value,[8,6,4][tier_index])==0 and not next.owned.has("brass_ring"):
   dropped="brass_ring"
- if dropped!="" and not next.owned.has(dropped):
-  next.owned.append(dropped)
+ if dropped!="":
+  if next.owned.has(dropped):dropped=""
+  else:next.owned.append(dropped)
  var fragment_recovered:Array[String]=[]
  var cargo_count:=0
+ var loot_gear:Array[String]=[]
+ var loot_iron:=0
  var fragments:Dictionary=next.get("fragments",{})
  for entry in bag:
   var key:String=entry.get("key","")
-  if CARGO.has(key):
+  var kind:String=entry.get("kind","cargo")
+  if kind=="gear" and ITEMS.has(key) and not next.owned.has(key):
+   next.owned.append(key)
+   loot_gear.append(key)
+  elif kind=="material":
+   loot_iron+=clampi(int(entry.get("amount",0)),0,20)
+  if kind=="cargo" and valid_cargo_key(key):
    next.cargo[key]=int(next.cargo.get(key,0))+1
    cargo_count+=1
   var fragment:String=entry.get("fragment","")
@@ -396,7 +496,7 @@ func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0
  next.shard=int(next.shard)+shards
  next.crest=int(next.crest)+crests
  next.gold=int(next.gold)+gold
- next.iron=int(next.iron)+iron
+ next.iron=int(next.iron)+iron+loot_iron
  next.xp=int(next.xp)+xp
  next.clears[route]=int(next.clears.get(route,0))+1
  if not commit(next):
@@ -406,13 +506,13 @@ func complete(route: String,seed_value: int,bag: Array,detour:=false,captures:=0
  for key in SKILL_LEVELS:
   if before_level<int(SKILL_LEVELS[key]) and after_level>=int(SKILL_LEVELS[key]):
    skills.append(key)
- return {"gold":gold,"iron":iron,"xp":xp,"difficulty":tier_index,"drop":dropped,"cargo":cargo_count,"fragments":fragment_recovered,"shard":shards,"crest":crests,"captures":recovered,"skills":skills}
+ return {"gold":gold,"iron":iron+loot_iron,"xp":xp,"loot_gear":loot_gear,"difficulty":tier_index,"drop":dropped,"cargo":cargo_count,"fragments":fragment_recovered,"shard":shards,"crest":crests,"captures":recovered,"skills":skills,"abyss_reward":abyss_reward,"abyss_ticket":ticket_reward}
 
 func sell_cargo()->int:
  var gross:=0
  var next:=state.duplicate(true)
  for key in state.cargo:
-  gross+=int(CARGO[key].price)*int(state.cargo[key])
+  gross+=int(cargo_info(key).price)*int(state.cargo[key])
  if gross==0:
   return 0
  next.gold=int(next.gold)+gross
@@ -420,12 +520,21 @@ func sell_cargo()->int:
  return gross if commit(next) else -1
 
 func reclaim_iron()->String:
- var n:=int(state.cargo.get("plate",0))
- if n<=0:return "尚未带回精铁锭"
+ var n:=0
  var next:=state.duplicate(true)
+ for key in state.cargo:
+  if key.get_slice("@",0)=="plate":
+   n+=int(state.cargo[key])
+   next.cargo.erase(key)
+ if n<=0:return "尚未带回精铁锭"
  next.iron+=n*2
- next.cargo.erase("plate")
  return "拆得 %d 份精铁"%(n*2) if commit(next) else "保存失败，精铁锭已保留"
+
+func iron_cargo_count()->int:
+ var n:=0
+ for key in state.cargo:
+  if key.get_slice("@",0)=="plate":n+=int(state.cargo[key])
+ return n
 
 static func bag_place(bag: Array,key: String)->bool:
  if not CARGO.has(key):
@@ -438,3 +547,95 @@ static func bag_place(bag: Array,key: String)->bool:
     bag.append({"key":key,"rect":box})
     return true
  return false
+
+func clear_xp(route:String,difficulty:int)->int:
+ var spec:Dictionary=ROUTES[route]
+ var lv:=level()
+ var gap:=maxi(0,lv-maxi(int(spec.level)+2,int(spec.get("goal",0))))
+ var rate:=maxf(.02,pow(.75,gap))
+ var xp:=roundi(float(spec.xp)*float(Catalog.tier(difficulty).xp)*rate)
+ return clampi(xp,0,maxi(0,Catalog.xp_floor(50)-int(state.xp)))
+
+func clear_gold(route:String,difficulty:int)->int:
+ var spec:Dictionary=ROUTES[route]
+ var rate:=1.0 if not cleared(route) else (.45 if level()>=int(spec.get("goal",0)) else .32)
+ var base:=roundi(float(spec.gold)*rate*float(Catalog.tier(difficulty).gold))
+ return base+(230 if route=="citadel" and not cleared(route) else 0)
+
+static func cargo_key(key:String,lv:int)->String:
+ return key+"@"+str(lv) if lv>=5 else key
+
+static func valid_cargo_key(key:String)->bool:
+ if CARGO.has(key):return true
+ var parts:=key.split("@")
+ if parts.size()!=2 or not CARGO.has(parts[0]) or not parts[1].is_valid_int():return false
+ var level_id:=int(parts[1])
+ return level_id>=5 and level_id<=50 and str(level_id)==parts[1]
+
+static func cargo_info(key:String)->Dictionary:
+ var parts:=key.split("@")
+ var row:Dictionary=CARGO.get(parts[0],{})
+ if row.is_empty() or parts.size()==1:return row
+ var out:=row.duplicate()
+ out.price=roundi(float(row.price)*(1.0+int(parts[1])*.043))
+ return out
+
+static func gear_sale_price(key:String)->int:
+ var item:Dictionary=ITEMS[key]
+ var lv:=int(item.get("level",1))
+ return maxi(roundi(float(item.get("price",0))*.30),8+lv*2+int(item.rarity)*9)
+
+func sell_gear(key:String)->int:
+ if not state.owned.has(key) or state.equipped.values().has(key):
+  return 0
+ var next:=state.duplicate(true)
+ var price:=gear_sale_price(key)
+ next.owned.erase(key)
+ next.gold=int(next.gold)+price
+ return price if commit(next) else -1
+
+func collect_coins(amount:int)->bool:
+ if amount<1:return false
+ var next:=state.duplicate(true)
+ next.gold=int(next.gold)+amount
+ return commit(next)
+
+static func chest_drop_odds(difficulty:int)->int:
+ return roundi(20*float(Catalog.tier(difficulty).drop))
+
+func chest_loot(route:String,seed_value:int,room_index:int,chest_index:int,risk:bool,boss:bool,difficulty:int,bag:Array)->Array:
+ var spec:Dictionary=ROUTES[route]
+ var lv:int=spec.level
+ var rank:=clampi(difficulty,0,2)
+ var rng:=RandomNumberGenerator.new()
+ rng.seed=seed_value ^ (room_index*853659317) ^ ((chest_index+1)*575557187) ^ (2081677 if boss else 0)
+ var out:Array=[]
+ var cargo:=cache_item(seed_value,room_index,chest_index,risk or boss,rank)
+ var cargo_value:=cargo_info(cargo_key(cargo,lv))
+ out.append({"key":cargo_key(cargo,lv),"name":cargo_value.name,"icon":cargo,"kind":"cargo","rarity":cargo_value.rarity,"size":cargo_value.size,"value":cargo_value.price})
+ if boss or rng.randi_range(0,99)<[44,62,80][rank]:
+  var coins:=roundi((rng.randi_range(8,16)+lv*.64)*float(Catalog.tier(rank).gold)*(2.25 if boss else 1.0))
+  out.append({"key":"coins","name":"散落金币","kind":"coin","rarity":1,"size":Vector2i.ONE,"amount":coins,"value":coins})
+ if boss or rng.randi_range(0,99)<[32,48,64][rank]:
+  var amount:=1+int(boss or rank==2)
+  out.append({"key":"iron","name":"精铁","kind":"material","icon":"plate","rarity":1,"size":Vector2i.ONE,"amount":amount,"value":0})
+ if rng.randi_range(0,99)<(chest_drop_odds(rank)+15 if boss else chest_drop_odds(rank)):
+  var candidates:Array[String]=[]
+  for key in ITEMS:
+   var item:Dictionary=ITEMS[key]
+   var item_level:=int(item.get("level",1))
+   if item_level>lv+4 or item_level<maxi(1,lv-11) or state.owned.has(key) or bag.any(func(e):return e.get("key","")==key):
+    continue
+   # Exclusive challenge/set rewards retain their original sources.
+   if (lv<4 and item_level>3) or Catalog.REGIONAL_REWARDS.has(key) or item.has("shard") or item.has("crest") or key=="warden_clasp":
+    continue
+   candidates.append(key)
+  candidates.sort()
+  if not candidates.is_empty():
+   var key:String=candidates[rng.randi_range(0,candidates.size()-1)]
+   var item:Dictionary=ITEMS[key]
+   var size:=Vector2i(2,1) if item.slot=="weapon" else (Vector2i(2,2) if item.slot in ["coat","trousers"] else Vector2i.ONE)
+   out.append({"key":key,"name":item.name,"kind":"gear","slot":item.slot,"rarity":item.rarity,"size":size,"value":gear_sale_price(key)})
+ if Journal.FRAGMENTS.has(route) and not state.get("fragments",{}).has(route) and not boss and out.size()<5:
+  out.append({"key":"","name":"手记残页","kind":"fragment","fragment":route,"rarity":0,"size":Vector2i.ONE,"value":0})
+ return out

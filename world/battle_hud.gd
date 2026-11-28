@@ -59,7 +59,7 @@ static func echo(s)->void:
 static func health_target(s,f,portrait: Texture2D)->void:
  if f==null:
   return
- var boss: bool=f.type=="warden"
+ var boss: bool=f.is_boss()
  var width:=424.0 if boss else 330.0
  var origin:=Vector2(86,53)
  var kick: float=float(f.hp_kick)

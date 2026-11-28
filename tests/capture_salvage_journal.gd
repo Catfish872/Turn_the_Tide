@@ -40,21 +40,23 @@ func sample()->void:
  age+=1
  match age:
   24:tap(UI.SEARCH_BUTTON.get_center())
-  89:
-   assert(stage.journey_search_index==1)
+  95:assert(stage.loot_overlay and stage.loot_shows_source)
+  205:
+   tap(UI.Salvage.LootPanel.TAKE_ALL.get_center())
+   tap(UI.BAG_CLOSE.get_center())
    assert(stage.journey_fragments==["warehouse"] and stage.mobs.any(func(m):return m.hp>0))
-  121:tap(UI.BAG_BUTTON.get_center())
-  175:
+  237:tap(UI.BAG_BUTTON.get_center())
+  276:
    tap(UI.BAG_CLOSE.get_center())
    while stage.room<stage.route_length():stage.next_room()
    quiet_wave()
    stage.finish_run()
    assert(stage.journey_result.fragments==["warehouse"])
-  231:
+  307:
    stage.confirm()
-   tap(UI.Salvage.JOURNAL_BUTTON.get_center())
+   tap(UI.STREET_JOURNAL.get_center())
    assert(stage.journal_page>=0)
-  312:
+  368:
    stage.queue_free()
    await process_frame
    print("SALVAGE JOURNAL CAPTURE PASS")
