@@ -163,7 +163,41 @@ func run()->void:
  HUD.touch_town(stage,HUD.REWARD_CONFIRM.get_center())
  check(profile.job_status("sluice_rescue")=="claimed" and profile.state.owned.has(choices[1]) and not profile.state.owned.has(choices[2]),"tap confirm grants only the chosen piece")
  check(profile.gear_amount(choices[0])==1 and profile.state.equipped==before_reward.equipped and profile.state.gold==int(before_reward.gold)+620,"no duplicate or auto-equip, money is paid once")
+ # Same task, different save: display, comparison and delivery share one class resolver.
+ var knight_path:="user://commission_knight_%d.json"%Time.get_ticks_usec()
+ var knight:=P.new(knight_path,"",1)
+ check(knight.commit(before_reward.duplicate(true)),"knight uses the same completed commission fixture")
+ var knight_options:Array=knight.commission_job("sluice_rescue").reward_choices
+ check(knight_options[0]!=choices[0] and P.item_category(knight_options[0])=="重甲" and knight_options[2]==choices[2],"class armor changes; accessory does not")
+ check(knight.claim_job("sluice_rescue",choices[0]).contains("请选择") and knight.job_status("sluice_rescue")=="ready","wrong-class reward is rejected without consuming claim")
+ stage.harbor=knight
+ stage.enter_harbor()
+ stage.harbor_tab=0
+ stage.set_meta("commission_selected",5)
+ HUD.touch_town(stage,HUD.JOB_CLAIM.get_center())
+ HUD.touch_town(stage,HUD.reward_row(0).get_center())
+ HUD.touch_town(stage,HUD.REWARD_COMPARE.get_center())
+ check(stage.harbor_compare==knight_options[0],"knight compares the heavy item actually offered")
+ HUD.touch_town(stage,Vector2(913,192))
+ HUD.touch_town(stage,HUD.REWARD_CONFIRM.get_center())
+ var knight_reload:=P.new(knight_path,"",1)
+ check(not knight_reload.blocked and knight_reload.state.commissionRewards.get("sluice_rescue")==knight_options[0] and knight_reload.state.owned.has(knight_options[0]),"heavy reward survives reload and preserves exact reward identity")
+ check(knight_reload.gear_amount(choices[0])==int(choices[0] in before_reward.owned),"claim does not grant the light version")
+ DirAccess.remove_absolute(knight_path)
+ stage.harbor=profile
+ for region in range(7):
+  for job in P.Jobs.list_for(region):
+   var source:Array=job.get("reward_choices",[])
+   var resolved:Array=knight.commission_job(job.id).get("reward_choices",[])
+   for i in source.size():
+    var before:Dictionary=P.ITEMS[source[i]]
+    var after:Dictionary=P.ITEMS[resolved[i]]
+    check(after.slot==before.slot and after.rarity==before.rarity and after.level==before.level,"reward preserves slot, tier and level "+job.id)
+    check(P.item_category(resolved[i])=="重甲" if before.slot in P.ARMOR_SLOTS else source[i]==resolved[i],"every regional reward resolves its armor group "+job.id)
  var saved_reward:=profile.state.duplicate(true)
+ var old_knight:=P.new("","",1)
+ check(old_knight.commit(saved_reward.duplicate(true)),"already-claimed light armor remains valid in legacy knight saves")
+
  check(not profile.claim_job("sluice_rescue",choices[2]).begins_with("获得") and profile.state==saved_reward,"already claimed reward cannot be paid twice or swapped")
  reload_checks(profile)
  regional_mechanics(stage)

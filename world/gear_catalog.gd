@@ -33,6 +33,16 @@ const ACCESSORY_RESISTANCES:={
 const ARMOR_DEFENSE:={"布甲":.72,"皮甲":.88,"轻甲":1.0,"重甲":1.20,"板甲":1.25}
 const ARMOR_SLOTS_WEIGHT:={"coat":1.65,"trousers":1.22,"shoulder":.94,"belt":.75,"boots":.82}
 
+static func weapon_label(key:String)->String:
+ for weapon in WEAPON_DATA:
+  if weapon[0]==key:return weapon[1]
+ return ""
+
+static func armor_label(key:String)->String:
+ for armor in ARMOR_DATA:
+  if armor[0]==key:return armor[1]
+ return ""
+
 static func armor_primary(material:String)->String:
  return "intelligence" if material in ["布甲","板甲"] else "strength"
 

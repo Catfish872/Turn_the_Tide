@@ -24,7 +24,33 @@ func kit(profile:P,band:int,rank:int,material:String,variant:int,slots:Array)->v
   state.equipped[s]=id
  check(profile.commit(state),"setting up valid equipped items")
 
+func class_equipment_paths()->void:
+ for row in [[0,"spear","light","长枪","轻甲"],[1,"greatsword","heavy","巨剑","重甲"]]:
+  var career:int=row[0]
+  var profile:=P.new("","",career)
+  check(profile.class_rule().weapons==[row[3]] and profile.class_rule().mastery==row[4],"equipment permission and mastery use the catalog labels")
+  for band in A.LEVELS.size():
+   profile.state.xp=P.Catalog.xp_floor(A.LEVELS[band])
+   var stock:=profile.available_stock()
+   var recipes:=profile.available_recipes()
+   check(stock.all(profile.weapon_matches_class) and recipes.all(profile.weapon_matches_class),"merchant and forge never list off-class weapons")
+   for slot:String in P.SLOTS:
+    var kind:String=row[1] if slot=="weapon" else (row[2] if slot in P.ARMOR_SLOTS else "accessory")
+    var blue:=A.key(band,1,slot,kind)
+    var purple:=A.key(band,2,slot,kind)
+    check(blue in stock and profile.can_wear(blue),"merchant offers the compatible blue piece "+blue)
+    check(purple in recipes and profile.can_wear(purple),"forge offers the compatible purple piece "+purple)
+   if band==6:
+    var weapon_variant:=1 if career==0 else 0
+    check(profile.recipes_for(5,1)[0]==A.key(band,5,"weapon",row[1],weapon_variant),"forge preserves existing variant or falls back to the same class weapon")
+    check(profile.recipes_for(5,1)[1]==A.key(band,5,"coat",row[2],1),"alternate endgame armor is preserved")
+  var authored_weapon:=A.key(6,4,"weapon","spear",1)
+  check(P.reward_item_for(authored_weapon,career)==A.key(6,4,"weapon",row[1],1 if career==0 else 0),"commission weapon templates use the same variant resolver")
+  check(("moon_spear" in profile.available_recipes())==(career==0),"named terminal exchange remains intact for its intended class")
+  check("bulwark_coat" in profile.available_recipes(),"named armor recipes remain available without mastery")
+
 func run()->void:
+ class_equipment_paths()
  var variants:=0
  var p:=P.new("")
  var art_size:=Vector2i(112,112)

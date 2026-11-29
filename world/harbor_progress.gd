@@ -13,15 +13,29 @@ const SLOT_NAMES := ["武器","上衣","下装","头肩","腰带","鞋","手镯"
 const WEAPONS := ["长枪","战戟","太刀","巨剑","拳套","法杖"]
 const ARMORS := ["布甲","皮甲","轻甲","重甲","板甲"]
 const Enhance=preload("res://world/enhancement.gd")
-const CLASS_RULE := {"id":"red_plume","weapons":["长枪"],"mastery":"轻甲"}
-const KNIGHT_RULE := {"id":"iron_ridge","weapons":["巨剑"],"mastery":"重甲"}
+# Stable class IDs are also used by save filenames. Equipment policy lives here;
+# labels are derived from the gear catalog rather than maintained separately.
+const CLASS_EQUIPMENT := {
+ 0:{"id":"red_plume","weapon":"spear","armor":"light"},
+ 1:{"id":"iron_ridge","weapon":"greatsword","armor":"heavy"}
+}
 var class_id:=0
+
+static func equipment_rule(career:int)->Dictionary:
+ return CLASS_EQUIPMENT.get(career,CLASS_EQUIPMENT[0])
+
 func class_rule()->Dictionary:
- return KNIGHT_RULE if class_id==1 else CLASS_RULE
+ var rule:=equipment_rule(class_id)
+ return {"id":rule.id,"weapons":[Armory.weapon_label(rule.weapon)],"mastery":Armory.armor_label(rule.armor)}
+
 func weapon_key()->String:
- return "greatsword" if class_id==1 else "spear"
-func armor_key()->String:
- return "heavy" if class_id==1 else "light"
+ return equipment_rule(class_id).weapon
+
+static func class_gear_key(career:int,band:int,rank:int,slot:String,variant:int=0)->String:
+ var rule:=equipment_rule(career)
+ var kind:String=rule.weapon if slot=="weapon" else (rule.armor if slot in ARMOR_SLOTS else "accessory")
+ var candidate:=Armory.key(band,rank,slot,kind,variant)
+ return candidate if ITEMS.has(candidate) else Armory.key(band,rank,slot,kind)
 const ARMOR_SLOTS := ["coat","trousers","shoulder","belt","boots"]
 const ARMOR_OVERRIDES := {"leather_coat":"皮甲","dock_boots":"皮甲","warden_clasp":"重甲","bulwark_coat":"板甲","bulwark_belt":"板甲","iron_coat":"重甲","forge_boots":"重甲","frost_coat":"布甲"}
 const BASE_ITEMS := {
@@ -285,7 +299,14 @@ static func valid(v: Variant)->bool:
  var chosen:Variant=v.get("commissionRewards",{})
  if not chosen is Dictionary:return false
  for id in chosen:
-  if not claimed.has(id) or not Jobs.by_id(id).get("reward_choices",[]).has(chosen[id]):return false
+  if not claimed.has(id) or not chosen[id] is String:return false
+  var job:=Jobs.by_id(id)
+  # Prior characters may already have claimed a light-armor reward. Keep the
+  # historical item ID valid while new claims are checked for the active class.
+  var history:Array=job.get("reward_choices",[]).duplicate()
+  for career in CLASS_EQUIPMENT:
+   history.append_array(reward_choices_for(job,career))
+  if chosen[id] not in history:return false
  for k in ["forge","pity"]:
   var box: Variant=v.get(k,{})
   if not box is Dictionary:return false
@@ -385,8 +406,28 @@ static func job_goal(job:Dictionary)->String:
   "feat":return str(job.task)
   _:return str(job.get("task","通关"+place))
 
-func claim_job(key:String,choice:String="")->String:
+# Generated rewards use the authored item as a template for level, slot,
+# rarity and variant. Named rewards and accessories retain their identity.
+static func reward_item_for(key:String,career:int)->String:
+ var item:Dictionary=ITEMS.get(key,{})
+ if not key.begins_with("armory_") or item.is_empty():return key
+ var slot:String=item.slot
+ if slot!="weapon" and slot not in ARMOR_SLOTS:return key
+ return class_gear_key(career,int(item.band),int(item.rarity),slot,int(key.get_slice("_",5)))
+
+static func reward_choices_for(job:Dictionary,career:int)->Array:
+ return job.get("reward_choices",[]).map(func(key):return reward_item_for(str(key),career))
+
+func commission_job(key:String)->Dictionary:
  var job:=Jobs.by_id(key)
+ if not job.has("reward_choices") and not job.has("reward_gear"):return job
+ var resolved:=job.duplicate()
+ if job.has("reward_choices"):resolved.reward_choices=reward_choices_for(job,class_id)
+ if job.has("reward_gear"):resolved.reward_gear=reward_item_for(str(job.reward_gear),class_id)
+ return resolved
+
+func claim_job(key:String,choice:String="")->String:
+ var job:=commission_job(key)
  if job.is_empty() or job_status(key)!="ready":
   return "这份委托还不能交付"
  var choices:Array=job.get("reward_choices",[])
@@ -444,8 +485,8 @@ func available_stock(page:int=-1)->Array:
    if row[5]==Armory.LEVELS[band]:stock.append(row[0])
  for rank in [0,1]:
   for slot in SLOTS:
-   stock.append(Armory.key(band,rank,slot,weapon_key() if slot=="weapon" else (armor_key() if slot in ARMOR_SLOTS else "accessory")))
- if class_id==1:stock=stock.filter(func(id):return ITEMS[id].slot!="weapon" or item_category(id)=="巨剑")
+   stock.append(class_gear_key(class_id,band,rank,slot))
+ stock=stock.filter(weapon_matches_class)
  if page<0:return stock
  var start:=posmod(page,ceili(stock.size()/float(STOCK_PAGE_SIZE)))*STOCK_PAGE_SIZE
  return stock.slice(start,start+STOCK_PAGE_SIZE)
@@ -460,8 +501,7 @@ func recipes_for(rank:int,variant:int=0)->Array:
  var band:=Armory.band_for(level())
  if rank==2 or (band==6 and rank in [4,5]):
   for slot in SLOTS:
-   var kind:=weapon_key() if slot=="weapon" else (armor_key() if slot in ARMOR_SLOTS else "accessory")
-   out.append(Armory.key(band,rank,slot,kind,0 if class_id==1 and slot=="weapon" else variant))
+   out.append(class_gear_key(class_id,band,rank,slot,variant))
  return out
 
 func recipe_pages()->Array:
@@ -469,17 +509,18 @@ func recipe_pages()->Array:
  for key in Catalog.UNLOCK_RECIPE:
   if int(ITEMS[key].rarity)>=2 and cleared(Catalog.UNLOCK_RECIPE[key]) and level()>=ITEMS[key].level:
    regional.append(key)
+ regional=regional.filter(weapon_matches_class)
  var pages:Array=[]
  for rank in ([2,4,5] if level()>=50 else [2]):
   for variant in (2 if rank>=4 else 1):
    var batch:=recipes_for(rank,variant)
-   if class_id==1:batch=batch.filter(func(id):return ITEMS.has(id))
    var tier:String={2:"紫装",4:"终局遗珍",5:"终局史诗"}[rank]
    if rank>=4:tier+=(" · 断潮" if variant==0 else " · 踏云")
    pages.append({"label":tier+" · 武器防具","keys":batch.slice(0,6)})
    pages.append({"label":tier+" · 首饰","keys":batch.slice(6,9)})
  if level()>=50:
-  pages.append({"label":"终局兑换","keys":["crosswind_spear","rift_cuirass","rift_ring","rift_belt","moon_spear"]})
+  var exchange:Array=["crosswind_spear","rift_cuirass","rift_ring","rift_belt","moon_spear"]
+  pages.append({"label":"终局兑换","keys":exchange.filter(weapon_matches_class)})
   pages.append({"label":"终局兑换 · 磐石","keys":["bulwark_coat","bulwark_ring","bulwark_belt"]})
  for i in range(0,regional.size(),RECIPE_PAGE_SIZE):
   pages.append({"label":"地区旧配方","keys":regional.slice(i,i+RECIPE_PAGE_SIZE)})
@@ -559,10 +600,13 @@ static func item_category(key: String)->String:
  if slot in ARMOR_SLOTS:return str(ITEMS[key].get("armor_type",ARMOR_OVERRIDES.get(key,"轻甲")))
  return SLOT_NAMES[SLOTS.find(slot)]
 
+func weapon_matches_class(key:String)->bool:
+ return ITEMS.has(key) and (ITEMS[key].slot!="weapon" or item_category(key)==Armory.weapon_label(weapon_key()))
+
 func can_wear(key:String)->bool:
  if not ITEMS.has(key) or is_stored(key):return false
  var item:Dictionary=ITEMS[key]
- return level()>=int(item.get("level",1)) and (item.slot!="weapon" or class_rule().weapons.has(item_category(key)))
+ return level()>=int(item.get("level",1)) and weapon_matches_class(key)
 
 func equip(key: String)->String:
  if not state.owned.has(key) or not can_wear(key):

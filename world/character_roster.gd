@@ -17,7 +17,7 @@ func _init(save_folder:String="user://saves")->void:
   profiles[2]=Progress.new(knight_path,"",1)
  for id in range(1,LAST_SLOT+1):
   if profiles.has(id):continue
-  for career in [0,1]:
+  for career:int in Progress.CLASS_EQUIPMENT:
    var file:=extra_path(id,career)
    if FileAccess.file_exists(file):
     profiles[id]=Progress.new(file,"",career)
@@ -43,7 +43,7 @@ func first_free(career:int)->int:
  return 0
 
 func create(career:int)->int:
- if career not in [0,1]:return 0
+ if not Progress.CLASS_EQUIPMENT.has(career):return 0
  var id:=first_free(career)
  if id==0:return 0
  var file:=extra_path(id,career)
@@ -51,8 +51,8 @@ func create(career:int)->int:
  if id==1+career and not FileAccess.file_exists(original+".deleted"):file=original
  var profile:=Progress.new(file,"",career)
  var initial:=profile.state.duplicate(true)
- if career==1:
-  var starter:String=Progress.Armory.key(0,0,"weapon","greatsword")
+ if career!=0:
+  var starter:=Progress.class_gear_key(career,0,0,"weapon")
   initial.owned=[starter]
   initial.gearCopies[starter]=1
   initial.equipped.weapon=starter

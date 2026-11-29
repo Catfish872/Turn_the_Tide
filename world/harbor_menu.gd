@@ -584,7 +584,7 @@ static func commission_board(s)->void:
   action(s,JOB_PREV,"上一页",first>0)
   action(s,JOB_NEXT,"下一页",first+JOB_PAGE_SIZE<jobs.size())
   HUD.write(s,Vector2(180,616),"%d / %d"%[first/JOB_PAGE_SIZE+1,ceili(float(jobs.size())/JOB_PAGE_SIZE)],16,HUD.BONE,151,HORIZONTAL_ALIGNMENT_CENTER)
- var row:Dictionary=jobs[index]
+ var row:Dictionary=s.harbor.commission_job(jobs[index].id)
  var status:String=s.harbor.job_status(row.id)
  var hue:=commission_hue(status)
  var tag:=Rect2(1010,241,121,31)
@@ -626,7 +626,7 @@ static func commission_board(s)->void:
   HUD.write(s,Vector2(503,608),reward_text,16,CARGO_COLORS[item_rank],626)
  action(s,JOB_CLAIM,("选择奖励" if row.has("reward_choices") else "交付委托") if status=="ready" else JOB_STATUS[status],status=="ready",status=="ready")
  var reward_job:=str(s.get_meta("commission_reward",""))
- if not reward_job.is_empty():draw_commission_reward(s,Progress.Jobs.by_id(reward_job))
+ if not reward_job.is_empty():draw_commission_reward(s,s.harbor.commission_job(reward_job))
 
 static func close_commission_reward(s)->void:
  s.set_meta("commission_reward","")
@@ -636,7 +636,7 @@ static func reward_row(i:int)->Rect2:
  return Rect2(512,326+i*68,606,58)
 
 static func touch_commission_reward(s,at:Vector2)->void:
- var job:=Progress.Jobs.by_id(str(s.get_meta("commission_reward","")))
+ var job:Dictionary=s.harbor.commission_job(str(s.get_meta("commission_reward","")))
  if REWARD_BACK.has_point(at) or not REWARD_PANEL.has_point(at):
   close_commission_reward(s)
   return
