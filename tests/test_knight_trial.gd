@@ -4,6 +4,23 @@ const Fight=preload("res://world/stage.gd")
 const Knight=preload("res://world/knight_combat.gd")
 const Choreography=preload("res://world/knight_motion.gd")
 const Fighter=preload("res://world/fighter.gd")
+class DrawProbe:
+ var render_fraction:=1.0
+ var tick:=0
+ var knight_camera_offset:=Vector2(3,-2)
+ var origin:=Vector2.ZERO
+ var scale:=Vector2.ONE
+ var sprite_origin:=Vector2.ZERO
+ var sprite_scale:=Vector2.ONE
+ func draw_set_transform(at:Vector2, _angle:float=0.0, size:Vector2=Vector2.ONE)->void:
+  origin=at
+  scale=size
+ func draw_texture_rect(_texture:Texture2D, _rect:Rect2, _tile:bool, _light:Color)->void:
+  sprite_origin=origin
+  sprite_scale=scale
+ func draw_polyline(_points:PackedVector2Array, _color:Color, _width:float, _smooth:bool)->void:
+  pass
+
 var errors:=0
 var checks:=0
 
@@ -34,6 +51,19 @@ func run()->void:
  check(Knight.SLOTS.size()==s.Pad.size()-3,"eight active skill slots; attack, jump and defense separate")
  check(Knight.run_pose(Knight.RUN_LEAD)==0 and Knight.run_pose(Knight.RUN_LEAD+Knight.RUN_PERIOD)==0,"run cycle wraps from first contact to same contact")
  check(Knight.run_pose(Knight.RUN_LEAD+Knight.RUN_PERIOD*.51)==4,"opposite leg starts the second half of the stride")
+ var probe:=DrawProbe.new()
+ s.hero.p=Vector2(410,510)
+ s.hero.face=1
+ s.hero.snapshot()
+ check(Choreography.draw(probe,s.hero,Color.WHITE) and probe.sprite_scale==Vector2.ONE,"combat idle uses the matched knight sprite scale")
+ check(probe.sprite_origin==s.hero.p+probe.knight_camera_offset and probe.origin==probe.knight_camera_offset,"idle anchors at the feet and restores the camera transform")
+ s.hero.p=Vector2(410,570)
+ s.hero.face=-1
+ s.hero.z=45
+ s.hero.snapshot()
+ var near_scale:=1.0+(570.0-510.0)*.00094
+ check(Choreography.draw(probe,s.hero,Color.WHITE) and probe.sprite_scale.is_equal_approx(Vector2(-near_scale,near_scale)),"mirrored airborne pose keeps depth scaling and aspect ratio")
+ check(probe.sprite_origin==s.hero.p-Vector2(0,45)+probe.knight_camera_offset,"rescaling preserves the airborne foot anchor")
  for key in Knight.SLOTS:
   s.start_run()
   s.mobs.clear()

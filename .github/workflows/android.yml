@@ -37,7 +37,7 @@ jobs:
         if: >-
           ${{ startsWith(github.ref, 'refs/tags/android-v') ||
               (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish) ||
-              (github.event_name == 'push' && github.ref == 'refs/heads/release/android-v0.1.29') ||
+              (github.event_name == 'push' && github.ref == 'refs/heads/release/android-v0.1.30') ||
               (startsWith(github.ref, 'refs/heads/release/android-v') && vars.ANDROID_RELEASE_ENABLED == 'true') }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,8 +71,8 @@ jobs:
           trap 'rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"' EXIT
           printf %s "$KEY_BASE64" | base64 --decode > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
           unset KEY_BASE64
-          if [[ "$RELEASE_TAG" == android-v0.1.29 ]]; then
-            export CONTENT_DELTA_BASE_TAG=android-v0.1.28
+          if [[ "$RELEASE_TAG" == android-v0.1.30 ]]; then
+            export CONTENT_DELTA_BASE_TAG=android-v0.1.29
           fi
           bash tools/build/release.sh "$RUNNER_TEMP/release"
       - name: Publish verified immutable release
