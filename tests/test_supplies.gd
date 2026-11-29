@@ -13,6 +13,9 @@ func run()->void:
  if FileAccess.file_exists(file):DirAccess.remove_absolute(file)
  var p=Profile.new(file,"")
  assert(Supply.valid(Supply.defaults()))
+ assert(Supply.BOOK.hp1.amount==38 and Supply.BOOK.mp1.amount==33)
+ assert(Supply.BOOK.hp2.amount==85 and Supply.BOOK.mp2.amount==62)
+ assert(Supply.BOOK.hp3.amount==150 and Supply.BOOK.mp3.amount==94)
  assert(not Supply.valid({"items":{"hp1":4},"slots":["hp1","hp1","",""]}))
  assert(Supply.configure(p,2,"hp2")=="等级不足")
  assert(Supply.buy(p,"hp1").begins_with("已购买"))
@@ -128,6 +131,21 @@ func run()->void:
    assert(s.FontR.get_string_size(label,HORIZONTAL_ALIGNMENT_CENTER,-1,16).x<=box.size.x-32)
    assert(s.FontR.get_height(16)<=box.size.y-12)
  assert(not Supply.AUTO_HP.grow(5).intersects(Supply.AUTO_MP.grow(5)))
+ s.hero.hp=20
+ s.harbor.state.xp=Profile.Catalog.xp_floor(35)
+ s.harbor.state.gold=500
+ for index in 4:
+  var potion:String=["hp2","mp2","hp3","mp3"][index]
+  assert(Supply.buy(s.harbor,potion).begins_with("已购买"))
+  assert(Supply.configure(s.harbor,index,potion)=="已更新快捷栏")
+ for index in 4:
+  s.supply_cooldowns.clear()
+  s.hero.max_hp=400
+  s.hero.hp=20
+  s.max_mp=180
+  s.current_mp=10
+  assert(Supply.spend(s,index))
+  assert(s.hero.hp==[105,20,170,20][index] and s.current_mp==[10,72,10,104][index],"tiered recovery matches actual battle amounts")
  assert(Supply.icon("hp1")!=null and Supply.icon("antidote")!=null)
  DirAccess.remove_absolute(file)
  s.free()

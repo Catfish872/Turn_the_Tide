@@ -145,6 +145,9 @@ static var ITEMS: Dictionary=build_items()
 static func build_items()->Dictionary:
  var out:=LEGACY_ITEMS.duplicate(true)
  out.merge(Armory.build())
+ for id in out:
+  var item:Dictionary=out[id]
+  Armory.apply_slot_stats(item,str(item.get("armor_type",ARMOR_OVERRIDES.get(id,"轻甲"))))
  return out
 static var ROUTES: Dictionary=Catalog.route_book(BASE_ROUTES)
 var state: Dictionary
@@ -1067,13 +1070,26 @@ static func crafting_loot(id:String,amount:int)->Dictionary:
 static func resource_loot(key:String,label:String,kind:String,amount:int,rarity:int,icon:String,value:=0)->Dictionary:
  return {"key":key,"name":label,"kind":kind,"rarity":rarity,"size":Vector2i.ONE,"amount":amount,"icon":icon,"value":value,"description":RESOURCE_NOTES.get(kind,"")}
 
-static func gear_loot(key:String)->Dictionary:
+static func gear_core_fields(key:String)->PackedStringArray:
  var item:Dictionary=ITEMS[key]
- var size:=Vector2i(2,1) if item.slot=="weapon" else (Vector2i(2,2) if item.slot in ["coat","trousers"] else Vector2i.ONE)
+ var stats:Dictionary=CharacterStats.item_affixes(key,item).get("stats",{})
  var fields:PackedStringArray=[]
  if int(item.get("atk",0))>0:fields.append("基础攻击 +%d"%roundi(float(item.atk)*4.5))
  if int(item.get("hp",0))>0:fields.append("生命 +%d"%int(item.hp))
+ for field in [["max_mp","魔力"],["physical_defense","物防"],["magical_defense","魔防"]]:
+  var amount:=float(stats.get(field[0],0.0))
+  if amount>0.0:fields.append("%s +%s"%[field[1],str(snappedf(amount,.1))])
+ if Armory.ACCESSORY_RESISTANCES.has(item.slot):
+  var resistance:String=Armory.ACCESSORY_RESISTANCES[item.slot][0]
+  for row in CharacterStats.FIELDS:
+   if row[0]==resistance:fields.append("%s +%s"%[row[1],CharacterStats.format_value(resistance,float(stats[resistance]))])
  if int(item.get("guard",0))>0:fields.append("减伤 +%d"%int(item.guard))
+ return fields
+
+static func gear_loot(key:String)->Dictionary:
+ var item:Dictionary=ITEMS[key]
+ var size:=Vector2i(2,1) if item.slot=="weapon" else (Vector2i(2,2) if item.slot in ["coat","trousers"] else Vector2i.ONE)
+ var fields:=gear_core_fields(key)
  var details:="%d 级 · %s"%[int(item.get("level",1)),item_category(key)]
  if not fields.is_empty():details+="\n"+"  ·  ".join(fields)
  var groups:=equip_effect_lines(key)

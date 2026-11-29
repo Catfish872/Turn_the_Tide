@@ -126,7 +126,8 @@ static func snapshot(profile, buffs:Array=[], class_id:int=0) -> Dictionary:
    if not str(affixes.get("element","")).is_empty():result._element=affixes.element
    if item.get("slot","") in profile.ARMOR_SLOTS and profile.item_category(key)==profile.class_rule().mastery:
     result._mastery+=1
-    result.strength+=.6+float(item.get("level",1))*.018
+    var primary:=Armory.armor_primary(profile.class_rule().mastery)
+    result[primary]+=.6+float(item.get("level",1))*.018
     result.physical_defense+=.7+float(item.get("level",1))*.015
    var group:String=item.get("set","")
    if not group.is_empty():groups[group]=int(groups.get(group,0))+1

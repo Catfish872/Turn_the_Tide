@@ -329,13 +329,8 @@ static func item_row(s,key: String,r: Rect2,recipe:=false)->void:
    HUD.write(s,r.position+Vector2(55,(40 if rows.size()==1 else 33+14*i)),rows[i],13,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
   action(s,row_action(r),"已装备" if equipped else ("更换" if owned else "制作"),not equipped and p.can_wear(key) and (owned or affordable),not owned and affordable)
   return
- var bits: Array[String]=["%d级 %s"%[int(item.get("level",1)),Progress.item_category(key)]]
- for k in ["atk","hp","guard"]:
-  if int(item.get(k,0))>0:
-   if k=="atk":
-    bits.append("基础攻击 +%d"%roundi(float(item[k])*4.5))
-   else:
-    bits.append("%s +%d"%[{"hp":"生命","guard":"减伤"}[k],item[k]])
+ var bits:PackedStringArray=["%d级 %s"%[int(item.get("level",1)),Progress.item_category(key)]]
+ bits.append_array(Progress.gear_core_fields(key).slice(0,3))
  HUD.write(s,r.position+Vector2(55,40),"  ·  ".join(bits),14,HUD.BONE,475,HORIZONTAL_ALIGNMENT_LEFT,1)
  var owned:bool=p.carried_gear_amount(key)>0
  var equipped:bool=p.state.equipped.get(item.slot,"")==key
@@ -424,7 +419,8 @@ static func comparison_effects(s,key:String)->Array[String]:
  if item.slot=="weapon" and not s.harbor.class_rule().weapons.has(Progress.item_category(key)):
   out.append("当前职业无法使用该类武器。")
  elif item.slot in Progress.ARMOR_SLOTS and Progress.item_category(key)==s.harbor.class_rule().mastery:
-  out.append("%s精通：当前职业穿戴时额外获得力量与物理防御。"%s.harbor.class_rule().mastery)
+  var mastery:String=s.harbor.class_rule().mastery
+  out.append("%s精通：穿戴时额外获得%s与物理防御。"%[mastery,"智力" if Progress.Armory.armor_primary(mastery)=="intelligence" else "力量"])
  var group:=str(item.get("set",""))
  if not group.is_empty():out.append_array(Progress.Armory.set_lines(group))
  var old_id:String=s.harbor.state.equipped.get(item.slot,"")
@@ -676,7 +672,9 @@ static func draw_commission_reward(s,job:Dictionary)->void:
   HUD.bevel(s,r,7,Color("#392a36") if active else Color("#292534"),HUD.GOLD if active else LINE)
   gear_icon(s,item.slot,Rect2(r.position+Vector2(9,7),Vector2(44,44)),item.rarity,key)
   HUD.write(s,r.position+Vector2(65,24),item.name,19,CARGO_COLORS[item.rarity],426)
-  var stats:="等级 %d  ·  %s  ·  生命 +%d"%[item.level,Progress.SLOT_NAMES[Progress.SLOTS.find(item.slot)],int(item.get("hp",0))]
+  var stats:="等级 %d  ·  %s"%[item.level,Progress.SLOT_NAMES[Progress.SLOTS.find(item.slot)]]
+  var core:=Progress.gear_core_fields(key)
+  if not core.is_empty():stats+="  ·  "+"  ·  ".join(core.slice(0,2))
   var effects:=Progress.equip_effect_lines(key)
   if not effects.is_empty():stats+="  ·  "+effects[0]
   HUD.write(s,r.position+Vector2(65,45),stats,14,HUD.BONE,440)

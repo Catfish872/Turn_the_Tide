@@ -100,6 +100,27 @@ func run()->void:
  kit(p,6,4,"leather",0,P.ARMOR_SLOTS)
  var leather:=Stats.snapshot(p)
  check(heavy._mastery==0 and cloth._mastery==0 and plate._mastery==0 and leather._mastery==0 and heavy.physical_defense>cloth.physical_defense and cloth.cast_speed>heavy.cast_speed and plate.magical_defense>heavy.magical_defense and leather.move_speed>heavy.move_speed,"the five material families produce different effective sheets")
+ check(heavy.strength>heavy.intelligence and leather.strength>leather.intelligence and cloth.intelligence>cloth.strength and plate.intelligence>plate.strength,"armor profiles follow physical and magic primary attributes")
+ var covered_accessories:=0
+ var covered_armor:=0
+ for key in P.ITEMS:
+  var item:Dictionary=P.ITEMS[key]
+  var stats:Dictionary=Stats.item_affixes(key,item).get("stats",{})
+  if A.ACCESSORY_RESISTANCES.has(item.slot):
+   covered_accessories+=1
+   check(not item.has("hp") and not item.has("guard") and stats.max_mp>0 and stats.magical_defense>0 and A.ACCESSORY_RESISTANCES[item.slot].all(func(resist):return float(stats.get(resist,0))>0.0),"accessory has mana, magic defense and unique status resistances: "+key)
+  elif item.slot in P.ARMOR_SLOTS:
+   covered_armor+=1
+   check(int(item.get("hp",0))>0 and stats.physical_defense>0 and stats.get(A.armor_primary(P.item_category(key)),0)>0,"armor supplies health, physical defense and its primary attribute: "+key)
+ check(covered_accessories>100 and covered_armor>100,"legacy and generated families covered")
+ var jewelry_profile:=P.new("")
+ var before_jewelry:=Stats.snapshot(jewelry_profile)
+ for slot in A.ACCESSORY_RESISTANCES:
+  jewelry_profile.state.equipped[slot]=A.key(A.band_for(25),3,slot,"accessory")
+ var after_jewelry:=Stats.snapshot(jewelry_profile)
+ check(after_jewelry.max_hp==before_jewelry.max_hp and after_jewelry.max_mp>165 and after_jewelry.magical_defense>before_jewelry.magical_defense,"a midgame jewelry set affects the real sheet and grants no health")
+ check(Stats.incoming(after_jewelry,100,"magical")<Stats.incoming(before_jewelry,100,"magical") and after_jewelry.bleed_resist>0.0,"accessory defense and resistance are effective")
+ check(P.gear_loot("brass_ring").description.contains("魔力") and not P.gear_loot("brass_ring").description.contains("生命"),"old item advertises the new stats")
  var save:="user://saves/armory_test_%d.json"%Time.get_ticks_usec()
  var recorded:=P.new(save)
  var ready:=recorded.state.duplicate(true)

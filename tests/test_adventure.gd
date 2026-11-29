@@ -166,7 +166,9 @@ func run()->void:
    LootFixture.recover_terminal(s.harbor,"rift",13)
   for key in ["bulwark_coat","bulwark_ring","bulwark_belt"]:
    check(s.harbor.buy(key).begins_with("已"),"alternative generalist set exchange "+key)
-  check(s.harbor.set_pieces()==0 and s.harbor.set_pieces("bulwark")==3 and s.harbor.stat("guard")>=12,"generalist defense replaces specialist bonuses")
+  var bulwark_sheet:Dictionary=stats.snapshot(s.harbor)
+  var bulwark_ring:Dictionary=stats.item_affixes("bulwark_ring",P.ITEMS.bulwark_ring).stats
+  check(s.harbor.set_pieces()==0 and s.harbor.set_pieces("bulwark")==3 and s.harbor.stat("guard")==10 and bulwark_sheet.magical_defense>=float(bulwark_ring.magical_defense) and float(bulwark_ring.magical_defense)>10.0,"generalist defense includes armor's flat guard and jewelry's magical defense")
   check(play_route("ordeal",4),"same trial can be cleared with formed generalist build")
   check(s.harbor.commit(set_save),"alternative benchmark restores main profile")
   check(int(s.harbor.state.xp)==int(old_profile.xp),"endgame does not silently add levels above cap")

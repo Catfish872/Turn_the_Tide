@@ -25,6 +25,45 @@ const RECIPES:=["襟甲","束腿","护肩","束腰","行靴"]
 const REGULAR_WEIGHTS:=[[4700,3650,1400,220,27,3],[3400,4110,2100,330,53,7],[2150,4360,2750,610,110,20]]
 const BOSS_WEIGHTS:=[[3550,4050,2000,340,54,6],[2350,4130,2800,590,115,15],[1400,3750,3600,980,235,35]]
 
+const ACCESSORY_RESISTANCES:={
+ "bracelet":["poison_resist","bleed_resist"],
+ "necklace":["chill_resist","poison_resist"],
+ "ring":["stun_resist","bleed_resist"],
+}
+const ARMOR_DEFENSE:={"布甲":.72,"皮甲":.88,"轻甲":1.0,"重甲":1.20,"板甲":1.25}
+const ARMOR_SLOTS_WEIGHT:={"coat":1.65,"trousers":1.22,"shoulder":.94,"belt":.75,"boots":.82}
+
+static func armor_primary(material:String)->String:
+ return "intelligence" if material in ["布甲","板甲"] else "strength"
+
+## Apply this once to each catalog entry, including named equipment from old saves.
+static func apply_slot_stats(item:Dictionary,material:String="")->void:
+ var slot:String=item.slot
+ if slot=="weapon":return
+ var rank:=int(item.rarity)
+ var level:=int(item.get("level",1))
+ var affixes:Dictionary=item.get("affixes",{}).duplicate(true)
+ var stats:Dictionary=affixes.get("stats",{})
+ if ACCESSORY_RESISTANCES.has(slot):
+  var old_hp:=int(item.get("hp",0))
+  item.erase("hp")
+  var old_guard:=int(item.get("guard",0))
+  item.erase("guard")
+  stats.max_mp=float(stats.get("max_mp",0.0))+float(roundi(float(old_hp)*.88) if old_hp>0 else roundi(5.0+level*.32+rank*1.5))
+  stats.magical_defense=float(stats.get("magical_defense",0.0))+1.3+level*.085+rank*.78+old_guard*1.2
+  var resist:float=.013+level*.00065+rank*.006
+  for i in range(2):
+   var key:String=ACCESSORY_RESISTANCES[slot][i]
+   stats[key]=float(stats.get(key,0.0))+resist*(1.0 if i==0 else .65)
+ elif ARMOR_SLOTS_WEIGHT.has(slot):
+  var extra_defense:float=(.95+level*.045+rank*.35)*float(ARMOR_SLOTS_WEIGHT[slot])*float(ARMOR_DEFENSE.get(material,1.0))
+  stats.physical_defense=float(stats.get("physical_defense",0.0))+extra_defense
+  var primary:=armor_primary(material)
+  if not stats.has(primary):
+   stats[primary]=(.60+.14*band_for(level)+.11*rank)*(.52 if material=="皮甲" else .72)
+ affixes.stats=stats
+ item.affixes=affixes
+
 static func band_for(lv:int)->int:
  for i in range(LEVELS.size()-1,-1,-1):
   if lv>=LEVELS[i]:return i

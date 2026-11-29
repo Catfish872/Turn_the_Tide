@@ -19,7 +19,7 @@ static func draw(s)->void:
  UI.button(s,s.FontR,Rect2(420,100,151,40),"战斗属性",true,page==0)
  UI.button(s,s.FontR,Rect2(585,100,151,40),"元素与抗性",true,page==1)
  if profile!=null:
-  s.draw_string(s.FontR,Vector2(752,126),"轻甲精通 · %d/5 件"%int(stats.get("_mastery",0)),HORIZONTAL_ALIGNMENT_LEFT,196,16,UI.IVORY)
+  s.draw_string(s.FontR,Vector2(752,126),"%s精通 · %d/5 件"%[profile.class_rule().mastery,int(stats.get("_mastery",0))],HORIZONTAL_ALIGNMENT_LEFT,196,16,UI.IVORY)
  UI.button(s,s.FontR,CLOSE,"关闭")
  var first:=0 if page==0 else BATTLE_FIELDS
  var count:=BATTLE_FIELDS if page==0 else Stats.FIELDS.size()-BATTLE_FIELDS

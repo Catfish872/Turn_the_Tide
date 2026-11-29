@@ -266,7 +266,22 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   var now:String=p.state.equipped.get(item.slot,"")
   var current:String=P.ITEMS[now].name if now!="" else "空"
   HUD.write(s,Vector2(878,268),"当前穿戴：%s"%current,17,HUD.BONE,317)
-  if not enhanced.is_empty():
+  var accessory:=P.Armory.ACCESSORY_RESISTANCES.has(item.slot)
+  if accessory:
+   var stats:Dictionary=Stats.item_affixes(row.key,item).get("stats",{})
+   var old_stats:Dictionary=Stats.item_affixes(now,P.ITEMS.get(now,{})).get("stats",{}) if now!="" else {}
+   var fields:Array=[["max_mp","魔力"],["magical_defense","魔法防御"]]
+   for stat in P.Armory.ACCESSORY_RESISTANCES[item.slot]:
+    for field in Stats.FIELDS:
+     if field[0]==stat:fields.append([field[0],field[1]])
+   for i in range(fields.size()):
+    var key:String=fields[i][0]
+    var amount:=float(stats.get(key,0.0))
+    var delta:=amount-float(old_stats.get(key,0.0))
+    var color:=HUD.IVORY if is_zero_approx(delta) else (BETTER if delta>0 else WORSE)
+    HUD.write(s,Vector2(878,303+i*25),"%s +%s"%[fields[i][1],Stats.format_value(key,amount)],17,color,196)
+    if not is_zero_approx(delta):HUD.write(s,Vector2(1090,303+i*25),("+" if delta>0 else "−")+Stats.format_value(key,absf(delta)),16,color,105,HORIZONTAL_ALIGNMENT_RIGHT)
+  elif not enhanced.is_empty():
    HUD.write(s,Vector2(878,303),"物理攻击 +%.1f"%enhanced.physical_attack,16,HUD.IVORY,153)
    HUD.write(s,Vector2(1038,303),"魔法攻击 +%.1f"%enhanced.magical_attack,16,HUD.IVORY,157)
    HUD.write(s,Vector2(878,329),"力量 +%.1f"%enhanced.strength,16,HUD.IVORY,153)
@@ -285,6 +300,17 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
     HUD.write(s,Vector2(878,y),"%s +%d"%[field[1],roundi(float(amount)*float(field[2]))],17,HUD.IVORY if change==0 else (BETTER if change>0 else WORSE))
     if change!=0:HUD.write(s,Vector2(1052,y),"%+d"%change,17,BETTER if change>0 else WORSE)
     y+=28
+  if item.slot in P.ARMOR_SLOTS:
+   var stats:Dictionary=Stats.item_affixes(row.key,item).get("stats",{})
+   var old_stats:Dictionary=Stats.item_affixes(now,P.ITEMS.get(now,{})).get("stats",{}) if now!="" else {}
+   var primary:=P.Armory.armor_primary(P.item_category(row.key))
+   for i in range(2):
+    var key:String="physical_defense" if i==0 else primary
+    var amount:=float(stats.get(key,0.0))
+    var diff:=amount-float(old_stats.get(key,0.0))
+    var color:=HUD.IVORY if is_zero_approx(diff) else (BETTER if diff>0 else WORSE)
+    var caption:="物理防御" if i==0 else ("智力" if key=="intelligence" else "力量")
+    HUD.write(s,Vector2(878+i*160,386),"%s +%.1f"%[caption,amount],15,color,153)
   var group:=str(item.get("set",""))
   if not group.is_empty():
    HUD.write(s,Vector2(878,416),P.Armory.set_name(group)+" · 套装",15,HUD.JADE,317)
