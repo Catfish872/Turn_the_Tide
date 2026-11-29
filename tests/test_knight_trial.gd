@@ -55,13 +55,13 @@ func run()->void:
  s.hero.p=Vector2(410,510)
  s.hero.face=1
  s.hero.snapshot()
- check(Choreography.draw(probe,s.hero,Color.WHITE) and probe.sprite_scale==Vector2.ONE,"combat idle uses the matched knight sprite scale")
+ check(Choreography.draw(probe,s.hero,Color.WHITE) and probe.sprite_scale.is_equal_approx(Vector2(.94,.94)),"combat idle uses the matched knight sprite scale")
  check(probe.sprite_origin==s.hero.p+probe.knight_camera_offset and probe.origin==probe.knight_camera_offset,"idle anchors at the feet and restores the camera transform")
  s.hero.p=Vector2(410,570)
  s.hero.face=-1
  s.hero.z=45
  s.hero.snapshot()
- var near_scale:=1.0+(570.0-510.0)*.00094
+ var near_scale:=.94+(570.0-510.0)*.00094
  check(Choreography.draw(probe,s.hero,Color.WHITE) and probe.sprite_scale.is_equal_approx(Vector2(-near_scale,near_scale)),"mirrored airborne pose keeps depth scaling and aspect ratio")
  check(probe.sprite_origin==s.hero.p-Vector2(0,45)+probe.knight_camera_offset,"rescaling preserves the airborne foot anchor")
  for key in Knight.SLOTS:

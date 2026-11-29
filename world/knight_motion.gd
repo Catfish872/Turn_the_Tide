@@ -109,7 +109,7 @@ static func draw(s,f,light:Color)->bool:
  var feet:Vector2=f.visual_p(alpha)-Vector2(0,f.visual_z(alpha))
  # The two atlases have different native sizes. At y=510 the knight's
  # painted body matches the lancer's scale without stretching individual cels.
- var scale:float=1.0+(f.p.y-510)*.00094
+ var scale:float=.94+(f.p.y-510)*.00094
  # The painter issues its own camera transform; use the same offset when
  # drawing actors in the fight, then restore it for the remaining actors.
  var offset:Vector2=s.knight_camera_offset
