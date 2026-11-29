@@ -87,7 +87,12 @@ func run()->void:
  var looted_special:=false
  for i in range(10800):
   if s.phase!="fight":break
-  if s.abyss_cache() and s.exit_open and s.journey_search_index==0:
+  if s.abyss_cache() and s.exit_open and s.journey_search_index==0 and not looted_special:
+   # Loot is only interactable after the last attack and landing. Don't walk
+   # out of the room while the fixture is waiting for that valid input.
+   if s.hero.move!="" or s.hero.z>=4.0:
+    s.step(Vector2.ZERO)
+    continue
    var gold:int=s.harbor.state.gold
    check(not s.harbor.state.owned.has(expected_key),"defeat alone does not award a regional item")
    looted_special=LootFixture.search_all(s)
