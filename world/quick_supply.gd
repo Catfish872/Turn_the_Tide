@@ -12,6 +12,8 @@ const BUTTON_DEFENSIVE:=Rect2(105,552,286,42)
 const POPUP:=Rect2(302,87,676,543)
 const CLOSE:=Rect2(869,101,87,41)
 const SLOTS_TOP:=185
+const AUTO_HP:=Rect2(326,145,300,33)
+const AUTO_MP:=Rect2(640,145,312,33)
 const ITEMS_TOP:=259
 const ITEM_H:=41
 const ATLAS_PATH:="res://assets/equipment/supplies.webp"
@@ -45,12 +47,41 @@ static func configure(p,index:int,id:String)->String:
  next.supplies=value
  return "已更新快捷栏" if p.commit(next) else "保存失败"
 
+static func auto_enabled(value:Dictionary,group:String)->bool:
+ return bool(value.get("auto",{}).get(group,false))
+
+static func toggle_auto(p,group:String)->String:
+ if group not in Catalog.AUTO_GROUPS:return ""
+ var next:Dictionary=p.state.duplicate(true)
+ var value:Dictionary=next.get("supplies",defaults())
+ var auto:Dictionary=value.get("auto",{})
+ auto[group]=not auto_enabled(value,group)
+ value.auto=auto
+ next.supplies=value
+ if not p.commit(next):return "保存失败"
+ return ("已开启" if auto[group] else "已关闭")+("自动回血" if group=="hp" else "自动回蓝")
+
+static func can_spend(s)->bool:
+ return s.phase=="fight" and not s.journey_route.is_empty() and s.exit_fade==0 and not s.loot_overlay and s.hero!=null and s.hero.hp>0
+
+static func auto_spend(s)->void:
+ if not can_spend(s):return
+ var value:Dictionary=s.harbor.state.get("supplies",{})
+ var hp:bool=auto_enabled(value,"hp") and s.hero.hp*4<s.hero.max_hp and int(s.supply_cooldowns.get("hp",0))==0
+ var mp:bool=auto_enabled(value,"mp") and s.current_mp*4<s.max_mp and int(s.supply_cooldowns.get("mp",0))==0
+ if not hp and not mp:return
+ for i in 4:
+  var kind:String=BOOK.get(id_at(s,i),{}).get("kind","")
+  if kind=="hp" and hp and spend(s,i):hp=false
+  elif kind=="mp" and mp and spend(s,i):mp=false
+  if not hp and not mp:return
+
 static func id_at(s,index:int)->String:
  var val:Dictionary=s.harbor.state.get("supplies",defaults())
  return str(val.slots[index]) if index in [0,1,2,3] else ""
 
 static func spend(s,index:int)->bool:
- if s.phase!="fight" or s.journey_route.is_empty() or s.exit_fade>0 or s.loot_overlay:return false
+ if not can_spend(s):return false
  var id:=id_at(s,index)
  if not BOOK.has(id):return false
  var item:Dictionary=BOOK[id]
@@ -107,6 +138,10 @@ static func menu(s)->void:
  s.draw_rect(POPUP,Color("#92765b"),false,2.0)
  UI.caption(s,s.FontR,Vector2(327,132),240,"随身消耗品",25)
  UI.button(s,s.FontR,CLOSE,"关闭")
+ var hp:bool=auto_enabled(value,"hp")
+ var mp:bool=auto_enabled(value,"mp")
+ UI.button(s,s.FontR,AUTO_HP,"生命低于 25% 自动用药：%s"%("开" if hp else "关"),true,hp,false,false,16)
+ UI.button(s,s.FontR,AUTO_MP,"法力低于 25% 自动用药：%s"%("开" if mp else "关"),true,mp,false,false,16)
  for i in 4:
   var key:=id_at(s,i)
   UI.button(s,s.FontR,Rect2(326+157*i,SLOTS_TOP,146,49),"%d  %s"%[i+1,BOOK.get(key,{}).get("name","空")],true,s.supply_slot==i,false,false,16)
@@ -129,6 +164,9 @@ static func menu(s)->void:
 static func menu_touch(s,at:Vector2)->void:
  if CLOSE.has_point(at) or not POPUP.has_point(at):
   s.supply_menu=false
+  return
+ if AUTO_HP.has_point(at) or AUTO_MP.has_point(at):
+  s.harbor_notice=toggle_auto(s.harbor,"hp" if AUTO_HP.has_point(at) else "mp")
   return
  for i in 4:
   if Rect2(326+157*i,SLOTS_TOP,146,49).has_point(at):

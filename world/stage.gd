@@ -137,6 +137,12 @@ const PadR={"attack":50.0,"lift":44.0,"skill":46.0,"jump":44.0,"dodge":44.0,"ult
 const ROLE_NAMES=["砚汐","赤翎","铃砂"]
 const ROLE_COLORS=[Color("#90ece2"),Color("#ff9574"),Color("#f0d386")]
 const CHAINS=[["cut1","cut2","cut3"],["pike1","pike2","pike3"],["bell1","bell2","bell3"]]
+const BASIC_PRESSURE_LIMIT:=3
+const BASIC_PRESSURE_WINDOW:=65
+const BASIC_GUARD_DURATION:=76
+# The first two strikes leave time for the next grounded strike's startup.
+const BASIC_OPENING_STUN:={"pike1":21,"pike2":27,"knight_one":21,"knight_two":23}
+
 const AIR=["air","pikeair","bellair"]
 var hero: Fighter
 var fields: Array[TideField]=[]
@@ -848,7 +854,9 @@ func step(motion: Vector2) -> void:
    else:
     enemy.hit_ids[hero.id]=true
     reward_dodge()
- if not journey_route.is_empty():record_commission_defeats()
+ if not journey_route.is_empty():
+  Supply.auto_spend(self)
+  record_commission_defeats()
  if hero.hp<=0:
   stop_scan_audio()
   phase="lost" if journey_route.is_empty() else "journey_lost"
@@ -2017,17 +2025,16 @@ func hit(source: Fighter,target: Fighter) -> void:
  if basic and not target.is_boss() and not (source.move=="pikeair" and was_air):
   if target.basic_guard>0:
    suppress_basic_reaction=true
-  else:
-   var limit:=1 if target.type=="guard" else 2
-   if target.basic_flinches>=limit and target.basic_window>0:
-    target.basic_guard=76
+  elif not armored and not blocked:
+   if target.basic_flinches>=BASIC_PRESSURE_LIMIT and target.basic_window>0:
+    target.basic_guard=BASIC_GUARD_DURATION
     target.basic_flinches=0
     target.basic_window=0
     target.wait=0
     suppress_basic_reaction=true
    else:
     target.basic_flinches+=1
-    target.basic_window=65
+    target.basic_window=BASIC_PRESSURE_WINDOW
   if suppress_basic_reaction:
    damage=maxi(1,roundi(damage*(.50 if target.type=="guard" else .72)))
  var effective_damage:=mini(target.hp,damage)
@@ -2068,6 +2075,8 @@ func hit(source: Fighter,target: Fighter) -> void:
  if not armored and not blocked and not suppress_basic_reaction:
   target.start("")
   target.lock=(10 if source.move=="pike3" else 7) if basic else (19 if source.move in ["lift","cut3","dive","spear_lift"] else 13)
+  if basic and not target.is_boss() and BASIC_OPENING_STUN.has(source.move):
+   target.lock=maxi(target.lock,ceili(float(BASIC_OPENING_STUN[source.move])/float(source.current_stats().attack_speed)))
   target.locomotion=Vector2.ZERO
   var push:=118.0
   if air_link or was_air and lift<0.0 or bounce_ok or (lift>=240.0 and source.move.begins_with("knight_")):

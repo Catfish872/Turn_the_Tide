@@ -1,5 +1,6 @@
 extends RefCounted
 ## Pure save validation and consumable catalog; no scene or art dependencies.
+const AUTO_GROUPS:=["hp","mp"]
 const IDS:=["hp1","mp1","hp2","mp2","hp3","mp3","ward","antidote"]
 const BOOK:={
  "hp1":{"name":"红草汁","kind":"hp","level":1,"amount":38,"price":8},
@@ -17,6 +18,10 @@ static func defaults()->Dictionary:
 static func valid(raw:Variant)->bool:
  if not raw is Dictionary or not raw.get("items") is Dictionary or not raw.get("slots") is Array or raw.slots.size()!=4:
   return false
+ var auto:Variant=raw.get("auto",{})
+ if not auto is Dictionary:return false
+ for group in auto:
+  if group not in AUTO_GROUPS or not auto[group] is bool:return false
  for id in raw.items:
   var count:Variant=raw.items[id]
   if not BOOK.has(id) or (not count is int and not count is float) or count<0 or count>999 or count!=floorf(float(count)):

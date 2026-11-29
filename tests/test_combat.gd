@@ -679,6 +679,37 @@ func run()->void:
   eddy_forward=eddy_forward and pose>=last_eddy_pose
   last_eddy_pose=pose
  check(eddy_forward and last_eddy_pose==22,"eddy caster and transferred copy share a non-repeating body sequence")
+ # Both level-one careers can land a whole opening chain on an unarmored target.
+ var previous_profile=s.harbor
+ var previous_class:int=s.active_class
+ for career in [0,1]:
+  s.active_class=career
+  s.harbor=s.Harbor.new("","",career)
+  var expected:=["pike1","pike2","pike3"] if career==0 else ["knight_one","knight_two","knight_three"]
+  for species in ["raider","guard"]:
+   s.start_adventure("warehouse",44)
+   s.mobs.clear()
+   s.hero.p=Vector2(350,510)
+   s.hero.face=1
+   var opponent:Fighter=s.add_mob(species,s.hero.p+Vector2(100,0),2400)
+   opponent.face=-1
+   opponent.start("guard" if species=="guard" else "enemy")
+   var moves:Array=[]
+   var peak_guard:=0
+   s.touch(6,s.Pad.attack,true)
+   for i in 100:
+    s.step(Vector2.ZERO)
+    peak_guard=maxi(peak_guard,opponent.basic_guard)
+    moves=s.trace.filter(func(row):return row.event=="hit" and row.attacker==s.hero.id and row.target==opponent.id).map(func(row):return row.move)
+    if moves.size()>=3:break
+   s.touch(6,s.Pad.attack,false)
+   check(s.harbor.level()==1 and not s.action_unlocked("lift") and moves==expected and peak_guard==0 and opponent.vz>0.0,"level-one chain reaches its launcher before anti-loop: %d / %s"%[career,species])
+   # Isolate the pressure rule from spacing and recovery for the next contact.
+   s.hero.start(expected[0])
+   s.hit(s.hero,opponent)
+   check(opponent.basic_guard>0 and s.hero.hp==s.hero.max_hp,"fourth sustained basic contact activates anti-loop: %d / %s"%[career,species])
+ s.harbor=previous_profile
+ s.active_class=previous_class
  # Close-range long hold: enemy takes damage but must be able to finish an attack.
  m=fixture(Vector2(345,512))
  m.hp=880

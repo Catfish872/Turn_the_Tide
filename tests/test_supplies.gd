@@ -59,6 +59,55 @@ func run()->void:
  assert(is_equal_approx(float(s.live_character_stats().move_speed),1.0))
  assert(is_equal_approx(float(s.live_character_stats().physical_defense),before_ward+14.0))
  assert(s.harbor.state.supplies.items.ward==0 and s.harbor.state.supplies.items.antidote==0)
+ assert(not Supply.auto_enabled(s.harbor.state.supplies,"hp"))
+ assert(not Supply.auto_enabled(s.harbor.state.supplies,"mp"))
+ var bad:Dictionary=Supply.defaults()
+ bad.auto={"hp":"true"}
+ assert(not Supply.valid(bad))
+ bad.auto={"ward":true}
+ assert(not Supply.valid(bad))
+ s.supply_menu=true
+ Supply.menu_touch(s,Supply.AUTO_HP.get_center())
+ assert(Supply.auto_enabled(s.harbor.state.supplies,"hp") and not Supply.auto_enabled(s.harbor.state.supplies,"mp"))
+ s.supply_menu=false
+ s.mobs.clear()
+ s.hitstop=0
+ s.supply_cooldowns.clear()
+ s.hero.max_hp=200
+ s.max_mp=120
+ s.hero.hp=50
+ s.current_mp=1
+ s.mana_timer=0
+ s.step(Vector2.ZERO)
+ assert(s.hero.hp==50 and s.current_mp==1,"exactly 25 percent or disabled does not use a potion")
+ s.hero.hp=49
+ s.step(Vector2.ZERO)
+ assert(s.hero.hp==87 and s.current_mp==1 and s.harbor.state.supplies.items.hp1==2,"low HP consumes one bound medicine")
+ s.hero.hp=49
+ s.step(Vector2.ZERO)
+ assert(s.hero.hp==49 and s.harbor.state.supplies.items.hp1==2,"automatic and manual use share cooldown")
+ Supply.menu_touch(s,Supply.AUTO_MP.get_center())
+ s.current_mp=30
+ s.step(Vector2.ZERO)
+ assert(s.current_mp==30,"MP at exactly one quarter remains unchanged")
+ s.current_mp=29
+ s.loot_overlay=true
+ s.step(Vector2.ZERO)
+ assert(s.current_mp==29,"no automatic consumption while looting")
+ s.loot_overlay=false
+ s.step(Vector2.ZERO)
+ assert(s.current_mp==62 and s.harbor.state.supplies.items.mp1==1)
+ var persisted=Profile.new(file,"")
+ assert(Supply.auto_enabled(persisted.state.supplies,"hp") and Supply.auto_enabled(persisted.state.supplies,"mp"))
+ assert(Supply.configure(s.harbor,2,"")=="已更新快捷栏")
+ s.supply_cooldowns.clear()
+ s.hero.hp=1
+ Supply.auto_spend(s)
+ assert(s.hero.hp==1 and s.harbor.state.supplies.items.hp1==2,"unbound medicine remains in inventory")
+ s.hero.hp=0
+ s.current_mp=0
+ Supply.auto_spend(s)
+ assert(s.hero.hp==0 and s.current_mp==0 and not Supply.spend(s,1),"dead characters cannot auto-use or manually use medicine")
  for i in 4:
   var r:=UI.quick_rect(i)
   assert(UI.quick_at(r.get_center())==i)

@@ -136,6 +136,10 @@ func run()->void:
   slot_set[P.ITEMS[key].slot]=true
  check(choices.size()==3 and slot_set.size()==3 and not slot_set.has("weapon"),"a limited selection of three distinct slots")
  profile.state.owned.append(choices[0]) # Show an already-owned option without auto-selecting it.
+ var reward_slot:String=P.ITEMS[choices[1]].slot
+ var old_key: String=P.ITEMS.keys().filter(func(k):return k!=choices[1] and P.ITEMS[k].slot==reward_slot and P.ITEMS[k].rarity==0)[0]
+ if not profile.state.owned.has(old_key):profile.state.owned.append(old_key)
+ profile.state.equipped[reward_slot]=old_key
  var before_reward:=profile.state.duplicate(true)
  check(profile.claim_job("sluice_rescue").contains("请选择") and profile.claim_job("sluice_rescue","moon_spear").contains("请选择") and profile.state==before_reward,"missing or invalid choice never claims or pays")
  stage.enter_harbor()
@@ -150,6 +154,10 @@ func run()->void:
  check(profile.state==before_reward and stage.get_meta("commission_reward")=="","back leaves all rewards unclaimed")
  HUD.touch_town(stage,HUD.JOB_CLAIM.get_center())
  HUD.touch_town(stage,HUD.reward_row(1).get_center())
+ HUD.touch_town(stage,HUD.REWARD_COMPARE.get_center())
+ check(stage.harbor_compare==choices[1] and profile.compare_gear(choices[1]).equipped==old_key and not HUD.compare_rows.is_empty(),"reward opens shared comparison against the corresponding equipped slot")
+ HUD.touch_town(stage,HUD.REWARD_CONFIRM.get_center())
+ check(profile.state==before_reward and stage.get_meta("commission_choice")==choices[1],"comparison cannot claim the reward; closing preserves selection")
  stage.queue_redraw()
  await process_frame
  HUD.touch_town(stage,HUD.REWARD_CONFIRM.get_center())

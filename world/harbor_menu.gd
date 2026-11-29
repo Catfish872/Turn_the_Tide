@@ -109,6 +109,7 @@ static func listed_routes(s)->Array:
 
 const REWARD_PANEL:=Rect2(489,234,653,384)
 const REWARD_BACK:=Rect2(512,551,140,46)
+const REWARD_COMPARE:=Rect2(664,551,224,46)
 const REWARD_CONFIRM:=Rect2(901,551,217,46)
 const JOB_CLAIM:=Rect2(901,542,229,48)
 const JOB_STATUS:={"locked":"未解锁","open":"待完成","ready":"可交付","claimed":"已交付"}
@@ -348,11 +349,9 @@ static func recipe_lines(quote:Dictionary)->Array[String]:
  if fields.size()<=4:return ["  ·  ".join(fields)]
  return ["  ·  ".join(fields.slice(0,4)),"  ·  ".join(fields.slice(4))]
 
-static func comparison(s)->void:
- var key:String=s.harbor_compare
+static func refresh_comparison(s,key:String)->void:
  var item:Dictionary=Progress.ITEMS[key]
- var delta:Dictionary=s.harbor.compare_gear(key)
- var fingerprint:=key+JSON.stringify(s.harbor.state.equipped)+JSON.stringify(s.harbor.state.forge)
+ var fingerprint:=JSON.stringify([key,s.harbor.class_id,s.harbor.state.equipped,s.harbor.state.forge,s.harbor.state.get("enhancements",{})])
  if compare_key!=fingerprint:
   compare_key=fingerprint
   comparison_page=0
@@ -366,6 +365,11 @@ static func comparison(s)->void:
    var stat:String=row[0]
    if not is_equal_approx(float(prev[stat]),float(current_sheet[stat])):
     compare_rows.append([row[1],Stats.format_value(stat,prev[stat]),Stats.format_value(stat,current_sheet[stat]),float(current_sheet[stat])>float(prev[stat])])
+static func comparison(s)->void:
+ var key:String=s.harbor_compare
+ var item:Dictionary=Progress.ITEMS[key]
+ var delta:Dictionary=s.harbor.compare_gear(key)
+ refresh_comparison(s,key)
  s.draw_rect(Rect2(0,0,1280,720),Color("#100c18e5"))
  HUD.bevel(s,Rect2(284,156,712,408),16,SHELL,HUD.BRASS,1.5)
  gear_icon(s,item.slot,Rect2(329,181,62,62),item.rarity,key)
@@ -398,6 +402,7 @@ static func comparison(s)->void:
   var old_group:=str(Progress.ITEMS.get(old_id,{}).get("set",""))
   var after:=pieces+int(old_group!=group)
   display(s,Vector2(331,483),"%s · %d → %d 件"%[Progress.Armory.set_name(group),pieces,after],19,HUD.GOLD)
+ if s.harbor_tab==0 and not str(s.get_meta("commission_reward","")).is_empty():return
  if s.harbor_tab==2 and not s.harbor_owned:
   var quote:Dictionary=s.harbor.recipe_cost(key)
   var display_fields:Array[String]=[]
@@ -644,7 +649,12 @@ static func touch_commission_reward(s,at:Vector2)->void:
    s.set_meta("commission_choice",job.reward_choices[i])
    return
  var selected:=str(s.get_meta("commission_choice",""))
- if not selected.is_empty() and not job.is_empty() and REWARD_CONFIRM.has_point(at):
+ if selected.is_empty() or selected not in job.get("reward_choices",[]):return
+ if REWARD_COMPARE.has_point(at):
+  s.harbor_compare=selected
+  refresh_comparison(s,selected)
+  comparison_page=0
+ elif REWARD_CONFIRM.has_point(at):
   s.harbor_notice=s.harbor.claim_job(job.id,selected)
   if s.harbor.job_status(job.id)=="claimed":close_commission_reward(s)
 
@@ -672,6 +682,7 @@ static func draw_commission_reward(s,job:Dictionary)->void:
   HUD.write(s,r.position+Vector2(65,45),stats,14,HUD.BONE,440)
   HUD.write(s,r.position+Vector2(498,34),"已有" if owned else "未拥有",16,HUD.BONE if owned else HUD.JADE,91,HORIZONTAL_ALIGNMENT_RIGHT)
  action(s,REWARD_BACK,"返回")
+ action(s,REWARD_COMPARE,"对比当前装备",not selected.is_empty())
  action(s,REWARD_CONFIRM,"确认领取",not selected.is_empty(),true)
 
 static func search_hud(s)->void:
