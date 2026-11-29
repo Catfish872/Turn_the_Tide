@@ -929,7 +929,7 @@ func reward_dodge() -> void:
  play("bell")
 
 func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:String="physical",element:String="",environment:bool=false,regular_enemy:bool=false,guard_side:int=0) -> void:
- var blocked:=using_knight() and hero.move=="knight_guard" and hero.age<Knight.GUARD_ACTIVE and not environment
+ var blocked:=using_knight() and hero.knight_guard_ticks>0 and not environment
  var high_rank_mob:=regular_enemy and not journey_route.is_empty() and journey_difficulty>0
  var mob_scale:float=[1.0,1.30,1.60][journey_difficulty] if high_rank_mob else 1.0
  var impact:=roundi(float(damage)*Harbor.incoming_scale(journey_route)*float(Harbor.Catalog.tier(journey_difficulty).damage)*mob_scale)
@@ -950,7 +950,7 @@ func hurt_hero(damage: int,face: int,heavy: bool,lift: float=0.0,damage_type:Str
  if environment and area_pattern=="poison":hero.apply_debuff("poison",3*Stats.TICKS_PER_SECOND,2.0)
  hero.flash=8
  if blocked:
-  if hero.hp>0:Knight.counter(self,hero,guard_side if guard_side!=0 else -face)
+  if hero.hp>0 and hero.move=="knight_guard":Knight.counter(self,hero,guard_side if guard_side!=0 else -face)
   return
  if hero.super_armor() or float(stats.poise)>float(damage):
   hero.inv=maxi(hero.inv,6)
@@ -1007,6 +1007,7 @@ func advance_bolts() -> void:
    bolts.remove_at(i)
 
 func advance(f: Fighter) -> void:
+ if f.knight_guard_ticks>0:f.knight_guard_ticks-=1
  f.tick_stat_effects()
  advance_stat_cooldowns(f)
  f.ground+=1
@@ -1268,13 +1269,12 @@ func choose_player(motion: Vector2) -> void:
  var input:=motion.limit_length()
  var used:=false
  # The defensive cancel takes precedence over any queued attack.
- if using_knight():
-  for i in buffer.size():
-   if buffer[i].key!="dodge":continue
-   if consume(f,"dodge",input):
-    buffer.remove_at(i)
-    used=true
-   break
+ for i in buffer.size():
+  if buffer[i].key!="dodge":continue
+  if consume(f,"dodge",input):
+   buffer.remove_at(i)
+   used=true
+  break
  for i in buffer.size() if not used else 0:
   var a: String=buffer[i].key
   if consume(f,a,input):
@@ -1394,7 +1394,9 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
  if not f.hit_ids.is_empty() and not f.live() and not (f.move=="sky_chase" and f.chase_link and f.age<29) and move_for_key in HIT_LINKS.get(f.move,[]):
   if f.move!="rapid_thrust" or f.age>=int(Fighter.RAPID_IMPACTS[2][0])+int(Fighter.RAPID_IMPACTS[2][1]):
    skill_ready=true
- if a=="dodge" and (on_ground or not f.air_dodge_used) and (free or recover) and f.dodge_cd==0:
+ # A dodge cancels the action directly, unlike chaining into another skill.
+ var dodge_cancel:=f.slot==1 and f.move in ECHO_MOVES
+ if a=="dodge" and (on_ground or not f.air_dodge_used) and (free or recover or dodge_cancel) and f.dodge_cd==0:
   var dir:=motion.normalized() if motion.length()>.18 else Vector2(f.face,0)
   f.dodge_dir=dir
   f.speed=Vector2.ZERO
@@ -1986,7 +1988,7 @@ func hit(source: Fighter,target: Fighter) -> void:
   if source.move in ["warden_stomp","abyss_maul"] and absf(hero.p.x-source.p.x)>8.0:
    recoil_face=int(signf(hero.p.x-source.p.x))
   var prior_hp:=target.hp
-  var guarded:=using_knight() and target.move=="knight_guard" and target.age<Knight.GUARD_ACTIVE
+  var guarded:=using_knight() and target.knight_guard_ticks>0
   var incoming_element:String="ice" if source.adventure_art==10 else ("dark" if source.move=="abyss_lance" else ("light" if source.adventure_art==11 else ""))
   var guard_side:=int(signf(source.p.x-hero.p.x)) if absf(source.p.x-hero.p.x)>1.0 else -recoil_face
   hurt_hero(damage,recoil_face,heavy,260.0 if source.move=="sweep" else 0.0,"magical" if source.move in ["abyss_lance","warden_bell"] else "physical",incoming_element,false,not source.is_boss(),guard_side)
@@ -2167,6 +2169,7 @@ func queue_action(action: String)->void:
   buffer.pop_front()
 
 func next_room() -> void:
+ hero.knight_guard_ticks=0
  room+=1
  echoes.clear()
  bolts.clear()
@@ -2482,7 +2485,7 @@ func touch(index: int,at: Vector2,down: bool)->void:
   begin_move_stick(index,at)
 func town_sound_state()->Array:
  var inv:Dictionary=get_meta("town_inventory",{})
- return [get_meta("commission_selected",0),get_meta("commission_reward",""),get_meta("commission_choice",""),harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_stock_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("basket",{})),inv.get("vault_open",false),hash(inv.get("vault_page",[])),inv.get("vault_side",-1),str(inv.get("notice","")),hash(harbor.vault_contents())]
+ return [get_meta("commission_selected",0),get_meta("commission_reward",""),get_meta("commission_choice",""),harbor_tab,harbor_owned,harbor_compare,supply_menu,stat_page,journal_page,journal_selection,town_route,town_difficulty,town_abyss,harbor_recipe_page,harbor_stock_page,harbor_notice,harbor.state.gold,hash(harbor.state.get("supplies",{})),inv.get("tab",-1),inv.get("sort",-1),inv.get("page",-1),inv.get("slot",-1),inv.get("sort_popup",false),inv.get("selected",""),inv.get("batch",false),hash(inv.get("offer",{})),hash(inv.get("dismantle_offer",{})),hash(inv.get("basket",{})),inv.get("vault_open",false),hash(inv.get("vault_page",[])),inv.get("vault_side",-1),str(inv.get("notice","")),hash(harbor.vault_contents())]
 
 func has_detour()->bool:
  return journey_abyss_nonce==0 and not journey_route.is_empty() and journey_route not in ["salvage","ordeal","abyss","rift"] and room==1 and exit_open and exit_fade==0 and not journey_detour
@@ -2729,7 +2732,7 @@ func _draw()->void:
    StatsPanel.draw(self)
 
 func configure_character_stats()->void:
- hero.combat_stats=Stats.snapshot(harbor) if phase=="harbor" or not journey_route.is_empty() else Stats.snapshot(null)
+ hero.combat_stats=Stats.snapshot(harbor) if phase=="harbor" or not journey_route.is_empty() else Stats.snapshot(null,[],1 if using_knight() else 0)
  hero.max_hp=roundi(float(hero.combat_stats.max_hp))
  hero.hp=hero.max_hp
  stat_rng.seed=int(journey_seed)^582031
@@ -2739,7 +2742,7 @@ func live_character_stats()->Dictionary:
  if hero.buffs<=0:return hero.current_stats()
  var active:Array=hero.timed_buffs.duplicate(true)
  active.append({"id":"counterattack","stats":{"damage_bonus":0.18},"ticks":hero.buffs})
- return Stats.apply_buffs(hero.combat_stats if not hero.combat_stats.is_empty() else Stats.snapshot(null),active)
+ return Stats.apply_buffs(hero.combat_stats if not hero.combat_stats.is_empty() else Stats.snapshot(null,[],1 if using_knight() else 0),active)
 
 func apply_door_traits()->void:
  if hero!=null and bool(live_character_stats().get("_traits",{}).get("doorstep",false)):

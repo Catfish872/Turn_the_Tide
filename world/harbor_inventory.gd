@@ -21,6 +21,8 @@ const BATCH:=Rect2(418,600,157,42)
 const PREVIEW_SALE:=Rect2(591,600,254,42)
 const VAULT:=Rect2(81,613,295,41)
 const SELL_UNWORN:=PREVIEW_SALE
+const FORGE_SELL:=Rect2(591,600,120,42)
+const DISMANTLE_UNWORN:=Rect2(721,600,124,42)
 const VAULT_BACK:=Rect2(1000,67,124,49)
 const VAULT_DEPOSIT:=Rect2(878,462,317,49)
 const VAULT_TAKE:=Rect2(878,518,317,49)
@@ -57,6 +59,7 @@ static func reset(s)->void:
  v.sort_popup=false
  v.offer={}
  v["dismantle"]=""
+ v["dismantle_offer"]={}
  v.quick_offer=false
  v.basket={}
  v.batch=false
@@ -215,6 +218,9 @@ static func draw(s,ui:Script)->void:
  ui.action(s,BATCH,"退出批量" if v.batch else "批量出售",true,v.batch)
  if v.batch:
   ui.action(s,PREVIEW_SALE,"结算 %d 项 · %d 金币"%[v.basket.size(),p.inventory_sale_quote(v.basket)],not v.basket.is_empty(),true)
+ elif s.harbor_tab==2:
+  ui.action(s,FORGE_SELL,"一键出售",not p.quick_sale().is_empty())
+  ui.action(s,DISMANTLE_UNWORN,"一键分解",not p.quick_dismantle().is_empty())
  else:
   ui.action(s,SELL_UNWORN,"一键出售",not p.quick_sale().is_empty(),false)
  draw_detail(s,ui,v)
@@ -223,7 +229,9 @@ static func draw(s,ui:Script)->void:
   HUD.bevel(s,SORT_PANEL,7,Color("#263040"),HUD.BRASS)
   for i in ORDER.size():ui.action(s,sort_rect(i),ORDER[i],true,int(v.sort)==i)
  if not v.offer.is_empty():draw_sale(s,ui,v)
- if not str(v.get("dismantle","")).is_empty():draw_dismantle(s,ui,str(v.dismantle))
+ var dismantle_offer:Dictionary=v.get("dismantle_offer",{})
+ if not dismantle_offer.is_empty():draw_dismantle(s,ui,dismantle_offer)
+ elif not str(v.get("dismantle","")).is_empty():draw_dismantle(s,ui,{str(v.dismantle):1},str(v.dismantle))
 
 static func draw_detail(s,ui:Script,v:Dictionary)->void:
  var p=s.harbor
@@ -280,15 +288,21 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   ui.action(s,SELL_ONE,"穿戴中" if sellable==0 else ("卖 1 件" if row.count>1 else "出售"),sellable>0)
   if sellable>1:ui.action(s,SELL_STACK,"卖整组 ×%d"%sellable,true,true)
 
-static func draw_dismantle(s,ui:Script,key:String)->void:
+static func draw_dismantle(s,ui:Script,selection:Dictionary,key:String="")->void:
  s.draw_rect(PANEL,Color("#080c14cc"))
  HUD.bevel(s,SALE_PANEL,12,Color("#21232d"),HUD.BRASS,1.5)
- HUD.write(s,Vector2(444,279),"确认分解",27,HUD.GOLD)
- HUD.write(s,Vector2(444,331),P.ITEMS[key].name+" ×1",21,HUD.IVORY,390)
- var yields:=P.Materials.salvage(P.ITEMS[key])
- HUD.write(s,Vector2(444,375),"  ·  ".join(P.Materials.names(yields)),17,HUD.GOLD,390)
+ HUD.write(s,Vector2(444,279),"确认分解" if key!="" else "分解未穿戴装备",27,HUD.GOLD)
+ var count:=0
+ for amount in selection.values():count+=int(amount)
+ var caption:String="%d 件装备"%count if key=="" else P.ITEMS[key].name+" ×1"
+ HUD.write(s,Vector2(444,321),caption,21,HUD.IVORY,390)
+ var yields:Dictionary=s.harbor.dismantle_quote(selection)
+ var lines:=P.Materials.names(yields)
+ for i in range(0,lines.size(),2):
+  HUD.write(s,Vector2(444,350+int(i/2)*22),"  ·  ".join(lines.slice(i,i+2)),17,HUD.GOLD,390)
+ if key=="":HUD.write(s,Vector2(444,403),"已穿戴装备、仓库物品和收藏品保留",15,HUD.BONE)
  ui.action(s,SALE_CANCEL,"取消")
- ui.action(s,SALE_CONFIRM,"分解 1 件",true,true)
+ ui.action(s,SALE_CONFIRM,"分解 %d 件"%count,not yields.is_empty(),true)
 
 static func draw_sale(s,ui:Script,v:Dictionary)->void:
  s.draw_rect(PANEL,Color("#080c14cc"))
@@ -324,6 +338,13 @@ static func touch(s,at:Vector2)->void:
   return
  if v.vault_open:
   touch_vault(s,v,at)
+  return
+ var dismantle_offer:Dictionary=v.get("dismantle_offer",{})
+ if not dismantle_offer.is_empty():
+  if SALE_CONFIRM.has_point(at):
+   v.notice=p.dismantle_inventory(dismantle_offer)
+   v["dismantle_offer"]={}
+  elif SALE_CANCEL.has_point(at) or not SALE_PANEL.has_point(at):v["dismantle_offer"]={}
   return
  var dismantle:=str(v.get("dismantle",""))
  if not dismantle.is_empty():
@@ -401,7 +422,11 @@ static func touch(s,at:Vector2)->void:
   v.batch=not v.batch
   if not v.batch:v.basket.clear()
   return
- if PREVIEW_SALE.has_point(at):
+ if not v.batch and s.harbor_tab==2 and DISMANTLE_UNWORN.has_point(at):
+  v["dismantle_offer"]=p.quick_dismantle()
+  return
+ var sale_button:=FORGE_SELL if not v.batch and s.harbor_tab==2 else PREVIEW_SALE
+ if sale_button.has_point(at):
   var selection:Dictionary=v.basket if v.batch else p.quick_sale()
   if p.inventory_sale_quote(selection)>0:
    v.offer=selection.duplicate()

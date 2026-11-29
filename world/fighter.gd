@@ -78,6 +78,7 @@ static func _actions()->Dictionary:
  result.merge(Knight.ACTIONS)
  return result
 
+var knight_guard_ticks:=0
 var knight_ready:=true
 var knight_charge:=0
 var knight_gather:=false

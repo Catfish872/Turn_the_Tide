@@ -80,6 +80,7 @@ static func try_action(s,f,key:String,motion:Vector2)->bool:
    f.face=int(signf(motion.x))
    f.face_intent=f.face
   f.start("knight_guard")
+  f.knight_guard_ticks=GUARD_ACTIVE
   face_threat(s,f)
   f.dodge_cd=GUARD_CD
   s.play("ui_cancel")

@@ -866,22 +866,44 @@ func sell_inventory(selection:Dictionary)->int:
  next.gold=int(next.gold)+gross
  return gross if commit(next) else -1
 
-## Split copies individually; equipped and stored copies are never consumed.
+## Select loose carried copies only. Stored gear and the worn copy of a
+## duplicate stay untouched, and collectible stacks are never candidates.
+func quick_dismantle()->Dictionary:
+ var selection:={}
+ for key:String in state.owned:
+  var amount:=sellable_gear_amount(key)
+  if amount>0:selection[key]=amount
+ return selection
+
+func dismantle_quote(selection:Dictionary)->Dictionary:
+ var yields:={}
+ for key in selection:
+  if not key is String or not ITEMS.has(key) or not whole(selection[key]):
+   return {}
+  var amount:=int(selection[key])
+  if amount<1 or amount>sellable_gear_amount(key):return {}
+  var piece:=Materials.salvage(ITEMS[key])
+  for id in piece:yields[id]=int(yields.get(id,0))+int(piece[id])*amount
+ return yields
+
+func dismantle_inventory(selection:Dictionary)->String:
+ var yields:=dismantle_quote(selection)
+ if yields.is_empty():return "装备已变动，未分解"
+ var next:=state.duplicate(true)
+ next["gearCopies"]=next.get("gearCopies",{})
+ for key in selection:
+  var remaining:=gear_amount(key)-int(selection[key])
+  if remaining>1:next.gearCopies[key]=remaining-1
+  else:
+   next.gearCopies.erase(key)
+   if remaining==0:next.owned.erase(key)
+ for id in yields:add_material(next,id,int(yields[id]))
+ return "获得 "+"、".join(Materials.names(yields)) if commit(next) else "保存失败，装备已保留"
+
 func dismantle_gear(key:String,amount:int=1)->String:
  if not ITEMS.has(key) or amount<1 or amount>sellable_gear_amount(key):
   return "这件装备已穿戴或存入仓库"
- var next:=state.duplicate(true)
- var remaining:=gear_amount(key)-amount
- next["gearCopies"]=next.get("gearCopies",{})
- if remaining>1:next.gearCopies[key]=remaining-1
- else:
-  next.gearCopies.erase(key)
-  if remaining==0:next.owned.erase(key)
- var yields:=Materials.salvage(ITEMS[key])
- for id in yields:
-  yields[id]=int(yields[id])*amount
-  add_material(next,id,int(yields[id]))
- return "获得 "+"、".join(Materials.names(yields)) if commit(next) else "保存失败，装备已保留"
+ return dismantle_inventory({key:amount})
 
 func reclaim_iron()->String:
  var n:=0

@@ -710,6 +710,28 @@ func run()->void:
    check(opponent.basic_guard>0 and s.hero.hp==s.hero.max_hp,"fourth sustained basic contact activates anti-loop: %d / %s"%[career,species])
  s.harbor=previous_profile
  s.active_class=previous_class
+ # Dodge can override any lancer skill without donating the canceled move.
+ for skill in s.ECHO_MOVES:
+  fixture(Vector2(525,512))
+  s.hero.start(skill)
+  s.hero.age=1
+  s.echo_charges=0 if skill=="eddy_cast" else 2
+  var stored_charges:int=s.echo_charges
+  s.queue_action("launch")
+  s.queue_action("dodge")
+  s.step(Vector2.RIGHT)
+  check(s.hero.move=="dodge" and s.hero.invulnerable() and s.echoes.is_empty() and s.echo_charges==stored_charges,"forced dodge precedes other skills and spends no passive: "+skill)
+  check(not s.consume(s.hero,"dodge",Vector2.ZERO),"dodge cooldown still applies: "+skill)
+ fixture(Vector2(540,512))
+ s.hero.start("pike_dive")
+ s.hero.z=50.0
+ check(s.consume(s.hero,"dodge",Vector2.RIGHT) and s.hero.air_dodge_used,"one airborne skill cancel uses the existing air limit")
+ s.hero.dodge_cd=0
+ s.hero.start("pike_dive")
+ check(not s.consume(s.hero,"dodge",Vector2.RIGHT),"a second airborne cancel does not bypass the air limit")
+ s.hero.air_dodge_used=false
+ s.hero.lock=7
+ check(not s.consume(s.hero,"dodge",Vector2.RIGHT),"forced dodge does not escape hitstun")
  # Close-range long hold: enemy takes damage but must be able to finish an attack.
  m=fixture(Vector2(345,512))
  m.hp=880

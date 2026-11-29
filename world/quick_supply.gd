@@ -11,9 +11,9 @@ const BOOK=Catalog.BOOK
 const BUTTON_DEFENSIVE:=Rect2(105,552,286,42)
 const POPUP:=Rect2(302,87,676,543)
 const CLOSE:=Rect2(869,101,87,41)
-const SLOTS_TOP:=185
-const AUTO_HP:=Rect2(326,145,300,33)
-const AUTO_MP:=Rect2(640,145,312,33)
+const SLOTS_TOP:=191
+const AUTO_HP:=Rect2(326,145,306,39)
+const AUTO_MP:=Rect2(646,145,306,39)
 const ITEMS_TOP:=259
 const ITEM_H:=41
 const ATLAS_PATH:="res://assets/equipment/supplies.webp"
@@ -131,6 +131,9 @@ static func hud(s)->void:
  if s.supply_notice_ticks>0:
   UI.caption(s,s.FontR,Vector2(372,560),308,s.supply_notice,17)
 
+static func auto_label(group:String,enabled:bool)->String:
+ return "%s低于 25%% 自动用药：%s"%["生命" if group=="hp" else "法力","开" if enabled else "关"]
+
 static func menu(s)->void:
  var value:Dictionary=s.harbor.state.get("supplies",defaults())
  s.draw_rect(Rect2(0,0,1280,720),Color("#110d18d9"))
@@ -140,8 +143,8 @@ static func menu(s)->void:
  UI.button(s,s.FontR,CLOSE,"关闭")
  var hp:bool=auto_enabled(value,"hp")
  var mp:bool=auto_enabled(value,"mp")
- UI.button(s,s.FontR,AUTO_HP,"生命低于 25% 自动用药：%s"%("开" if hp else "关"),true,hp,false,false,16)
- UI.button(s,s.FontR,AUTO_MP,"法力低于 25% 自动用药：%s"%("开" if mp else "关"),true,mp,false,false,16)
+ UI.button(s,s.FontR,AUTO_HP,auto_label("hp",hp),true,hp,false,false,16)
+ UI.button(s,s.FontR,AUTO_MP,auto_label("mp",mp),true,mp,false,false,16)
  for i in 4:
   var key:=id_at(s,i)
   UI.button(s,s.FontR,Rect2(326+157*i,SLOTS_TOP,146,49),"%d  %s"%[i+1,BOOK.get(key,{}).get("name","空")],true,s.supply_slot==i,false,false,16)

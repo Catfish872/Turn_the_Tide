@@ -30,6 +30,7 @@ func run()->void:
  check(s.phase=="create_character" and s.selected_class==1,"creation selects second class")
  s.touch(-1,s.CharacterSelect.TRIAL.get_center(),true)
  check(s.phase=="fight" and s.trial_session and s.harbor.path=="" and s.using_knight(),"trial is in-memory and uses chosen class")
+ check(s.hero.max_hp==210 and s.hero.hp==210 and s.max_mp==115 and s.current_mp==115,"knight trial starts with actual class resources")
  check(Knight.SLOTS.size()==s.Pad.size()-3,"eight active skill slots; attack, jump and defense separate")
  check(Knight.run_pose(Knight.RUN_LEAD)==0 and Knight.run_pose(Knight.RUN_LEAD+Knight.RUN_PERIOD)==0,"run cycle wraps from first contact to same contact")
  check(Knight.run_pose(Knight.RUN_LEAD+Knight.RUN_PERIOD*.51)==4,"opposite leg starts the second half of the stride")
@@ -69,7 +70,7 @@ func run()->void:
  s.mobs.clear()
  check(s.consume(s.hero,"dodge",Vector2.RIGHT),"guard begins")
  check(Knight.GUARD_ACTIVE==22+roundi(0.5*60*s.COMBAT_SPEED_PERCENT/100.0),"guard adds half a real-time second")
- for tick in range(Knight.GUARD_ACTIVE-1):s.advance_stat_age(s.hero)
+ for tick in range(Knight.GUARD_ACTIVE-1):s.advance(s.hero)
  check(s.hero.age==Knight.GUARD_ACTIVE-1 and Choreography.cursor(s.hero,1.0,s.tick)==["guard",2],"guard remains visibly braced at the last active tick")
  var hp:=s.hero.hp
  s.hurt_hero(40,-1,false)
@@ -90,6 +91,38 @@ func run()->void:
  check(s.hero.attack_row()[7]==32 and s.hero.knight_ready,"counter base damage increases without consuming the passive")
  s.hurt_hero(21,1,true)
  check(s.hero.move=="knight_counter" and s.hero.age==2,"incoming pressure does not interrupt or restart the armored counter")
+ s.start_run()
+ s.mobs.clear()
+ var swing:Array=Fighter.Action.enemy
+ var hp_without_guard:=s.hero.hp
+ s.hurt_hero(int(swing[7]),-1,false)
+ var per_hit:=hp_without_guard-s.hero.hp
+ s.start_run()
+ s.mobs.clear()
+ s.hero.p=Vector2(480,512)
+ for side in [-1,1]:
+  s.spawn_mob("raider",s.hero.p+Vector2(44*side,0),900)
+  var attacker:Fighter=s.mobs[-1]
+  attacker.face=-side
+  attacker.start("enemy")
+  attacker.age=int(swing[0])-1
+ s.queue_action("dodge")
+ var full_hp:=s.hero.hp
+ s.step(Vector2.ZERO)
+ var reduced:=maxi(1,roundi(float(per_hit)*Knight.GUARD_DAMAGE_TAKEN))
+ check(full_hp-s.hero.hp==2*reduced and s.hero.move=="knight_counter","simultaneous attacks from opposite directions are both reduced")
+ check(s.fx.filter(func(item):return item.kind=="knight_parry").size()==1,"simultaneous hits produce only one counter")
+ check(s.hero.knight_guard_ticks==Knight.GUARD_ACTIVE,"counter does not refresh or consume the timer")
+ s.mobs.clear()
+ for i in range(Knight.GUARD_ACTIVE-1):s.advance(s.hero)
+ check(s.hero.knight_guard_ticks==1 and s.hero.move!="knight_counter","guard persists after the counter animation ends")
+ var prior:=s.hero.hp
+ s.hurt_hero(int(swing[7]),-1,false)
+ check(prior-s.hero.hp==reduced and s.hero.move!="knight_counter","last active tick reduces damage without a second counter")
+ s.advance(s.hero)
+ prior=s.hero.hp
+ s.hurt_hero(int(swing[7]),-1,false)
+ check(prior-s.hero.hp==per_hit and s.hero.move=="hurt","normal damage immediately returns when the original timer expires")
  s.start_run()
  s.mobs.clear()
  s.hero.p=Vector2(480,512)
@@ -124,7 +157,7 @@ func run()->void:
  s.start_run()
  s.mobs.clear()
  s.consume(s.hero,"dodge",Vector2.RIGHT)
- s.hero.age=Knight.GUARD_ACTIVE
+ for i in Knight.GUARD_ACTIVE:s.advance(s.hero)
  s.hurt_hero(25,-1,false)
  check(s.hero.move=="hurt","expired timing window cannot auto-counter")
  s.start_run()

@@ -44,6 +44,20 @@ func run()->void:
  check(Stats.damage(gained,Stats.blank(),1000)>Stats.damage(base,Stats.blank(),1000),"combat uses new physical attack")
  check(Stats.damage(gained,Stats.blank(),1000,"magical")>Stats.damage(base,Stats.blank(),1000,"magical"),"combat uses new magical attack")
  check(Enhance.bonus("weapon",1,4).attack<8 and Enhance.bonus("weapon",50,4).attack>30,"low-level gains stay modest")
+ var mid:Dictionary=Enhance.bonus("weapon",25,10)
+ var mid_next:Dictionary=Enhance.bonus("weapon",25,11)
+ check(absf(float(mid.attack)-66.8)<0.05,"level 25 +10 gets about 67 attack with original balance")
+ check(absf(float(mid.four)-4.3)<0.15 and absf(float(mid_next.attack-mid.attack)-10.2)<0.3,"four attributes and next-rank increase are scaled")
+ var item_key:=P.Armory.key(P.Armory.band_for(25),2,"weapon","spear")
+ var mid_profile:=P.new("")
+ mid_profile.state.owned=[item_key]
+ mid_profile.state.equipped.weapon=item_key
+ var mid_base:=Stats.snapshot(mid_profile)
+ mid_profile.state.enhancements={"weapon":10}
+ var mid_sheet:=Stats.snapshot(mid_profile)
+ check(int(P.ITEMS[item_key].level)==25 and absf(float(mid_sheet.spirit-mid_base.spirit)-float(mid.four))<.0001,"real level 25 item uses the new four attributes")
+ check(mid_sheet.physical_attack-mid_base.physical_attack>mid.attack and Stats.damage(mid_sheet,Stats.blank(),1000)>Stats.damage(mid_base,Stats.blank(),1000),"new attack enters both actual sheet and damage")
+ check(mid_profile.enhancement_quote("weapon").bonus==mid,"panel and combat get the same cumulative bonuses")
  check(Enhance.bonus("weapon",50,11).attack-Enhance.bonus("weapon",50,10).attack>Enhance.bonus("weapon",50,5).attack-Enhance.bonus("weapon",50,4).attack,"growth accelerates")
  menu.touch_town(s,menu.ForgePanel.CLOSE.get_center())
  check(not menu.ForgePanel.show(s),"close modal does not modify equipment")

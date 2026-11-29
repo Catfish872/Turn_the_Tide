@@ -66,7 +66,13 @@ const AFFIXES: Dictionary = {
 }
 const TRAIT_NAMES: Dictionary = {"doorstep":"穿过房门后，移动速度提高10%，持续4秒。","tide_cut":"每数次命中追加一次独立攻击伤害。","bleed":"命中有几率使目标出血3秒。","chill":"命中有几率使目标寒蚀2秒。","once_guard":"每次冒险一次：受到伤害降至30%生命以下，获得8秒防护。","trap_guard":"降低机关与环境伤害。","dodge_rush":"完美闪避后，移动速度 +12%、受击恢复 +16%，持续 4 秒。","break_mp":"击破首领时恢复魔力。","first_skill":"每个房间首次技能命中提高伤害。"}
 
-static func blank()->Dictionary:
+# Ungeared, after the normal vitality/spirit calculation: 210 HP, 115 MP.
+const IRON_RIDGE_BASE:={"max_hp":200.0,"max_mp":119.0,
+ "strength":12.0,"intelligence":8.0,"vitality":15.0,"spirit":8.0,
+ "physical_attack":102.0,"magical_attack":96.0,"independent_attack":103.0,
+ "physical_defense":4.0,"magical_defense":2.0}
+
+static func blank(class_id:int=0)->Dictionary:
  var result:Dictionary={}
  for row in FIELDS:result[row[0]]=0.0
  result.max_hp=200.0;result.max_mp=120.0
@@ -75,6 +81,7 @@ static func blank()->Dictionary:
  for key in ["attack_speed","cast_speed","move_speed","hit_rate","jump_power","hit_recovery"]:result[key]=1.0
  result.critical_damage=1.5;result.mp_regen=4.0
  result._flat_guard=0.0;result._base_attack=100.0;result._traits={};result._element="";result._skills={};result._mastery=0
+ if class_id==1:result.merge(IRON_RIDGE_BASE,true)
  return result
 
 static func item_affixes(key:String,item:Dictionary={}) -> Dictionary:
@@ -95,19 +102,20 @@ static func merge_traits(target:Dictionary,traits:Dictionary)->void:
   elif key=="tide_cut":target[key]=mini(int(target.get(key,99)),int(value))
   else:target[key]=maxf(float(target.get(key,0.0)),float(value))
 
-static func snapshot(profile, buffs:Array=[]) -> Dictionary:
- var result:=blank()
+static func snapshot(profile, buffs:Array=[], class_id:int=0) -> Dictionary:
+ var result:=blank(class_id if profile==null else int(profile.class_id))
  if profile!=null:
   result.max_hp+=float(profile.stat("hp"))
-  result.physical_attack+=4.5*float(profile.stat("atk"))
-  result.magical_attack=result.physical_attack
-  result._base_attack=result.physical_attack
+  var gear_attack:=4.5*float(profile.stat("atk"))
+  result.physical_attack+=gear_attack
+  result.magical_attack+=gear_attack
+  result._base_attack+=gear_attack
   var forge:Dictionary=profile.enhance_stats()
   result.physical_attack+=float(forge.attack)
   result.magical_attack+=float(forge.attack)
   for attribute in ["strength","intelligence","vitality","spirit"]:result[attribute]+=float(forge.four)
   result._flat_guard=float(profile.stat("guard"))
-  result.physical_defense=result._flat_guard
+  result.physical_defense+=result._flat_guard
   var groups:={}
   for key in profile.state.equipped.values():
    var item:Dictionary=profile.ITEMS.get(key,{})

@@ -116,6 +116,18 @@ func run()->void:
  for key in Profile.ITEMS:
   var icon_id:String=Profile.ITEMS[key].get("art",key)
   assert(icon_id in Art.KEYS or icon_id in Art.NEW_KEYS,"Equipment has no generated icon: "+key)
+ # Exercise both label states using the actual menu font and control rectangles.
+ var auto_boxes:=[Supply.AUTO_HP,Supply.AUTO_MP]
+ for i in range(auto_boxes.size()):
+  var box:Rect2=auto_boxes[i]
+  assert(Supply.POPUP.grow(-10).encloses(box) and not Supply.CLOSE.intersects(box))
+  assert(box.end.y+6<=Supply.SLOTS_TOP)
+  for enabled in [false,true]:
+   var label:=Supply.auto_label("hp" if i==0 else "mp",enabled)
+   assert(label.contains("25%") and label.ends_with("开" if enabled else "关"))
+   assert(s.FontR.get_string_size(label,HORIZONTAL_ALIGNMENT_CENTER,-1,16).x<=box.size.x-32)
+   assert(s.FontR.get_height(16)<=box.size.y-12)
+ assert(not Supply.AUTO_HP.grow(5).intersects(Supply.AUTO_MP.grow(5)))
  assert(Supply.icon("hp1")!=null and Supply.icon("antidote")!=null)
  DirAccess.remove_absolute(file)
  s.free()

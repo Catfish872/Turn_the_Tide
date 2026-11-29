@@ -144,6 +144,48 @@ func run()->void:
  var reloaded:=P.new(save_path)
  check(not reloaded.blocked and reloaded.state.materials==payload.materials,"materials survive restart")
  DirAccess.remove_absolute(save_path)
+ var batch_profile:=P.new("")
+ batch_profile.state.owned=["dock_spear","leather_coat"]
+ batch_profile.state.gearCopies={"dock_spear":2}
+ batch_profile.state.equipped={"weapon":"dock_spear"}
+ batch_profile.state.vault={"gear":["dock_spear"],"cargo":{"compass@15":1}}
+ batch_profile.state.cargo={"compass@15":2}
+ stage=Main.instantiate()
+ root.add_child(stage)
+ stage.set_physics_process(false)
+ stage.harbor=batch_profile
+ stage.enter_harbor()
+ stage.harbor_tab=2
+ UI.touch_town(stage,UI.FORGE_INVENTORY.get_center())
+ v=UI.Inventory.state(stage)
+ var footer:=[UI.Inventory.BATCH,UI.Inventory.FORGE_SELL,UI.Inventory.DISMANTLE_UNWORN]
+ for i in range(footer.size()):
+  var button:Rect2=footer[i]
+  check(UI.Inventory.PANEL.grow(-12).encloses(button),"forge footer stays inside the panel")
+  check(stage.FontR.get_string_size(["批量出售","一键出售","一键分解"][i],HORIZONTAL_ALIGNMENT_CENTER,-1,18).x<=button.size.x-32,"forge footer label clears corner ornaments")
+  for j in range(i):
+   check(not button.grow(4).intersects(footer[j].grow(4)),"forge footer touch areas leave a clear gap")
+ var unmodified:=batch_profile.state.duplicate(true)
+ var expected:={"dock_spear":1,"leather_coat":1}
+ var proceeds:=batch_profile.dismantle_quote(expected)
+ UI.touch_town(stage,UI.Inventory.DISMANTLE_UNWORN.get_center())
+ check(v.dismantle_offer==expected and batch_profile.state==unmodified and not proceeds.is_empty(),"one-tap batches only eligible copies and previews without changing saves")
+ UI.touch_town(stage,UI.Inventory.SALE_CANCEL.get_center())
+ check(v.dismantle_offer.is_empty() and batch_profile.state==unmodified,"cancelling consumes no copies")
+ UI.touch_town(stage,UI.Inventory.DISMANTLE_UNWORN.get_center())
+ check(batch_profile.move_vault("gear:leather_coat",true)=="已存入仓库","simulate stale offer")
+ var moved:=batch_profile.state.duplicate(true)
+ UI.touch_town(stage,UI.Inventory.SALE_CONFIRM.get_center())
+ check(batch_profile.state==moved,"any ineligible copy aborts the whole quoted batch")
+ check(batch_profile.move_vault("gear:leather_coat",false)=="已取回物品栏","restore loose coat")
+ UI.touch_town(stage,UI.Inventory.DISMANTLE_UNWORN.get_center())
+ UI.touch_town(stage,UI.Inventory.SALE_CONFIRM.get_center())
+ check(batch_profile.gear_amount("dock_spear")==2 and batch_profile.carried_gear_amount("dock_spear")==1 and batch_profile.gear_amount("leather_coat")==0,"batch consumes one loose duplicate and all other unowned-by-loadout gear")
+ check(batch_profile.state.equipped==unmodified.equipped and batch_profile.state.vault==unmodified.vault and batch_profile.state.cargo==unmodified.cargo,"batch protects wearables, storage and collectibles")
+ for id in proceeds:
+  check(batch_profile.material_amount(id)==int(proceeds[id]),"batch pays displayed salvage amount: "+id)
+ check(batch_profile.quick_dismantle().is_empty() and v.dismantle_offer.is_empty(),"empty selection cannot split again")
+ stage.free()
  print("SHOP Lv. 5 blue set: retail %d gold"%early_blue_total)
  print("STARTER reached Lv. %d, equipped %d/9, gold %d, iron %d"%[starter.level(),fitted,starter.state.gold,starter.state.iron])
  for label in failures:push_error(label)
