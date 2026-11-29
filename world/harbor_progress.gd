@@ -578,6 +578,7 @@ func stock_price(key:String)->int:
  return Materials.retail(ITEMS[key])
 
 func buy(key: String)->String:
+ if ITEMS.has(key) and not weapon_matches_class(key):return "职业或等级不符合穿戴条件"
  if not available_stock().has(key):
   return craft(key) if available_recipes().has(key) else "这件装备不出售"
  if state.owned.has(key):
