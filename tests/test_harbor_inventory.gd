@@ -67,6 +67,16 @@ func run()->void:
  tap(Vector2(913,192))
  tap(I.EQUIP.get_center())
  check(p.state.equipped.weapon=="dock_spear" and p.state.owned.has("watch_spear"),"only explicit replacement changes equipped; old gear remains")
+ var prior_grade=p.state.get("enhancements",{}).duplicate()
+ p.state.enhancements={"weapon":10}
+ var shown:=I.enhanced_weapon_panel(p,"dock_spear")
+ var bonus:Dictionary=p.enhancement_quote("weapon").bonus
+ var base_attack:=4.5*float(P.ITEMS.dock_spear.atk)
+ check(shown.grade==10 and is_equal_approx(float(shown.physical_attack),base_attack+bonus.attack) and is_equal_approx(float(shown.magical_attack),base_attack+bonus.attack),"physical and magical item attack include the bonus directly")
+ check(is_equal_approx(float(shown.strength),float(bonus.four)+2.0) and is_equal_approx(float(shown.vitality),float(bonus.four)),"item attributes combine the existing affix and enhancement")
+ check(I.enhanced_weapon_panel(p,"watch_spear").is_empty() and p.state.equipped.weapon=="dock_spear","spare item does not appear upgraded")
+ check(stage.FontR.get_string_size("魔法攻击 +1234.5",HORIZONTAL_ALIGNMENT_LEFT,-1,16).x<153,"enhanced attack fits its stats column")
+ p.state.enhancements=prior_grade
  tap(I.slot_rect(0).get_center())
  check(v.selected=="gear:dock_spear","equipped slots also open details")
  tap(I.PART.get_center())

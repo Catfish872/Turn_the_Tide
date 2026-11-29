@@ -166,6 +166,20 @@ static func draw_cell(s,ui:Script,r:Rect2,row:Dictionary,selected:bool,marked:=f
   s.draw_rect(Rect2(badge,Vector2(18,18)),Color("#784e31"))
   HUD.write(s,badge+Vector2(4,15),"✓",14,HUD.IVORY)
 
+static func enhanced_weapon_panel(profile,key:String)->Dictionary:
+ var item:Dictionary=P.ITEMS.get(key,{})
+ if item.get("slot","")!="weapon" or profile.state.equipped.get("weapon","")!=key:return {}
+ var grade:int=profile.enhancement_level("weapon")
+ if grade<=0:return {}
+ var bonus:=P.Enhance.bonus("weapon",int(item.get("level",1)),grade)
+ var affixes:Dictionary=Stats.item_affixes(key,item).get("stats",{})
+ var attack:=4.5*float(item.get("atk",0))+float(bonus.attack)
+ var values:={"grade":grade,"physical_attack":attack+float(affixes.get("physical_attack",0)),
+  "magical_attack":attack+float(affixes.get("magical_attack",0))}
+ for attribute in ["strength","intelligence","vitality","spirit"]:
+  values[attribute]=float(bonus.four)+float(affixes.get(attribute,0))
+ return values
+
 static func draw(s,ui:Script)->void:
  var v:=state(s)
  if v.vault_open:
@@ -242,7 +256,9 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   return
  var hue:Color=ui.CARGO_COLORS[row.rarity]
  draw_cell(s,ui,Rect2(878,167,62,62),row,false)
- HUD.write(s,Vector2(953,192),row.name,23,hue,242)
+ var enhanced:=enhanced_weapon_panel(p,row.key) if row.kind=="gear" else {}
+ var label:String=row.name if enhanced.is_empty() else "+%d %s"%[enhanced.grade,row.name]
+ HUD.write(s,Vector2(953,192),label,23,hue,242)
  if row.kind=="gear":
   ui.action(s,PART,"同部位",true,int(v.slot)==int(row.slot))
   var item:Dictionary=P.ITEMS[row.key]
@@ -250,15 +266,25 @@ static func draw_detail(s,ui:Script,v:Dictionary)->void:
   var now:String=p.state.equipped.get(item.slot,"")
   var current:String=P.ITEMS[now].name if now!="" else "空"
   HUD.write(s,Vector2(878,268),"当前穿戴：%s"%current,17,HUD.BONE,317)
-  var y:=306
-  for field in [["atk","基础攻击",4.5],["hp","生命",1.0],["guard","减伤",1.0]]:
-   var amount:=int(item.get(field[0],0))
-   var old:int=P.ITEMS.get(now,{}).get(field[0],0)
-   if amount==0 and old==0:continue
-   var change:=roundi(float(amount-old)*float(field[2]))
-   HUD.write(s,Vector2(878,y),"%s +%d"%[field[1],roundi(float(amount)*float(field[2]))],17,HUD.IVORY if change==0 else (BETTER if change>0 else WORSE))
-   if change!=0:HUD.write(s,Vector2(1052,y),"%+d"%change,17,BETTER if change>0 else WORSE)
-   y+=28
+  if not enhanced.is_empty():
+   HUD.write(s,Vector2(878,303),"物理攻击 +%.1f"%enhanced.physical_attack,16,HUD.IVORY,153)
+   HUD.write(s,Vector2(1038,303),"魔法攻击 +%.1f"%enhanced.magical_attack,16,HUD.IVORY,157)
+   HUD.write(s,Vector2(878,329),"力量 +%.1f"%enhanced.strength,16,HUD.IVORY,153)
+   HUD.write(s,Vector2(1038,329),"智力 +%.1f"%enhanced.intelligence,16,HUD.IVORY,157)
+   HUD.write(s,Vector2(878,355),"体力 +%.1f"%enhanced.vitality,16,HUD.IVORY,153)
+   HUD.write(s,Vector2(1038,355),"精神 +%.1f"%enhanced.spirit,16,HUD.IVORY,157)
+   if item.get("hp",0)>0:HUD.write(s,Vector2(878,381),"生命 +%d"%int(item.hp),16,HUD.IVORY,153)
+   if item.get("guard",0)>0:HUD.write(s,Vector2(1038,381),"减伤 +%d"%int(item.guard),16,HUD.IVORY,157)
+  else:
+   var y:=306
+   for field in [["atk","基础攻击",4.5],["hp","生命",1.0],["guard","减伤",1.0]]:
+    var amount:=int(item.get(field[0],0))
+    var old:int=P.ITEMS.get(now,{}).get(field[0],0)
+    if amount==0 and old==0:continue
+    var change:=roundi(float(amount-old)*float(field[2]))
+    HUD.write(s,Vector2(878,y),"%s +%d"%[field[1],roundi(float(amount)*float(field[2]))],17,HUD.IVORY if change==0 else (BETTER if change>0 else WORSE))
+    if change!=0:HUD.write(s,Vector2(1052,y),"%+d"%change,17,BETTER if change>0 else WORSE)
+    y+=28
   var group:=str(item.get("set",""))
   if not group.is_empty():
    HUD.write(s,Vector2(878,416),P.Armory.set_name(group)+" · 套装",15,HUD.JADE,317)
