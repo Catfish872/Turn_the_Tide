@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Awakening=preload("res://world/awakening_cutin.gd")
+
 const GUARD_ACTIVE:=48
 const GUARD_RECOVERY:=3
 const GUARD_DAMAGE_TAKEN:=.12
@@ -120,7 +122,7 @@ static func try_action(s,f,key:String,motion:Vector2)->bool:
  s.begin_player(move,motion)
  f.set(slot[1],slot[2])
  if key=="ult":
-  s.banner=50
+  s.banner=Awakening.HOLD_TICKS
   s.banner_slot=1
   s.banner_kind="ult"
  if f.knight_ready:

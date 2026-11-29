@@ -208,15 +208,3 @@ static func parry_fx(s,fx:Dictionary)->void:
  var t:=1.0-float(fx.life)/18.0
  var size:=Vector2(150,132)*(1.0+t*.29)
  s.draw_texture_rect(image,Rect2(p-size*.5,size),false,Color(1,1,1,1.0-t))
-
-static func cutin(s)->void:
- var t:=float(s.banner)/50.0
- var a:=smoothstep(0.0,.18,t)*(1.0-smoothstep(.91,1.0,t))
- var slide:=(1.0-a)*75.0
- var box:=Rect2(694+slide,102,522,162)
- var art:Texture2D=preload("res://assets/knight/portrait.webp")
- s.draw_rect(box,Color("#1a101a",a*.88))
- s.draw_texture_rect_region(art,Rect2(box.position,Vector2(220,162)),Rect2(150,14,540,398),Color(1,1,1,a))
- s.draw_line(box.position+Vector2(0,160),box.end,Color("#d1a36e",a),2.5,true)
- var hud=preload("res://world/battle_hud.gd")
- hud.write(s,box.position+Vector2(207,96),"黑炉落日",37,Color("#fff0d2",a),302,HORIZONTAL_ALIGNMENT_CENTER,4)

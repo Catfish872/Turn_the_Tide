@@ -1497,7 +1497,7 @@ func consume(f: Fighter, a: String, motion: Vector2) -> bool:
   pay_mana(a)
   begin_player("ritual_cast",motion)
   f.ult_cd=ULT_CD
-  banner=59
+  banner=Painter.Awakening.HOLD_TICKS
   banner_slot=f.slot
   banner_kind="ult"
   rumble=6.5

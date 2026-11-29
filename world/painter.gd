@@ -1579,8 +1579,7 @@ static func icon(s,key: String,p: Vector2,c: Color)->void:
 
 static func cutin(s)->void:
  if s.banner_kind=="ult":
-  if s.using_knight():KnightMotion.cutin(s)
-  else:Awakening.paint(s)
+  Awakening.paint(s)
   return
  var c: Color=Color("#b6ede3")
  var mix: float=minf(s.banner/9.0,clampf((59.0-s.banner)/7.0,0.0,1.0))
