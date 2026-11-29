@@ -99,6 +99,7 @@ func run()->void:
  var s=Level.instantiate()
  root.add_child(s)
  s.set_physics_process(false)
+ s.set_process(false)
  s.start_run()
  for key in s.Pad:
   var center:Vector2=s.Pad[key]
@@ -142,6 +143,12 @@ func run()->void:
  s.toggle_sound()
  check(not s.muted and not voice.playing and not s.scanner.playing,"unmute does not restart abandoned playback")
  movement_regression(s)
+ # Drain audio playback before releasing the fixture; the mixer may still
+ # own the streams for a short interval after the stop request.
+ s.soundtrack.stop_effects()
+ voice.stream=null
+ s.scanner.stream=null
+ await create_timer(.10).timeout
  s.queue_free()
  await process_frame
  print("MOBILE INPUT ",total," checks, ",failures," failures")
