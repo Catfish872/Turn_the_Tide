@@ -200,46 +200,101 @@ var update_state: Dictionary={}
 var best_run:=0
 const Knight=preload("res://world/knight_combat.gd")
 const CharacterSelect=preload("res://world/character_select.gd")
-const KNIGHT_PROFILE:="user://saves/iron_ridge_profile_v2.json"
+const CharacterRoster=preload("res://world/character_roster.gd")
 var selected_class:=0
 var active_class:=0
+var selected_save:=0
+var active_save:=0
+var selection_page:=0
+var pending_delete:=0
 var selection_notice:=""
 var trial_session:=false
 var trial_return_profile
-var spear_profile
-var knight_profile
+var roster:CharacterRoster
 var knight_camera_offset:=Vector2.ZERO
 
-func has_knight_profile()->bool:
- return knight_profile!=null and not knight_profile.blocked and FileAccess.file_exists(KNIGHT_PROFILE)
+func show_roster(preferred:int=0)->void:
+ phase="select_character"
+ pending_delete=0
+ selection_notice=""
+ var ids:=roster.ids()
+ var next:=preferred if ids.has(preferred) else (int(ids[0]) if not ids.is_empty() else 0)
+ pick_save(next)
+
+func pick_save(id:int)->void:
+ selected_save=id
+ if roster.profiles.has(id):
+  selected_class=roster.profiles[id].class_id
+  selection_page=floori(float(roster.ids().find(id))/CharacterSelect.PAGE_SIZE)
+ else:selection_page=0
+ selection_notice=""
 
 func open_creation()->void:
+ var selected=roster.profiles.get(selected_save)
+ var has_knight:=roster.profiles.values().any(func(profile):return profile.class_id==1)
+ selected_class=1 if selected!=null and not has_knight else (selected.class_id if selected!=null else 0)
  phase="create_character"
- selected_class=1 if not has_knight_profile() else active_class
  selection_notice=""
  clear_combat_input()
 
 func leave_selection()->void:
  clear_combat_input()
- phase="select_character" if phase=="create_character" else "title"
+ if pending_delete!=0:
+  pending_delete=0
+ elif phase=="create_character":
+  show_roster(selected_save)
+ else:
+  phase="title"
+
+func cycle_save(direction:int)->void:
+ var ids:=roster.ids()
+ if not ids.is_empty():pick_save(ids[posmod(ids.find(selected_save)+direction,ids.size())])
+
+func remove_selected_character()->void:
+ var id:=pending_delete
+ pending_delete=0
+ if id==0:return
+ if not roster.remove(id):
+  selection_notice="存档未能删除。"
+  return
+ if active_save==id:
+  active_save=0
+  harbor=Harbor.new("","",0)
+  active_class=0
+ show_roster()
+ selection_notice="角色已删除。"
 
 func enter_selected_character()->void:
- var creating:=phase=="create_character"
- if selected_class==1:
-  if not has_knight_profile():
-   if not creating:return
-   var first:Dictionary=knight_profile.state.duplicate(true)
-   var starter:String=Harbor.Armory.key(0,0,"weapon","greatsword")
-   first.owned=[starter]
-   first.gearCopies[starter]=1
-   first.equipped.weapon=starter
-   if not knight_profile.commit(first):
-    selection_notice="角色存档未写入，请重试。"
-    return
-  harbor=knight_profile
- else:
-  harbor=spear_profile
- active_class=selected_class
+ if pending_delete!=0:return
+ if phase=="create_character":
+  if roster.first_free(selected_class)==0:
+   selection_notice="存档已满。"
+   return
+  var created:=roster.create(selected_class)
+  if created==0:
+   selection_notice="存档未能创建。"
+   return
+  pick_save(created)
+ if not roster.profiles.has(selected_save):
+  open_creation()
+  return
+ var profile=roster.profiles[selected_save]
+ if profile.blocked:
+  selection_notice="此存档无法读取。"
+  return
+ if active_save!=selected_save:
+  if has_meta("town_inventory"):remove_meta("town_inventory")
+  if has_meta("commission_selected"):remove_meta("commission_selected")
+  HarborMenu.close_commission_reward(self)
+  harbor_notice=""
+  harbor_recipe_page=0
+  harbor_stock_page=0
+  town_route=""
+  town_difficulty=0
+  town_abyss=false
+ harbor=profile
+ active_save=selected_save
+ active_class=harbor.class_id
  harbor_region=clampi(int(harbor.state.get("lastTown",0)),0,6)
  if harbor.level()<Harbor.Catalog.REGION_LEVELS[harbor_region]:harbor_region=0
  enter_harbor()
@@ -275,9 +330,12 @@ func _ready() -> void:
  audio_players=soundtrack.voices
  scanner=soundtrack.scanner
  audio=soundtrack.effects
- spear_profile=Harbor.new()
- knight_profile=Harbor.new(KNIGHT_PROFILE,"",1)
- harbor=spear_profile
+ roster=CharacterRoster.new()
+ var ids:=roster.ids()
+ active_save=int(ids[0]) if not ids.is_empty() else 0
+ harbor=roster.profiles.get(active_save)
+ if harbor==null:harbor=Harbor.new("","",0)
+ active_class=harbor.class_id
  harbor_region=clampi(int(harbor.state.get("lastTown",0)),0,6)
  if harbor.level()<Harbor.Catalog.REGION_LEVELS[harbor_region]:harbor_region=0
  demo="--showcase" in OS.get_cmdline_user_args()
@@ -347,8 +405,7 @@ func leave_harbor()->void:
  retreat_armed=false
  town_abyss=false
  harbor_tab=-1
- phase="select_character"
- selected_class=active_class
+ show_roster(active_save)
 
 func start_adventure(route: String,seed_override: int=-1,difficulty: int=0,regional_abyss:bool=false)->void:
  if not harbor.eligible(route):
@@ -2170,8 +2227,7 @@ func confirm()->void:
   play("ui_confirm")
   finish_run()
  elif phase=="title":
-  phase="select_character"
-  selected_class=active_class
+  show_roster(active_save)
  elif phase in ["select_character","create_character"]:
   enter_selected_character()
  elif phase in ["journey_clear","journey_lost","won","lost"]:
@@ -2199,10 +2255,13 @@ func _input(e: InputEvent)->void:
    return
   if phase in ["select_character","create_character"]:
    if e.keycode==KEY_ESCAPE:leave_selection()
+   elif pending_delete!=0:return
    elif e.keycode==KEY_ENTER:enter_selected_character()
    elif e.keycode==KEY_N and phase=="select_character":open_creation()
    elif e.keycode==KEY_T and phase=="create_character":start_character_trial()
-   elif e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN] and (phase=="create_character" or has_knight_profile()):selected_class=1-selected_class
+   elif e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+    if phase=="create_character":selected_class=1-selected_class
+    else:cycle_save(-1 if e.keycode in [KEY_LEFT,KEY_UP] else 1)
    return
   if e.keycode==KEY_ESCAPE and trial_session:
    leave_character_trial()

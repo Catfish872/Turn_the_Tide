@@ -23,7 +23,7 @@ func run_checks()->void:
  s=Stage.instantiate()
  root.add_child(s)
  s.harbor=Progress.new("")
- s.spear_profile=s.harbor
+ s.roster.profiles[1]=s.harbor
  s.enter_harbor()
  check(s.phase=="harbor" and s.harbor_tab==-1,"stage opens real town street")
  for station in Menu.SERVICES.size():

@@ -11,7 +11,7 @@ const ACTIONS:={
  "knight_three":[13,7,36,227,66,0,119,27,172],
  "knight_air":[9,6,30,186,54,-75,102,22,138],
  "knight_guard":[7,0,GUARD_ACTIVE+GUARD_RECOVERY,0,0,0,0,0,0],
- "knight_counter":[9,6,28,286,77,-55,137,12,310],
+ "knight_counter":[2,6,28,286,77,-55,137,32,310],
  "knight_rise":[18,7,44,343,91,0,159,38,418],
  "knight_sweep":[15,9,42,347,144,-35,131,50,85],
  "knight_drop":[18,8,48,320,103,-150,116,57,-430],
@@ -64,7 +64,7 @@ const ARMOR:={
  "knight_break":Vector2i(8,75),"knight_ult":Vector2i(14,111)
 }
 const BOUNCE:={"knight_drop":325.0,"knight_break":371.0}
-const POISE:={"knight_rise":17,"knight_drop":17,"knight_drive":18,"knight_counter":6}
+const POISE:={"knight_rise":17,"knight_drop":17,"knight_drive":18,"knight_counter":16}
 const REFILL:=410
 const GUARD_CD:=70
 const GATHER_PROTECTED:=["alpha_howl","warden_banner","furnace_step"]

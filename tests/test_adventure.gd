@@ -77,7 +77,7 @@ func run()->void:
  s.set_process_input(false)
  s.set_physics_process(false)
  s.harbor=P.new(save_path)
- s.spear_profile=s.harbor
+ s.roster.profiles[1]=s.harbor
  tap(Vector2(640,515))
  tap(s.CharacterSelect.PRIMARY.get_center())
  check(s.phase=="harbor" and s.harbor.level()==1,"title reaches town without combat")
